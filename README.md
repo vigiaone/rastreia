@@ -59,7 +59,17 @@ Run it in place with `python3 -m cve_watch`, or install the `cve-watch` command 
 
 ## Secrets
 
-Secrets never go in `config.toml`. Each `*_env` key names the environment variable that holds the value:
+Secrets never go in `config.toml`. Instead, every setting that needs one ends in `_env` (`token_env`,
+`webhook_url_env`, `password_env`, `api_key_env`, `url_env`), and its value is the **name of an environment
+variable**, not the secret itself:
+
+```toml
+[notifiers.mastodon]
+token_env = "CVEWATCH_MASTODON_TOKEN"   # "read the token from $CVEWATCH_MASTODON_TOKEN"
+```
+
+So `config.toml` holds no secrets and can be versioned or shared safely. You only need the variables for the
+features you enable:
 
 | Variable | Needed for | How to get it |
 |---|---|---|
@@ -69,6 +79,20 @@ Secrets never go in `config.toml`. Each `*_env` key names the environment variab
 | `CVEWATCH_MATTERMOST_WEBHOOK` | `mattermost` | Integrations → Incoming webhooks |
 | `CVEWATCH_SMTP_PASSWORD` | `email` | password of the sending account |
 | `CVEWATCH_KUMA_PUSH_URL` | optional, recommended heartbeat | push monitor URL in [Uptime Kuma](https://github.com/louislam/uptime-kuma) (or any URL accepting `?status=up\|down&msg=`) |
+
+How you set the variables is up to you. The simplest is a single `env` file next to the config, readable only
+by the user that runs cve-watch (`chmod 600 env`). Use plain `KEY=value` lines, which both the shell and
+systemd's `EnvironmentFile=` understand:
+
+```sh
+NVD_API_KEY=...
+GITHUB_TOKEN=...
+CVEWATCH_MASTODON_TOKEN=...
+CVEWATCH_MATTERMOST_WEBHOOK=https://chat.example/hooks/...
+CVEWATCH_KUMA_PUSH_URL=https://kuma.example/api/push/...
+```
+
+That is all: one `config.toml` and, optionally, one `env` file.
 
 ## Heartbeat (optional, recommended)
 
@@ -95,10 +119,11 @@ notifier failed. If configured, the heartbeat then reports `down` with the reaso
 Cron, every 6 hours:
 
 ```cron
-17 */6 * * * cd /opt/cve-watch && . ./env && python3 -m cve_watch -c config.toml >> cve-watch.log 2>&1
+17 */6 * * * cd /opt/cve-watch && set -a && . ./env && set +a && python3 -m cve_watch -c config.toml >> cve-watch.log 2>&1
 ```
 
-For systemd, see [`contrib/`](contrib/) for a hardened service and timer.
+(`set -a` exports every variable the `env` file defines.) For systemd, see [`contrib/`](contrib/) for a
+hardened service and timer that load the same `env` file.
 
 ## Configuring products
 

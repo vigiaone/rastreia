@@ -1,5 +1,6 @@
 # cve-watch configuration. Copy to config.toml and adjust.
-# Secrets are never stored here: each *_env key names the environment variable that holds the secret.
+# Secrets are never stored here. Settings ending in _env hold the NAME of an environment variable,
+# e.g. token_env = "CVEWATCH_MASTODON_TOKEN" means "read the token from $CVEWATCH_MASTODON_TOKEN".
 
 state_file = "state.json"
 first_run_days = 30          # look-back window when there is no state yet
