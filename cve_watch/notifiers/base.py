@@ -25,11 +25,19 @@ def label(f: Finding) -> str:
     return ", ".join(bits)
 
 
+ZWSP = "\u200b"
+
+
+def defang(text: str) -> str:
+    """Neutralise @mentions in third-party text so it can't notify or add recipients."""
+    return text.replace("@", "@" + ZWSP)
+
+
 def format_item(f: Finding, max_summary: int = 280) -> str:
-    summary = f.summary.strip().replace("\r", "").split("\n")[0]
+    summary = defang(f.summary.strip().replace("\r", "").split("\n")[0])
     if len(summary) > max_summary:
         summary = summary[: max_summary - 1].rstrip() + "…"
-    lines = [f"{f.product}: {f.id} ({label(f)})", summary, date_line(f), fix_line(f), f.urls[0] if f.urls else ""]
+    lines = [defang(f"{f.product}: {f.id} ({label(f)})"), summary, date_line(f), fix_line(f), f.urls[0] if f.urls else ""]
     return "\n".join(x for x in lines if x)
 
 

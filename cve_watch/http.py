@@ -4,11 +4,18 @@ from __future__ import annotations
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from . import __version__
 
 USER_AGENT = f"cve-watch/{__version__} (+https://gitlab.gutocarvalho.net/open/cve-watch)"
+
+
+def where(url: str) -> str:
+    """scheme://host only: webhook and push URLs carry their secret in the path."""
+    u = urllib.parse.urlsplit(url)
+    return f"{u.scheme}://{u.netloc}"
 
 
 def request(url: str, *, data: dict | None = None, headers: dict | None = None,
@@ -30,11 +37,11 @@ def request(url: str, *, data: dict | None = None, headers: dict | None = None,
                 last = e
                 time.sleep(6 * (attempt + 1))
                 continue
-            raise RuntimeError(f"HTTP {e.code} on {url.split('?')[0]}") from e
+            raise RuntimeError(f"HTTP {e.code} from {where(url)}") from None
         except (urllib.error.URLError, TimeoutError) as e:
-            last = e
+            last = getattr(e, "reason", e)
             time.sleep(3 * (attempt + 1))
-    raise RuntimeError(f"{url}: {last}")
+    raise RuntimeError(f"{where(url)}: {last}")
 
 
 def get_json(url: str, **kw):

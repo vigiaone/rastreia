@@ -20,4 +20,6 @@ First public release.
 - Mandatory heartbeat to an Uptime Kuma push URL (`up`, or `down` with the reason when a source or a
   notifier fails); real runs refuse to start without it.
 - Retries for transient NVD errors (404/503 under load).
+- Third-party text is defanged: @mentions neutralised everywhere, Markdown escaped for Mattermost;
+  secret-bearing URLs (webhooks, push) never appear in errors or heartbeat messages.
 - systemd service and timer in `contrib/`.

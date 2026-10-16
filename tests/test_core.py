@@ -90,6 +90,21 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(lines[-1], "https://example.org/a")
 
 
+class SafetyTest(unittest.TestCase):
+    def test_mentions_defanged(self):
+        text = format_item(Finding("CVE-1", "p", "ping @admin and @channel", score=9.9))
+        self.assertNotIn("@admin", text)
+        self.assertNotIn("@channel", text)
+
+    def test_mattermost_escape(self):
+        from cve_watch.notifiers.mattermost import escape
+        self.assertEqual(escape("[x](http://evil)"), r"\[x\]\(http://evil\)")
+
+    def test_url_redacted(self):
+        from cve_watch.http import where
+        self.assertEqual(where("https://chat.example/hooks/SECRET?x=1"), "https://chat.example")
+
+
 class NvdTest(unittest.TestCase):
     CVE = {"configurations": [{"nodes": [{"cpeMatch": [
         {"vulnerable": False, "criteria": "cpe:2.3:o:linux:linux_kernel:*:*:*:*:*:*:*:*"},
