@@ -53,14 +53,16 @@ def is_new(f: Finding, seen: dict) -> bool:
     return (f.kev and not old.get("kev")) or (f.critical and not old.get("critical"))
 
 
-def heartbeat_url(cfg: dict) -> str:
-    """The heartbeat is mandatory: a watcher that dies silently is worse than none."""
+def heartbeat_url(cfg: dict) -> str | None:
+    """Optional heartbeat. Configured but unset is most likely a mistake, so warn (but still run)."""
     env = cfg.get("heartbeat", {}).get("url_env", "")
-    url = os.environ.get(env, "") if env else ""
+    if not env:
+        return None
+    url = os.environ.get(env, "")
     if not url:
-        raise SystemExit(f"cve-watch: heartbeat is required: set [heartbeat] url_env in the config "
-                         f"and export ${env or 'CVEWATCH_KUMA_PUSH_URL'} (use --dry-run to test without it)")
-    return url
+        print(f"warning: [heartbeat] url_env is set but ${env} is empty; running without heartbeat",
+              file=sys.stderr)
+    return url or None
 
 
 def heartbeat(url: str | None, ok: bool, msg: str) -> None:

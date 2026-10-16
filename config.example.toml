@@ -4,8 +4,9 @@
 state_file = "state.json"
 first_run_days = 30          # look-back window when there is no state yet
 
-# Required: every real run pings this URL (Uptime Kuma push monitor or anything accepting
-# ?status=up|down&msg=), so you notice when the watcher stops running or a source breaks.
+# Optional but recommended: every real run pings this URL (Uptime Kuma push monitor or anything
+# accepting ?status=up|down&msg=), so you notice when the watcher stops running or a source breaks.
+# Remove this section to run without a heartbeat.
 [heartbeat]
 url_env = "CVEWATCH_KUMA_PUSH_URL"
 

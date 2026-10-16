@@ -17,8 +17,8 @@ First public release.
 - Pluggable notifiers: Mastodon (direct message by default), Mattermost incoming webhook, e-mail (SMTP).
 - Deduplication through a JSON state file; a finding is sent again only if it enters KEV or becomes critical.
 - `--dry-run`, `--since`, `--init`, `--test-notifiers`, `--version`.
-- Mandatory heartbeat to an Uptime Kuma push URL (`up`, or `down` with the reason when a source or a
-  notifier fails); real runs refuse to start without it.
+- Optional heartbeat to an Uptime Kuma push URL (`up`, or `down` with the reason when a source or a
+  notifier fails).
 - Retries for transient NVD errors (404/503 under load).
 - Third-party text is defanged: @mentions neutralised everywhere, Markdown escaped for Mattermost;
   secret-bearing URLs (webhooks, push) never appear in errors or heartbeat messages.

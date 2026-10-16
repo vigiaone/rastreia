@@ -68,15 +68,14 @@ Secrets never go in `config.toml`. Each `*_env` key names the environment variab
 | `CVEWATCH_MASTODON_TOKEN` | `mastodon` | Preferences → Development → New application, scope `write:statuses` only. A dedicated bot account is a good idea |
 | `CVEWATCH_MATTERMOST_WEBHOOK` | `mattermost` | Integrations → Incoming webhooks |
 | `CVEWATCH_SMTP_PASSWORD` | `email` | password of the sending account |
-| `CVEWATCH_KUMA_PUSH_URL` | **required** heartbeat | push monitor URL in [Uptime Kuma](https://github.com/louislam/uptime-kuma) (or any URL accepting `?status=up\|down&msg=`) |
+| `CVEWATCH_KUMA_PUSH_URL` | optional, recommended heartbeat | push monitor URL in [Uptime Kuma](https://github.com/louislam/uptime-kuma) (or any URL accepting `?status=up\|down&msg=`) |
 
-## Heartbeat (required)
+## Heartbeat (optional, recommended)
 
-A security watcher that dies quietly is worse than none: you would read the silence as "nothing critical".
-Every real run therefore pings a heartbeat URL, `up` on success and `down` with the reason when a source
-or a notifier fails, and refuses to start without one. Create a **push monitor** in Uptime Kuma with an
-interval a bit longer than your schedule (e.g. 7 h for a 6 h cron), and export its URL. `--dry-run` and
-`--test-notifiers` don't need it.
+A security watcher that dies quietly can be read as "nothing critical". With a heartbeat configured, every
+real run pings a URL: `up` on success, or `down` with the reason when a source or a notifier fails. Create a
+**push monitor** in Uptime Kuma with an interval a bit longer than your schedule (e.g. 7 h for a 6 h cron),
+and export its URL. Without a `[heartbeat]` section, cve-watch runs without one.
 
 ## Usage
 
@@ -89,7 +88,7 @@ python3 -m cve_watch -c config.toml                         # normal run
 
 Without `--since`, a run looks back from the previous run, with two days of overlap because NVD scores arrive
 late. The first run looks back `first_run_days`. The exit code is `0` on success and `1` when a source or a
-notifier failed. The heartbeat then reports `down` with the reason.
+notifier failed. If configured, the heartbeat then reports `down` with the reason.
 
 ### Scheduling
 

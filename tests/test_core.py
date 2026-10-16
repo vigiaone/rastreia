@@ -29,11 +29,9 @@ class ProductTest(unittest.TestCase):
 
 
 class HeartbeatTest(unittest.TestCase):
-    def test_required(self):
-        with self.assertRaises(SystemExit):
-            heartbeat_url({})
-        with self.assertRaises(SystemExit):
-            heartbeat_url({"heartbeat": {"url_env": "CVEWATCH_TEST_UNSET_VAR"}})
+    def test_optional(self):
+        self.assertIsNone(heartbeat_url({}))
+        self.assertIsNone(heartbeat_url({"heartbeat": {"url_env": "CVEWATCH_TEST_UNSET_VAR"}}))
 
     def test_present(self):
         import os
