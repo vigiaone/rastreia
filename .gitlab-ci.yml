@@ -1,0 +1,15 @@
+stages: [test]
+
+.test: &test
+  stage: test
+  script:
+    - python3 -m compileall -q cve_watch
+    - python3 -m unittest discover -s tests -v
+
+test:py3.11:
+  <<: *test
+  image: python:3.11-slim
+
+test:py3.13:
+  <<: *test
+  image: python:3.13-slim

@@ -1,0 +1,11 @@
+config.toml
+state.json
+state.json.tmp
+*.log
+env
+__pycache__/
+*.egg-info/
+build/
+dist/
+# internal planning notes (Portuguese), not part of the project
+PLANO.md

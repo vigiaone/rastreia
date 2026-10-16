@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cve-watch"
+dynamic = ["version"]
+description = "Alert on new critical vulnerabilities (CVSS >= 9 or CISA KEV) in the software you run"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Guto Carvalho" }]
+requires-python = ">=3.11"
+dependencies = []
+keywords = ["cve", "security", "vulnerability", "nvd", "kev", "mastodon", "mattermost"]
+classifiers = [
+  "Environment :: Console",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Topic :: Security",
+  "Topic :: System :: Monitoring",
+]
+
+[project.urls]
+Homepage = "https://gitlab.gutocarvalho.net/open/cve-watch"
+
+[project.scripts]
+cve-watch = "cve_watch.__main__:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "cve_watch.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["cve_watch*"]

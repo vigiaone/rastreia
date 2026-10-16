@@ -1,0 +1,41 @@
+"""Tiny JSON-over-HTTP helper (stdlib only) with retries."""
+from __future__ import annotations
+
+import json
+import time
+import urllib.error
+import urllib.request
+
+from . import __version__
+
+USER_AGENT = f"cve-watch/{__version__} (+https://gitlab.gutocarvalho.net/open/cve-watch)"
+
+
+def request(url: str, *, data: dict | None = None, headers: dict | None = None,
+            method: str | None = None, timeout: int = 30, retries: int = 3,
+            retry_on: tuple[int, ...] = (403, 429, 500, 502, 503, 504)) -> tuple[int, bytes]:
+    body = json.dumps(data).encode() if data is not None else None
+    hdrs = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    if body is not None:
+        hdrs["Content-Type"] = "application/json"
+    hdrs.update(headers or {})
+    last: Exception | None = None
+    for attempt in range(retries):
+        try:
+            req = urllib.request.Request(url, data=body, headers=hdrs, method=method)
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            if e.code in retry_on and attempt + 1 < retries:
+                last = e
+                time.sleep(6 * (attempt + 1))
+                continue
+            raise RuntimeError(f"HTTP {e.code} on {url.split('?')[0]}") from e
+        except (urllib.error.URLError, TimeoutError) as e:
+            last = e
+            time.sleep(3 * (attempt + 1))
+    raise RuntimeError(f"{url}: {last}")
+
+
+def get_json(url: str, **kw):
+    return json.loads(request(url, **kw)[1])
