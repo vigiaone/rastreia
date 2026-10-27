@@ -7,7 +7,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from cve_watch.__main__ import heartbeat_url, is_new, parse_since  # noqa: E402
+from cve_watch.__main__ import (DAILY_DEFAULTS, day_report, heartbeat_url, is_new, parse_since,  # noqa: E402
+                                record_run, summary_text)
 from cve_watch.model import Finding, Product  # noqa: E402
 from cve_watch.notifiers import NOTIFIERS  # noqa: E402
 from cve_watch.notifiers.base import fix_line, format_item, label  # noqa: E402
@@ -37,6 +38,40 @@ class HeartbeatTest(unittest.TestCase):
         import os
         os.environ["CVEWATCH_TEST_HB"] = "http://kuma/api/push/x"
         self.assertEqual(heartbeat_url({"heartbeat": {"url_env": "CVEWATCH_TEST_HB"}}), "http://kuma/api/push/x")
+
+
+class DailySummaryTest(unittest.TestCase):
+    def setUp(self):
+        self.start = datetime(2026, 10, 26, 4, tzinfo=timezone.utc)  # 00:00 at UTC-4
+        self.end = self.start + timedelta(days=1)
+
+    def state(self, runs, seen=()):
+        return {"runs": [{"at": (self.start + timedelta(hours=h)).isoformat(), "ok": ok} for h, ok in runs],
+                "seen": {f"CVE-{h}": {"at": (self.start + timedelta(hours=h)).isoformat()} for h in seen}}
+
+    def text(self, state):
+        return summary_text(day_report(state, self.start, self.end), "2026-10-26", DAILY_DEFAULTS)
+
+    def test_ok(self):
+        self.assertIn("No critical", self.text(self.state([(1, True), (7, True), (25, False)])))
+
+    def test_alerts_sent(self):
+        self.assertIsNone(self.text(self.state([(1, True)], seen=[3])))
+
+    def test_alert_outside_day(self):
+        self.assertIn("No critical", self.text(self.state([(1, True)], seen=[-2, 24])))
+
+    def test_failed_run(self):
+        self.assertIn("1 of 2 checks failed", self.text(self.state([(1, True), (7, False)])))
+
+    def test_no_runs(self):
+        self.assertIn("did not run", self.text(self.state([(-1, True)])))
+
+    def test_record_run_prunes(self):
+        now = datetime(2026, 10, 27, tzinfo=timezone.utc)
+        st = {"runs": [{"at": (now - timedelta(days=20)).isoformat(), "ok": True}]}
+        record_run(st, now, False)
+        self.assertEqual(st["runs"], [{"at": now.isoformat(timespec="seconds"), "ok": False}])
 
 
 class FindingTest(unittest.TestCase):

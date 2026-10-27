@@ -78,3 +78,7 @@ class Notifier:
 
     def send(self, findings: list[Finding]) -> None:
         raise NotImplementedError
+
+    def send_text(self, subject: str, text: str, key: str) -> None:
+        """Send a plain message (daily summary); key makes retries idempotent where supported."""
+        raise NotImplementedError

@@ -23,3 +23,13 @@ class Mastodon(Notifier):
                     data={"status": text[:limit], "visibility": visibility, "language": "en"},
                     headers={"Authorization": f"Bearer {token}", "Idempotency-Key": f"cve-watch-{f.id}"})
             time.sleep(1)
+
+    def send_text(self, subject, text, key):
+        instance = self.cfg["instance"].rstrip("/")
+        mention = self.cfg.get("mention", "")
+        status = f"{mention} {text}" if mention else text
+        request(f"{instance}/api/v1/statuses", method="POST",
+                data={"status": status[: int(self.cfg.get("max_chars", 500))],
+                      "visibility": self.cfg.get("visibility", "direct")},
+                headers={"Authorization": f"Bearer {secret(self.cfg, 'token')}",
+                         "Idempotency-Key": f"cve-watch-{key}"})

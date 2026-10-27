@@ -1,6 +1,7 @@
 """cve-watch: alert on new critical (CVSS >= 9.0 or CISA KEV) vulnerabilities in watched products.
 
     python3 -m cve_watch -c config.toml [--dry-run] [--since 30d] [--init] [--test-notifiers]
+    python3 -m cve_watch -c config.toml --daily-summary [--dry-run]
 """
 from __future__ import annotations
 
@@ -11,7 +12,8 @@ import re
 import sys
 import tomllib
 import urllib.parse
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from . import __version__, enrich
 from .http import request
@@ -20,6 +22,16 @@ from .notifiers import NOTIFIERS
 from .sources import SOURCES
 
 OVERLAP = timedelta(days=2)  # re-scan a bit before the last run: NVD scores land late
+RUNS_KEPT = timedelta(days=14)  # run log in the state file, read by --daily-summary
+
+DAILY_DEFAULTS = {
+    "timezone": "UTC",
+    "subject": "daily summary {date}",
+    "ok": "✅ No critical security problems were found on {date} ({runs} checks).",
+    "incomplete": "⚠️ cve-watch could not confirm {date}: {failed} of {runs} checks failed. "
+                  "Critical problems may have been missed.",
+    "no_runs": "⚠️ cve-watch did not run on {date}. Critical problems may have been missed.",
+}
 
 
 def parse_since(s: str) -> timedelta:
@@ -35,7 +47,7 @@ def load_state(path: str) -> dict:
         with open(path) as fh:
             return json.load(fh)
     except FileNotFoundError:
-        return {"last_run": None, "seen": {}}
+        return {"last_run": None, "seen": {}, "runs": []}
 
 
 def save_state(path: str, state: dict) -> None:
@@ -51,6 +63,52 @@ def is_new(f: Finding, seen: dict) -> bool:
     if old is None:
         return True
     return (f.kev and not old.get("kev")) or (f.critical and not old.get("critical"))
+
+
+def record_run(state: dict, now: datetime, ok: bool) -> None:
+    runs = [r for r in state.get("runs", []) if datetime.fromisoformat(r["at"]) > now - RUNS_KEPT]
+    state["runs"] = runs + [{"at": now.isoformat(timespec="seconds"), "ok": ok}]
+
+
+def day_report(state: dict, day_start: datetime, day_end: datetime) -> dict:
+    """Alerts sent and checks run in [day_start, day_end)."""
+    def inside(ts: str) -> bool:
+        return day_start <= datetime.fromisoformat(ts) < day_end
+    runs = [r for r in state.get("runs", []) if inside(r["at"])]
+    return {"alerts": sum(1 for v in state.get("seen", {}).values() if inside(v["at"])),
+            "runs": len(runs), "failed": sum(1 for r in runs if not r["ok"])}
+
+
+def summary_text(rep: dict, date: str, dcfg: dict) -> str | None:
+    """None when alerts were sent that day: they already said everything."""
+    if rep["alerts"]:
+        return None
+    key = "no_runs" if not rep["runs"] else "incomplete" if rep["failed"] else "ok"
+    return dcfg[key].format(date=date, **rep)
+
+
+def daily_summary(cfg: dict, notifiers: list, state_path: str, dry_run: bool) -> int:
+    dcfg = DAILY_DEFAULTS | cfg.get("daily_summary", {})
+    tz = ZoneInfo(dcfg["timezone"])
+    today = datetime.now(tz).date()
+    yesterday = today - timedelta(days=1)
+    start = datetime.combine(yesterday, time(), tz)
+    rep = day_report(load_state(state_path), start, datetime.combine(today, time(), tz))
+    date = yesterday.strftime(dcfg.get("date_format", "%Y-%m-%d"))
+    text = summary_text(rep, date, dcfg)
+    print(f"{yesterday}: {rep['alerts']} alerts, {rep['runs']} checks, {rep['failed']} failed")
+    if text is None or dry_run:
+        print(text or "alerts were sent that day; no summary")
+        return 0
+    failures = 0
+    for n in notifiers:
+        try:
+            n.send_text(dcfg["subject"].format(date=date), text, f"daily-{yesterday}")
+            print(f"sent summary via {n.name}")
+        except Exception as e:  # noqa: BLE001
+            failures += 1
+            print(f"notifier {n.name} failed: {e}", file=sys.stderr)
+    return 1 if failures else 0
 
 
 def heartbeat_url(cfg: dict) -> str | None:
@@ -84,14 +142,19 @@ def main() -> int:
     ap.add_argument("--since", type=parse_since, help="look back this far (e.g. 30d) instead of last run")
     ap.add_argument("--init", action="store_true", help="record current findings as seen without notifying")
     ap.add_argument("--test-notifiers", action="store_true", help="send a fake finding to every enabled notifier")
+    ap.add_argument("--daily-summary", action="store_true",
+                    help="report on yesterday: say so when no critical alert was sent (run once a day)")
     args = ap.parse_args()
 
     with open(args.config, "rb") as fh:
         cfg = tomllib.load(fh)
     products = [Product(**p) for p in cfg["products"]]
     notifiers = [NOTIFIERS[n](c) for n, c in cfg.get("notifiers", {}).items() if c.get("enabled", True)]
-    hb = None if args.dry_run or args.test_notifiers else heartbeat_url(cfg)
+    hb = None if args.dry_run or args.test_notifiers or args.daily_summary else heartbeat_url(cfg)
     state_path = cfg.get("state_file", "state.json")
+
+    if args.daily_summary:
+        return daily_summary(cfg, notifiers, state_path, args.dry_run)
 
     if args.test_notifiers:
         fake = Finding(id="CVE-0000-00000", product="cve-watch", summary="Test message, please ignore.",
@@ -157,6 +220,7 @@ def main() -> int:
                                    "product": f.product, "at": now.isoformat(timespec="seconds")}
     if not source_failed:  # otherwise re-scan the same window next time
         state["last_run"] = now.isoformat(timespec="seconds")
+    record_run(state, now, not errors)
     save_state(state_path, state)
 
     heartbeat(hb, not errors, "; ".join(errors) or f"ok: {len(fresh)} new")

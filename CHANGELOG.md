@@ -2,6 +2,15 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## v0.2.0 — 2026-10-27
+
+### Added
+- `--daily-summary`: once a day, report on the previous day. When no critical alert was sent it says so,
+  or warns that a check failed or that none ran, so silence is never ambiguous. Configured in
+  `[daily_summary]` (time zone, date format, message texts).
+- Normal runs keep a 14-day run log (`runs`) in the state file, which the summary reads.
+- Notifiers gained `send_text()` for plain messages.
+
 ## v0.1.0 — 2026-10-16
 
 First public release.

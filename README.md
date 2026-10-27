@@ -101,6 +101,21 @@ real run pings a URL: `up` on success, or `down` with the reason when a source o
 **push monitor** in Uptime Kuma with an interval a bit longer than your schedule (e.g. 7 h for a 6 h cron),
 and export its URL. Without a `[heartbeat]` section, cve-watch runs without one.
 
+## Daily summary (optional)
+
+Silence is ambiguous: no alert can mean "nothing critical" or "the watcher is broken". Run
+`--daily-summary` once a day and it looks at the previous day, in the `[daily_summary]` time zone:
+
+| Previous day | Message |
+|---|---|
+| a critical alert was sent | none (the alert already said it) |
+| no alert, every check succeeded | "No critical security problems were found on {date} ({runs} checks)." |
+| no alert, some check failed | "could not confirm {date}: {failed} of {runs} checks failed" |
+| no check ran | "did not run on {date}" |
+
+It reads the run log that normal runs keep in the state file (last 14 days), so it fetches nothing and is
+cheap. The texts are configurable, so the summary can be in any language.
+
 ## Usage
 
 ```sh
@@ -108,6 +123,7 @@ python3 -m cve_watch -c config.toml --dry-run --since 30d   # print what would b
 python3 -m cve_watch -c config.toml --test-notifiers        # send a fake alert through every enabled notifier
 python3 -m cve_watch -c config.toml --init                  # first run: mark current findings as seen, send nothing
 python3 -m cve_watch -c config.toml                         # normal run
+python3 -m cve_watch -c config.toml --daily-summary         # once a day: report on yesterday (add --dry-run to print)
 ```
 
 Without `--since`, a run looks back from the previous run, with two days of overlap because NVD scores arrive
@@ -120,6 +136,12 @@ Cron, every 6 hours:
 
 ```cron
 17 */6 * * * cd /opt/cve-watch && set -a && . ./env && set +a && python3 -m cve_watch -c config.toml >> cve-watch.log 2>&1
+```
+
+Daily summary at 10:00 (cron runs in the system time zone, here UTC; 10:00 in UTC-3 is 13:00 UTC):
+
+```cron
+0 13 * * * cd /opt/cve-watch && set -a && . ./env && set +a && python3 -m cve_watch -c config.toml --daily-summary >> cve-watch.log 2>&1
 ```
 
 (`set -a` exports every variable the `env` file defines.) For systemd, see [`contrib/`](contrib/) for a

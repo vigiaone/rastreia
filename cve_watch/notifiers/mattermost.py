@@ -28,3 +28,10 @@ class Mattermost(Notifier):
             if self.cfg.get(key):
                 payload[key] = self.cfg[key]
         request(url, method="POST", data=payload)
+
+    def send_text(self, subject, text, key):
+        payload = {"text": text}
+        for k in ("channel", "username", "icon_url"):
+            if self.cfg.get(k):
+                payload[k] = self.cfg[k]
+        request(secret(self.cfg, "webhook_url"), method="POST", data=payload)

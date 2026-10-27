@@ -11,6 +11,14 @@ first_run_days = 30          # look-back window when there is no state yet
 [heartbeat]
 url_env = "CVEWATCH_KUMA_PUSH_URL"
 
+# Optional once-a-day message, from cron with --daily-summary (e.g. 10:00): when no critical alert was
+# sent the day before, say so; when a check failed or none ran, say that instead. Texts take {date},
+# {runs} and {failed}.
+[daily_summary]
+timezone = "UTC"              # which "yesterday": IANA name, e.g. "America/Sao_Paulo"
+# date_format = "%Y-%m-%d"
+# ok = "✅ No critical security problems were found on {date} ({runs} checks)."
+
 # ---------------------------------------------------------------- sources
 [sources.nvd]
 api_key_env = "NVD_API_KEY"   # optional but recommended: 50 req/30s instead of 5
