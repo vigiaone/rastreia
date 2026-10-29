@@ -59,7 +59,7 @@ def headline(f: Finding) -> str:
 def format_item(f: Finding, max_summary: int = 280, max_len: int | None = None) -> str:
     """max_len caps the whole item; the summary shrinks so the date, fix and link always fit."""
     title = defang(f"{f.product}: {f.id} ({label(f)})")
-    tail = [x for x in (date_line(f), fix_line(f), f.urls[0] if f.urls else "") if x]
+    tail = [x for x in (date_line(f), defang(fix_line(f)), f.urls[0] if f.urls else "") if x]
     if max_len is not None:
         max_summary = min(max_summary, max_len - len(title) - sum(len(x) + 1 for x in tail) - 1)
     summary = defang(f.summary.strip().replace("\r", "").split("\n")[0])
@@ -85,7 +85,7 @@ def format_markdown(f: Finding, max_len: int) -> str:
     if timeline:
         sections.append("## timeline\n\n" + "\n".join(f"- {x}" for x in timeline))
     status = fix_line(f).removeprefix("fix: ").split(" · ")
-    sections.append("## status\n\n" + "\n".join(f"- {md_escape(x)}" for x in status))
+    sections.append("## status\n\n" + "\n".join(f"- {md_escape(defang(x))}" for x in status))
     if f.urls:
         sections.append("## ref\n\n" + "\n".join(f"- {u}" for u in f.urls[:2]))
     head = f"## Event\n\n🚨 {kind}\n\n{sub}\n\n## DESC\n\n"

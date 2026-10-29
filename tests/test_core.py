@@ -172,6 +172,11 @@ class SafetyTest(unittest.TestCase):
         self.assertNotIn("@admin", text)
         self.assertNotIn("@channel", text)
 
+    def test_fix_versions_defanged(self):
+        f = Finding("CVE-1", "p", "s", score=9.9, fixed=["1.2 @admin"], urls=["https://x"])
+        self.assertNotIn("@admin", format_item(f))
+        self.assertNotIn("@admin", format_markdown(f, max_len=1000))
+
     def test_mattermost_escape(self):
         from cve_watch.notifiers.mattermost import escape
         self.assertEqual(escape("[x](http://evil)"), r"\[x\]\(http://evil\)")
