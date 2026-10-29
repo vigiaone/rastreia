@@ -46,7 +46,7 @@ def fetch(products: list[Product], since: datetime, cfg: dict) -> list[Finding]:
                             summary=adv.get("summary", ""), score=_score(adv),
                             severity=adv.get("severity") or "",
                             urls=[adv["html_url"]], aliases={adv["ghsa_id"]}, sources={"ghsa"},
-                            fixed=fixed, unfixed=unfixed,
+                            fixed=fixed, unfixed=unfixed, updated=updated,
                             published=datetime.fromisoformat(adv["published_at"].replace("Z", "+00:00"))
                             if adv.get("published_at") else None)
                 findings.append(f)

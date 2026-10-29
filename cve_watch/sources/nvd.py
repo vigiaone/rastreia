@@ -95,7 +95,9 @@ def fetch(products: list[Product], since: datetime, cfg: dict) -> list[Finding]:
                     score, sev = _score(cve)
                     findings.append(Finding(
                         id=cve["id"], product=p.name, summary=desc, score=score, severity=sev,
-                        kev="cisaExploitAdd" in cve, published=published, fixed=_fixed_in(cve, cpe) if cpe else [],
+                        kev="cisaExploitAdd" in cve, published=published,
+                        updated=datetime.fromisoformat(cve["lastModified"]).replace(tzinfo=timezone.utc)
+                        if cve.get("lastModified") else None, fixed=_fixed_in(cve, cpe) if cpe else [],
                         urls=[f"https://nvd.nist.gov/vuln/detail/{cve['id']}"], sources={"nvd"}))
                 frm = to
     return findings

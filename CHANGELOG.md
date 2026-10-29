@@ -2,6 +2,22 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## v0.2.1 — 2026-10-28
+
+### Fixed
+- Mastodon: the link (and part of the fix line) could be cut off by `max_chars`. The summary now shrinks
+  instead, so the date, fix and link lines always fit.
+
+### Added
+- Mastodon `markdown = true`: sends the alert as `text/markdown` with timeline, status and ref sections
+  (for servers that render markdown, such as glitch-soc; vanilla Mastodon would show it raw).
+
+### Changed
+- Alerts say why they fire now: first seen, old CVE just added to CISA KEV, old CVE updated to critical,
+  or an update to one already sent (now in KEV, now critical).
+- The date line shows the last upstream update (NVD `lastModified`, advisory `updated_at`) when it differs
+  from the publication date.
+
 ## v0.2.0 — 2026-10-27
 
 ### Added

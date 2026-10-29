@@ -33,13 +33,24 @@ sends each finding **once** to Mastodon, Mattermost and/or e-mail.
 
 Two filters keep NVD results relevant. A CVE only counts for a CPE when that product is itself marked
 *vulnerable*, not just the platform something else runs on. CVEs published more than `max_age_days` ago
-(default 90) are skipped, because NVD re-analyses old entries all the time.
+(default 90) are skipped, because NVD re-analyses old entries all the time. That cap is NVD-only: an older
+CVE still alerts when it enters CISA KEV or when its GitHub advisory is updated.
+
+Each alert starts with why it fires now, so an old CVE does not read like a stale alert:
+
+- `critical vulnerability`: first time seen;
+- `old vulnerability, just added to CISA KEV`: published more than 30 days ago, entered KEV in the last week;
+- `old vulnerability, recently updated to critical`: published more than 30 days ago, changed upstream since;
+- `update` (now exploited in the wild / now rated critical): already sent, and it got worse.
+
+The date line shows when it was published, last updated upstream and added to KEV. Every alert ends
+with a link (NVD or the advisory); the summary is shortened so the link always fits in `max_chars`.
 
 ## Notifiers
 
 | Notifier | Delivery |
 |---|---|
-| `mastodon` | one status per finding, a direct message to `mention` by default |
+| `mastodon` | one status per finding, a direct message to `mention` by default; `markdown = true` for servers that render it |
 | `mattermost` | one incoming-webhook message per run (Slack-compatible payload) |
 | `email` | one SMTP message per run (STARTTLS on 587 or TLS on 465) |
 

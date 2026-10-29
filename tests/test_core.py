@@ -11,7 +11,7 @@ from cve_watch.__main__ import (DAILY_DEFAULTS, day_report, heartbeat_url, is_ne
                                 record_run, summary_text)
 from cve_watch.model import Finding, Product  # noqa: E402
 from cve_watch.notifiers import NOTIFIERS  # noqa: E402
-from cve_watch.notifiers.base import fix_line, format_item, label  # noqa: E402
+from cve_watch.notifiers.base import fix_line, format_item, format_markdown, headline, label  # noqa: E402
 from cve_watch.sources import nvd  # noqa: E402
 
 
@@ -121,6 +121,49 @@ class FormatTest(unittest.TestCase):
         self.assertLessEqual(len(lines[1]), 280)
         self.assertTrue(lines[2].endswith("30 days ago"))
         self.assertEqual(lines[-1], "https://example.org/a")
+
+    def test_item_fits_with_link(self):
+        f = Finding("CVE-2026-46300", "Linux kernel", "x" * 600, score=7.8, kev=True,
+                    published=datetime.now(timezone.utc) - timedelta(days=158),
+                    kev_added=datetime.now(timezone.utc), fixed=["6.12.95"],
+                    urls=["https://nvd.nist.gov/vuln/detail/CVE-2026-46300"])
+        text = format_item(f, max_summary=500, max_len=440)
+        self.assertLessEqual(len(text), 440)
+        self.assertTrue(text.endswith("https://nvd.nist.gov/vuln/detail/CVE-2026-46300"))
+        self.assertIn("fix: upstream 6.12.95", text)
+
+    def test_headline(self):
+        now = datetime.now(timezone.utc)
+        self.assertIn("just added to CISA KEV", headline(Finding("CVE-1", "p", "s", kev=True,
+                      published=now - timedelta(days=158), kev_added=now)))
+        self.assertEqual(headline(Finding("CVE-1", "p", "s", score=9.8, published=now)), "🚨 critical vulnerability")
+        self.assertIn("recently updated", headline(Finding("CVE-1", "p", "s", score=9.8,
+                      published=now - timedelta(days=60), updated=now)))
+        self.assertIn("update, now exploited", headline(Finding("CVE-1", "p", "s", kev=True, reason="kev")))
+        self.assertIn("update, now rated critical", headline(Finding("CVE-1", "p", "s", score=9.1, reason="critical")))
+
+    def test_markdown(self):
+        now = datetime.now(timezone.utc)
+        f = Finding("CVE-1", "Linux kernel", "a *b* [c](http://x) # d " + "x" * 1600, score=7.8, kev=True,
+                    published=now - timedelta(days=158), updated=now - timedelta(days=2), kev_added=now,
+                    unfixed=True, urls=["https://nvd.nist.gov/vuln/detail/CVE-1"])
+        text = format_markdown(f, max_len=1180)
+        self.assertLessEqual(len(text), 1180)
+        self.assertTrue(text.startswith("## Event\n\n🚨 old vulnerability\n\nLinux kernel · just added to CISA KEV"))
+        self.assertIn("## DESC\n\na", text)
+        self.assertIn("## IDs\n\n- CVE-1\n- CVSS 7.8\n- CISA KEV (exploited in the wild)\n", text)
+        self.assertIn("## timeline\n\n- published", text)
+        self.assertIn("## status\n\n- no upstream fix yet", text)
+        self.assertTrue(text.endswith("## ref\n\n- https://nvd.nist.gov/vuln/detail/CVE-1"))
+        self.assertIn(r"\*b\*", text)
+        self.assertNotIn("[c](", text)
+
+    def test_updated_in_date_line(self):
+        now = datetime.now(timezone.utc)
+        text = format_item(Finding("CVE-1", "p", "s", score=9.8, published=now - timedelta(days=60), updated=now))
+        self.assertIn("updated", text)
+        text = format_item(Finding("CVE-1", "p", "s", score=9.8, published=now, updated=now))
+        self.assertNotIn("updated", text)
 
 
 class SafetyTest(unittest.TestCase):

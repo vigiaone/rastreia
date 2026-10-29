@@ -40,6 +40,8 @@ class Finding:
     debian: list[str] = field(default_factory=list) # Debian tracker status per release, e.g. "trixie 6.12.95-1"
     published: datetime | None = None               # first publication (NVD or advisory)
     kev_added: datetime | None = None               # date it entered the CISA KEV catalog
+    updated: datetime | None = None                 # last change upstream (NVD lastModified, advisory updated_at)
+    reason: str = ""                                # why it is being sent: "new", "kev" or "critical"
 
     @property
     def critical(self) -> bool:
@@ -63,5 +65,7 @@ class Finding:
         dates = [d for d in (self.published, other.published) if d]
         self.published = min(dates) if dates else None
         self.kev_added = self.kev_added or other.kev_added
+        dates = [d for d in (self.updated, other.updated) if d]
+        self.updated = max(dates) if dates else None
         self.aliases |= other.aliases
         self.sources |= other.sources

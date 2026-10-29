@@ -57,12 +57,21 @@ def save_state(path: str, state: dict) -> None:
     os.replace(tmp, path)
 
 
-def is_new(f: Finding, seen: dict) -> bool:
-    """New id, or an already-sent one that got worse (entered KEV, or became critical)."""
+def why(f: Finding, seen: dict) -> str:
+    """Why f should be sent: "new" id, already sent but now in "kev", or now "critical"; "" = skip."""
     old = seen.get(f.id)
     if old is None:
-        return True
-    return (f.kev and not old.get("kev")) or (f.critical and not old.get("critical"))
+        return "new"
+    if f.kev and not old.get("kev"):
+        return "kev"
+    if f.critical and not old.get("critical"):
+        return "critical"
+    return ""
+
+
+def is_new(f: Finding, seen: dict) -> bool:
+    """New id, or an already-sent one that got worse (entered KEV, or became critical)."""
+    return bool(why(f, seen))
 
 
 def record_run(state: dict, now: datetime, ok: bool) -> None:
@@ -190,6 +199,8 @@ def main() -> int:
 
     critical = sorted((f for f in merged.values() if f.critical), key=lambda f: (-(f.score or 0), f.id))
     fresh = [f for f in critical if is_new(f, state["seen"])]
+    for f in fresh:
+        f.reason = why(f, state["seen"])
     if fresh and cfg.get("sources", {}).get("nvd", {}).get("enabled", True):
         enrich.nvd_details(fresh, cfg.get("sources", {}).get("nvd", {}))
     if fresh and cfg.get("enrich", {}).get("debian", {}).get("enabled", True):
@@ -197,9 +208,9 @@ def main() -> int:
     print(f"since {since:%Y-%m-%d %H:%M}Z: {len(merged)} matched, {len(critical)} critical, {len(fresh)} new")
 
     if args.dry_run:
-        from .notifiers.base import format_item
+        from .notifiers.base import format_item, headline
         for f in fresh:
-            print("\n" + format_item(f) + f"\n  sources={','.join(sorted(f.sources))}")
+            print("\n" + headline(f) + "\n" + format_item(f) + f"\n  sources={','.join(sorted(f.sources))}")
         return 1 if errors else 0
 
     sent_ok = True

@@ -43,6 +43,7 @@ token_env = "CVEWATCH_MASTODON_TOKEN"   # bot account token with write:statuses
 mention = "@you"                        # who receives the DM (account on the same instance, or @user@domain)
 visibility = "direct"                   # direct | private | unlisted | public
 max_chars = 500
+markdown = false                         # send as text/markdown (glitch-soc and forks; vanilla shows it raw)
 
 [notifiers.mattermost]
 enabled = false
