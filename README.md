@@ -60,13 +60,13 @@ marked as sent and the next run retries.
 ## Install
 
 ```sh
-git clone https://gitlab.gutocarvalho.net/open/cve-watch.git
+git clone https://gitlab.gutocarvalho.net/open/gcn/cve-watch.git
 cd cve-watch
 cp config.example.toml config.toml        # pick products and notifiers
 ```
 
 Run it in place with `python3 -m cve_watch`, or install the `cve-watch` command with
-`pipx install git+https://gitlab.gutocarvalho.net/open/cve-watch.git`.
+`pipx install git+https://gitlab.gutocarvalho.net/open/gcn/cve-watch.git`.
 
 ## Secrets
 

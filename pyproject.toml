@@ -21,7 +21,7 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://gitlab.gutocarvalho.net/open/cve-watch"
+Homepage = "https://gitlab.gutocarvalho.net/open/gcn/cve-watch"
 
 [project.scripts]
 cve-watch = "cve_watch.__main__:main"
