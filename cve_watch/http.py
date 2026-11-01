@@ -9,7 +9,7 @@ import urllib.request
 
 from . import __version__
 
-USER_AGENT = f"cve-watch/{__version__} (+https://gitlab.gutocarvalho.net/open/cve-watch)"
+USER_AGENT = f"cve-watch/{__version__} (+https://gitlab.gutocarvalho.net/open/gcn/cve-watch)"
 
 
 def where(url: str) -> str:
