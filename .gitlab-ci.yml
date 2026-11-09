@@ -1,4 +1,9 @@
-stages: [test]
+# Shared security stage (open/gcn/ci-templates) on every push to main and on merge requests.
+include:
+  - project: 'open/gcn/ci-templates'
+    file: '/security.yml'
+    ref: main
+stages: [security, test]
 
 .test: &test
   stage: test

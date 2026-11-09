@@ -207,6 +207,22 @@ run with `--init`, to start over.
 - Coverage is as good as the sources: very new CVEs may not have a CPE or a score yet. GitHub advisories and
   KEV usually fill that gap.
 
+## Testing and security
+
+GitLab CI ([`.gitlab-ci.yml`](.gitlab-ci.yml)) runs on every push and merge request:
+
+- Blocking: `test:py3.11` and `test:py3.13` (byte-compile the package and run the unit tests in
+  `tests/`, on Python 3.11 and 3.13); `gitleaks` (secrets committed to the repository) and `trivy`
+  (critical vulnerabilities with a fix, secrets, misconfigurations), from the shared security stage
+  in `open/gcn/ci-templates` (file `security.yml`, on `main` and merge requests).
+- Informative (reported, not blocking): `semgrep`, `yamllint` and `poutine` (security of the CI
+  pipeline itself).
+
+The tests use no network. cve-watch has no third-party dependencies, so there is nothing to pin or
+audit beyond the standard library.
+
+Please report vulnerabilities to contato@gutocarvalho.net.
+
 ## License
 
 [MIT](LICENSE)
