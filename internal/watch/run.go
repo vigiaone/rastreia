@@ -1,0 +1,239 @@
+package watch
+
+import (
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"slices"
+	"strings"
+	"time"
+)
+
+const overlap = 2 * 24 * time.Hour // re-scan a bit before the last run: NVD scores land late
+
+// Seen is what was recorded the last time a finding was sent (or marked by --init).
+type Seen struct{ KEV, Critical bool }
+
+// RunResult is everything one check stores, written in one transaction.
+type RunResult struct {
+	At         time.Time
+	Critical   []*Finding // every critical finding this run (the panel's data), sent or not
+	Marked     []*Finding // findings now recorded as sent (or seen, with --init)
+	Silent     bool       // Marked by --init: recorded without an alert
+	SetLastRun bool       // false when a source failed: re-scan the same window next time
+	OK         bool
+	Errors     []string
+	Sources    []string
+	Matched    int
+	Products   []*Product
+}
+
+// State is where runs are recorded (the SQLite store).
+type State interface {
+	LastRun() (time.Time, error)
+	Seen() (map[string]Seen, error)
+	Record(r *RunResult) error
+	DayReport(start, end time.Time) (DayReport, error)
+}
+
+// Why says why f should be sent: a "new" id, already sent but now in "kev", or now
+// "critical"; "" means skip.
+func Why(f *Finding, seen map[string]Seen) string {
+	old, ok := seen[f.ID]
+	switch {
+	case !ok:
+		return "new"
+	case f.KEV && !old.KEV:
+		return "kev"
+	case f.Critical() && !old.Critical:
+		return "critical"
+	}
+	return ""
+}
+
+// Options are the command-line switches of a check.
+type Options struct {
+	DryRun bool
+	Init   bool
+	Since  time.Duration // 0 = since the last run
+}
+
+// Check runs every source, keeps the critical findings, sends the new ones and records
+// the run. It returns the exit code (1 when anything failed). out gets the progress
+// lines, log the errors.
+func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
+	t := now()
+	var since time.Time
+	switch last, err := st.LastRun(); {
+	case err != nil:
+		fmt.Fprintf(log, "state: %v\n", err)
+		return 1
+	case opt.Since > 0:
+		since = t.Add(-opt.Since)
+	case !last.IsZero():
+		since = last.Add(-overlap)
+	default:
+		since = t.AddDate(0, 0, -cfg.FirstRunDays)
+	}
+
+	merged := map[string]*Finding{}
+	var order []string
+	var errs []string
+	sourceFailed := false
+	srcs := cfg.EnabledSources()
+	for _, name := range srcs {
+		found, err := sources[name](cfg.Products, since, cfg.Source(name))
+		if err != nil { // one source down must not hide the others
+			errs = append(errs, fmt.Sprintf("%s: %v", name, err))
+			sourceFailed = true
+			fmt.Fprintf(log, "source %s failed: %v\n", name, err)
+			continue
+		}
+		for _, f := range found {
+			key := f.ID
+			for _, k := range append([]string{f.ID}, sortedKeys(f.Aliases)...) {
+				if merged[k] != nil {
+					key = k
+					break
+				}
+			}
+			if merged[key] != nil {
+				merged[key].Merge(f)
+			} else {
+				merged[key] = f
+				order = append(order, key)
+			}
+		}
+	}
+
+	var critical []*Finding
+	for _, k := range order {
+		if merged[k].Critical() {
+			critical = append(critical, merged[k])
+		}
+	}
+	slices.SortStableFunc(critical, func(a, b *Finding) int {
+		if a.Score != b.Score {
+			if a.Score > b.Score {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	seen, err := st.Seen()
+	if err != nil {
+		fmt.Fprintf(log, "state: %v\n", err)
+		return 1
+	}
+	var fresh []*Finding
+	for _, f := range critical {
+		if r := Why(f, seen); r != "" {
+			f.Reason = r
+			fresh = append(fresh, f)
+		}
+	}
+	if len(fresh) > 0 {
+		if nvd, ok := cfg.Sources["nvd"]; !ok || nvd.Enabled() {
+			EnrichNVD(fresh, cfg.Source("nvd"), log)
+		}
+		if deb, ok := cfg.Enrich["debian"]; !ok || deb.Enabled() {
+			EnrichDebian(fresh, cfg.Products, cfg.Enrich["debian"], log)
+		}
+	}
+	fmt.Fprintf(out, "since %sZ: %d matched, %d critical, %d new\n", since.UTC().Format("2006-01-02 15:04"),
+		len(merged), len(critical), len(fresh))
+
+	if opt.DryRun {
+		for _, f := range fresh {
+			fmt.Fprintf(out, "\n%s\n%s\n  sources=%s\n", Headline(f), FormatItem(f, 280, 0), strings.Join(f.SortedSources(), ","))
+		}
+		return exit(errs)
+	}
+
+	notifiers := cfg.BuildNotifiers()
+	sentOK := true
+	if len(fresh) > 0 && !opt.Init {
+		failures := 0
+		for _, n := range notifiers {
+			if err := n.Send(fresh); err != nil {
+				failures++
+				errs = append(errs, fmt.Sprintf("notify %s: %v", n.Name(), err))
+				fmt.Fprintf(log, "notifier %s failed: %v\n", n.Name(), err)
+			}
+		}
+		sentOK = failures < len(notifiers) || len(notifiers) == 0
+	}
+	res := &RunResult{At: t, Critical: critical, Silent: opt.Init, SetLastRun: !sourceFailed,
+		OK: len(errs) == 0, Errors: errs, Sources: srcs, Matched: len(merged), Products: cfg.Products}
+	if sentOK { // if every notifier failed, keep them unsent so the next run retries
+		res.Marked = fresh
+	}
+	if err := st.Record(res); err != nil {
+		errs = append(errs, "state: "+err.Error())
+		fmt.Fprintf(log, "state: %v\n", err)
+	}
+	msg := strings.Join(errs, "; ")
+	if msg == "" {
+		msg = fmt.Sprintf("ok: %d new", len(fresh))
+	}
+	Heartbeat(HeartbeatURL(cfg, log), len(errs) == 0, msg, log)
+	return exit(errs)
+}
+
+func exit(errs []string) int {
+	if len(errs) > 0 {
+		return 1
+	}
+	return 0
+}
+
+// HeartbeatURL is the optional Uptime Kuma push URL. Configured but unset is most
+// likely a mistake, so it warns (and the run goes on).
+func HeartbeatURL(cfg *Config, log io.Writer) string {
+	env := cfg.Heartbeat.Str("url_env", "")
+	if env == "" {
+		return ""
+	}
+	u := os.Getenv(env)
+	if u == "" {
+		fmt.Fprintf(log, "warning: [heartbeat] url_env is set but $%s is empty; running without heartbeat\n", env)
+	}
+	return u
+}
+
+// Heartbeat pushes up/down to Uptime Kuma. It never breaks the run.
+func Heartbeat(rawURL string, ok bool, msg string, log io.Writer) {
+	if rawURL == "" {
+		return
+	}
+	sep := "?"
+	if strings.Contains(rawURL, "?") {
+		sep = "&"
+	}
+	status := "down"
+	if ok {
+		status = "up"
+	}
+	q := url.Values{"status": {status}, "msg": {cut(msg, 200)}}
+	if _, _, err := do(rawURL+sep+q.Encode(), req{retries: 2}); err != nil {
+		fmt.Fprintf(log, "heartbeat failed: %v\n", err)
+	}
+}
+
+// TestNotifiers sends a fake finding to every enabled notifier.
+func TestNotifiers(cfg *Config, out io.Writer) int {
+	fake := &Finding{ID: "CVE-0000-00000", Product: "cve-watch", Summary: "Test message, please ignore.",
+		Score: 10.0, URLs: []string{"https://nvd.nist.gov/"}}
+	code := 0
+	for _, n := range cfg.BuildNotifiers() {
+		if err := n.Send([]*Finding{fake}); err != nil {
+			fmt.Fprintf(out, "notifier %s failed: %v\n", n.Name(), err)
+			code = 1
+			continue
+		}
+		fmt.Fprintf(out, "sent test via %s\n", n.Name())
+	}
+	return code
+}

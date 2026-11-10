@@ -1,0 +1,19 @@
+{{template "head" .}}
+{{$T := .T}}
+<section class="hero">
+  <p class="kicker">{{$T.kicker}}</p>
+  <h1>{{$T.products_a}} <em>{{$T.products_b}}</em></h1>
+  <p class="lede">{{$T.products_lede}}</p>
+</section>
+<div class="card">
+{{with .Data.Products}}
+<table>
+  <thead><tr><th>{{$T.col_product}}</th><th>{{$T.col_found_year}}</th></tr></thead>
+  <tbody>
+  {{range .}}<tr><td><b>{{.Name}}</b></td><td><a href="/?days=365&amp;product={{.Name | urlquery}}">{{.Count}}</a></td></tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}<p class="empty">{{$T.products_empty}}</p>{{end}}
+</div>
+{{template "foot" .}}

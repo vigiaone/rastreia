@@ -1,0 +1,169 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"strings"
+	"time"
+)
+
+// Row is one finding as the panel shows it.
+type Row struct {
+	ID, Product, Summary, Severity, Reason string
+	Score                                  float64
+	KEV, Unfixed, Imported                 bool
+	Published, KEVAdded, When              time.Time // When = alert time, or first seen if never sent
+	Fixed, Debian, URLs, Sources           []string
+}
+
+// Open is true when some line has no fix yet (a source said so, or Debian has none).
+func (r Row) Open() bool {
+	if r.Unfixed {
+		return true
+	}
+	for _, d := range r.Debian {
+		if strings.HasSuffix(d, " not yet") {
+			return true
+		}
+	}
+	return false
+}
+
+// Filter narrows the list. Since is required; the rest are optional.
+type Filter struct {
+	Since    time.Time
+	Product  string
+	Query    string
+	OnlyKEV  bool
+	OnlyOpen bool
+}
+
+// when is the panel's date: the alert, or first seen when it was never sent.
+const when = `coalesce(notified_at, first_seen)`
+
+// Findings lists the findings in the window, newest first.
+func (s *Store) Findings(f Filter) ([]Row, error) {
+	q := `SELECT id, product, summary, severity, reason, score, kev, unfixed, imported, published, kev_added, ` + when + `,
+  fixed, debian, urls, sources FROM findings WHERE ` + when + ` >= ?`
+	args := []any{fmtTime(f.Since)}
+	if f.Product != "" {
+		q += ` AND product = ?`
+		args = append(args, f.Product)
+	}
+	if f.OnlyKEV {
+		q += ` AND kev = 1`
+	}
+	if f.Query != "" {
+		q += ` AND (instr(lower(id), lower(?)) > 0 OR instr(lower(summary), lower(?)) > 0 OR instr(lower(aliases), lower(?)) > 0 OR instr(lower(product), lower(?)) > 0)`
+		args = append(args, f.Query, f.Query, f.Query, f.Query)
+	}
+	q += ` ORDER BY ` + when + ` DESC, score DESC, id LIMIT 1000`
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Row
+	for rows.Next() {
+		var r Row
+		var pub, kevAdded, at sql.NullString
+		var fixed, debian, urls, srcs string
+		if err := rows.Scan(&r.ID, &r.Product, &r.Summary, &r.Severity, &r.Reason, &r.Score, &r.KEV, &r.Unfixed,
+			&r.Imported, &pub, &kevAdded, &at, &fixed, &debian, &urls, &srcs); err != nil {
+			return nil, err
+		}
+		r.Published, r.KEVAdded, r.When = parse(pub), parse(kevAdded), parse(at)
+		for _, p := range []struct {
+			raw string
+			dst *[]string
+		}{{fixed, &r.Fixed}, {debian, &r.Debian}, {urls, &r.URLs}, {srcs, &r.Sources}} {
+			_ = json.Unmarshal([]byte(p.raw), p.dst)
+		}
+		if f.OnlyOpen && !r.Open() {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ProductCount is one product and how many findings it had in the window.
+type ProductCount struct {
+	Name  string
+	Count int
+}
+
+// Products lists every watched product (the last run's list, plus any product that
+// only appears in findings) with its count in the window, most hit first.
+func (s *Store) Products(since time.Time) ([]ProductCount, error) {
+	rows, err := s.db.Query(`
+SELECT name, coalesce(n, 0) FROM (
+  SELECT name, position FROM products
+  UNION SELECT DISTINCT product, 1000000 FROM findings WHERE product NOT IN (SELECT name FROM products)
+) p LEFT JOIN (
+  SELECT product, count(*) AS n FROM findings WHERE `+when+` >= ? GROUP BY product
+) c ON c.product = p.name
+ORDER BY coalesce(n, 0) DESC, lower(name)`, fmtTime(since))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ProductCount
+	for rows.Next() {
+		var p ProductCount
+		if err := rows.Scan(&p.Name, &p.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// Run is one check from the run log.
+type Run struct {
+	At      time.Time
+	OK      bool
+	Errors  []string
+	Sources []string
+}
+
+// Runs lists the checks since a time, newest first.
+func (s *Store) Runs(since time.Time) ([]Run, error) {
+	rows, err := s.db.Query(`SELECT at, ok, errors, sources FROM runs WHERE at >= ? ORDER BY at DESC`, fmtTime(since))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Run
+	for rows.Next() {
+		var r Run
+		var at sql.NullString
+		var errs, srcs string
+		if err := rows.Scan(&at, &r.OK, &errs, &srcs); err != nil {
+			return nil, err
+		}
+		r.At = parse(at)
+		_ = json.Unmarshal([]byte(errs), &r.Errors)
+		_ = json.Unmarshal([]byte(srcs), &r.Sources)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// LastCheck is the newest run (zero At = none yet).
+func (s *Store) LastCheck() (Run, error) {
+	runs, err := s.db.Query(`SELECT at, ok FROM runs ORDER BY at DESC LIMIT 1`)
+	if err != nil {
+		return Run{}, err
+	}
+	defer runs.Close()
+	var r Run
+	if runs.Next() {
+		var at sql.NullString
+		if err := runs.Scan(&at, &r.OK); err != nil {
+			return r, err
+		}
+		r.At = parse(at)
+	}
+	return r, runs.Err()
+}

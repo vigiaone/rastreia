@@ -1,0 +1,448 @@
+package watch
+
+// These are the Python tests (tests/test_core.py) translated one to one, plus the
+// cases the port needs: character counts with accents, date formats, KEV/GHSA parsing.
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+)
+
+func mustProduct(t *testing.T, p *Product) *Product {
+	t.Helper()
+	if err := p.compile(); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func f(id, product, summary string) *Finding {
+	return &Finding{ID: id, Product: product, Summary: summary}
+}
+
+func TestIncludeExclude(t *testing.T) {
+	p := mustProduct(t, &Product{Name: "x", Include: []string{"harvester"}, Exclude: []string{"farm"}})
+	if !p.Accepts("SUSE Harvester HCI flaw") || p.Accepts("Harvester farm machine") || p.Accepts("unrelated") {
+		t.Fatal("include/exclude")
+	}
+}
+
+func TestBadRegexNamesProduct(t *testing.T) {
+	err := (&Product{Name: "Broken", Exclude: []string{"("}}).compile()
+	if err == nil || !strings.Contains(err.Error(), "Broken") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestExampleConfigLoads(t *testing.T) {
+	cfg, err := LoadConfig("../../config.example.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Products) == 0 {
+		t.Fatal("no products")
+	}
+	if got := cfg.EnabledSources(); strings.Join(got, ",") != "nvd,kev,ghsa" {
+		t.Fatalf("sources %v", got)
+	}
+	if len(cfg.BuildNotifiers()) == 0 {
+		t.Fatal("no notifiers")
+	}
+}
+
+func TestUnknownKeyFails(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "c.toml")
+	os.WriteFile(p, []byte("[[products]]\nname = \"x\"\ncpe = [\"typo\"]\n"), 0o600)
+	if _, err := LoadConfig(p); err == nil || !strings.Contains(err.Error(), "cpe") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestHeartbeatOptional(t *testing.T) {
+	var log bytes.Buffer
+	if HeartbeatURL(&Config{}, &log) != "" {
+		t.Fatal("no heartbeat configured")
+	}
+	if HeartbeatURL(&Config{Heartbeat: Table{"url_env": "CVEWATCH_TEST_UNSET_VAR"}}, &log) != "" || !strings.Contains(log.String(), "empty") {
+		t.Fatal("unset env should warn and return nothing")
+	}
+	t.Setenv("CVEWATCH_TEST_HB", "http://kuma/api/push/x")
+	if HeartbeatURL(&Config{Heartbeat: Table{"url_env": "CVEWATCH_TEST_HB"}}, &log) != "http://kuma/api/push/x" {
+		t.Fatal("present")
+	}
+}
+
+func TestDailySummaryTexts(t *testing.T) {
+	d := dailyConfig(nil)
+	if s := SummaryText(DayReport{Runs: 3, Failed: 0}, "2026-10-26", d); !strings.Contains(s, "No critical") {
+		t.Fatal(s)
+	}
+	if s := SummaryText(DayReport{Alerts: 1, Runs: 1}, "2026-10-26", d); s != "" {
+		t.Fatal("alerts sent: no summary")
+	}
+	if s := SummaryText(DayReport{Runs: 2, Failed: 1}, "2026-10-26", d); !strings.Contains(s, "1 of 2 checks failed") {
+		t.Fatal(s)
+	}
+	if s := SummaryText(DayReport{}, "2026-10-26", d); !strings.Contains(s, "did not run") {
+		t.Fatal(s)
+	}
+	if strftime(time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC), "%d/%m/%Y") != "26/10/2026" {
+		t.Fatal("strftime")
+	}
+	if _, err := time.LoadLocation("America/Campo_Grande"); err != nil {
+		t.Fatal("tzdata must be embedded:", err)
+	}
+}
+
+func TestCritical(t *testing.T) {
+	cases := []struct {
+		f    *Finding
+		want bool
+	}{
+		{&Finding{Score: 9.0}, true}, {&Finding{KEV: true}, true}, {&Finding{Severity: "critical"}, true}, {&Finding{Score: 8.9}, false},
+	}
+	for _, c := range cases {
+		if c.f.Critical() != c.want {
+			t.Fatalf("%+v", c.f)
+		}
+	}
+}
+
+func TestMerge(t *testing.T) {
+	old := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	a := &Finding{ID: "CVE-1", Summary: "short", Score: 7.5, Fixed: []string{"1.0"}, URLs: []string{"u1"}}
+	b := &Finding{ID: "CVE-1", Summary: "a longer summary", Score: 9.8, KEV: true, Fixed: []string{"1.0", "2.0"},
+		URLs: []string{"u2"}, Published: old}
+	a.Merge(b)
+	if a.Score != 9.8 || !a.KEV || a.Summary != "a longer summary" || strings.Join(a.Fixed, ",") != "1.0,2.0" ||
+		strings.Join(a.URLs, ",") != "u1,u2" || !a.Published.Equal(old) {
+		t.Fatalf("%+v", a)
+	}
+}
+
+func TestWhy(t *testing.T) {
+	x := &Finding{ID: "CVE-1", Score: 9.5}
+	if Why(x, nil) != "new" {
+		t.Fatal("new")
+	}
+	seen := map[string]Seen{"CVE-1": {KEV: false, Critical: true}}
+	if Why(x, seen) != "" {
+		t.Fatal("already sent")
+	}
+	x.KEV = true
+	if Why(x, seen) != "kev" {
+		t.Fatal("kev")
+	}
+	if Why(&Finding{ID: "CVE-1", Score: 9.5}, map[string]Seen{"CVE-1": {}}) != "critical" {
+		t.Fatal("critical")
+	}
+}
+
+func TestLabel(t *testing.T) {
+	if Label(&Finding{Score: 9.1}) != "CVSS 9.1" {
+		t.Fatal(Label(&Finding{Score: 9.1}))
+	}
+	if !strings.Contains(Label(&Finding{Score: 7.8, Severity: "CRITICAL"}), "vendor rates it CRITICAL") {
+		t.Fatal("vendor")
+	}
+	if !strings.Contains(Label(&Finding{KEV: true}), "KEV") {
+		t.Fatal("kev")
+	}
+}
+
+func TestFixLine(t *testing.T) {
+	if FixLine(&Finding{}, 5) != "fix: unknown, check the advisory" {
+		t.Fatal("unknown")
+	}
+	if FixLine(&Finding{Unfixed: true}, 5) != "fix: no upstream fix yet" {
+		t.Fatal("unfixed")
+	}
+	got := FixLine(&Finding{Fixed: []string{"2.2.7"}, Debian: []string{"trixie not yet"}}, 5)
+	if got != "fix: upstream 2.2.7 · debian trixie not yet" {
+		t.Fatal(got)
+	}
+}
+
+func TestItem(t *testing.T) {
+	pub := time.Now().UTC().AddDate(0, 0, -30)
+	x := &Finding{ID: "CVE-1", Product: "Rancher", Summary: strings.Repeat("x", 500), Score: 9.6, Published: pub,
+		URLs: []string{"https://example.org/a"}}
+	lines := strings.Split(FormatItem(x, 280, 0), "\n")
+	if lines[0] != "Rancher: CVE-1 (CVSS 9.6)" || utf8.RuneCountInString(lines[1]) > 280 ||
+		!strings.HasSuffix(lines[2], "30 days ago") || lines[len(lines)-1] != "https://example.org/a" {
+		t.Fatal(lines)
+	}
+}
+
+func TestItemFitsWithLink(t *testing.T) {
+	for _, filler := range []string{"x", "ç", "ã"} { // accents: characters, not bytes
+		x := &Finding{ID: "CVE-2026-46300", Product: "Linux kernel", Summary: strings.Repeat(filler, 600), Score: 7.8, KEV: true,
+			Published: time.Now().UTC().AddDate(0, 0, -158), KEVAdded: time.Now().UTC(), Fixed: []string{"6.12.95"},
+			URLs: []string{"https://nvd.nist.gov/vuln/detail/CVE-2026-46300"}}
+		text := FormatItem(x, 500, 440)
+		if utf8.RuneCountInString(text) > 440 || !strings.HasSuffix(text, "https://nvd.nist.gov/vuln/detail/CVE-2026-46300") ||
+			!strings.Contains(text, "fix: upstream 6.12.95") {
+			t.Fatalf("%q (%d chars)", text, utf8.RuneCountInString(text))
+		}
+		if utf8.RuneCountInString(text) < 400 {
+			t.Fatalf("summary cut too much with %q: %d chars", filler, utf8.RuneCountInString(text))
+		}
+	}
+}
+
+func TestHeadline(t *testing.T) {
+	n := time.Now().UTC()
+	if !strings.Contains(Headline(&Finding{KEV: true, Published: n.AddDate(0, 0, -158), KEVAdded: n}), "just added to CISA KEV") {
+		t.Fatal("old+kev")
+	}
+	if Headline(&Finding{Score: 9.8, Published: n}) != "🚨 critical vulnerability" {
+		t.Fatal("new")
+	}
+	if !strings.Contains(Headline(&Finding{Score: 9.8, Published: n.AddDate(0, 0, -60), Updated: n}), "recently updated") {
+		t.Fatal("old")
+	}
+	if !strings.Contains(Headline(&Finding{KEV: true, Reason: "kev"}), "update, now exploited") {
+		t.Fatal("kev")
+	}
+	if !strings.Contains(Headline(&Finding{Score: 9.1, Reason: "critical"}), "update, now rated critical") {
+		t.Fatal("critical")
+	}
+}
+
+func TestMarkdown(t *testing.T) {
+	n := time.Now().UTC()
+	for _, filler := range []string{"x", "é"} {
+		x := &Finding{ID: "CVE-1", Product: "Linux kernel", Summary: "a *b* [c](http://x) # d " + strings.Repeat(filler, 1600),
+			Score: 7.8, KEV: true, Published: n.AddDate(0, 0, -158), Updated: n.AddDate(0, 0, -2), KEVAdded: n, Unfixed: true,
+			URLs: []string{"https://nvd.nist.gov/vuln/detail/CVE-1"}}
+		text := FormatMarkdown(x, 1180)
+		checks := []bool{
+			utf8.RuneCountInString(text) <= 1180,
+			utf8.RuneCountInString(text) > 1100,
+			strings.HasPrefix(text, "## Event\n\n🚨 old vulnerability\n\nLinux kernel · just added to CISA KEV"),
+			strings.Contains(text, "## DESC\n\na"),
+			strings.Contains(text, "## IDs\n\n- CVE-1\n- CVSS 7.8\n- CISA KEV (exploited in the wild)\n"),
+			strings.Contains(text, "## timeline\n\n- published"),
+			strings.Contains(text, "## status\n\n- no upstream fix yet"),
+			strings.HasSuffix(text, "## ref\n\n- https://nvd.nist.gov/vuln/detail/CVE-1"),
+			strings.Contains(text, `\*b\*`),
+			!strings.Contains(text, "[c]("),
+		}
+		for i, ok := range checks {
+			if !ok {
+				t.Fatalf("check %d failed (%q):\n%s", i, filler, text)
+			}
+		}
+	}
+}
+
+func TestUpdatedInDateLine(t *testing.T) {
+	n := time.Now().UTC()
+	if !strings.Contains(FormatItem(&Finding{ID: "CVE-1", Product: "p", Summary: "s", Score: 9.8, Published: n.AddDate(0, 0, -60), Updated: n}, 280, 0), "updated") {
+		t.Fatal("updated missing")
+	}
+	if strings.Contains(FormatItem(&Finding{ID: "CVE-1", Product: "p", Summary: "s", Score: 9.8, Published: n, Updated: n}, 280, 0), "updated") {
+		t.Fatal("updated shown for same day")
+	}
+}
+
+func TestMentionsDefanged(t *testing.T) {
+	text := FormatItem(&Finding{ID: "CVE-1", Product: "p", Summary: "ping @admin and @channel", Score: 9.9}, 280, 0)
+	if strings.Contains(text, "@admin") || strings.Contains(text, "@channel") {
+		t.Fatal(text)
+	}
+	x := &Finding{ID: "CVE-1", Product: "p", Summary: "s", Score: 9.9, Fixed: []string{"1.2 @admin"}, URLs: []string{"https://x"}}
+	if strings.Contains(FormatItem(x, 280, 0), "@admin") || strings.Contains(FormatMarkdown(x, 1000), "@admin") {
+		t.Fatal("fix versions not defanged")
+	}
+}
+
+func TestMattermostEscape(t *testing.T) {
+	if got := MMEscape("[x](http://evil)"); got != `\[x\]\(http://evil\)` {
+		t.Fatal(got)
+	}
+	if got := MMEscape("https://nvd.nist.gov/vuln/detail/CVE-1"); got != "https://nvd.nist.gov/vuln/detail/CVE-1" {
+		t.Fatal("bare link must stay clickable:", got)
+	}
+}
+
+func TestURLRedacted(t *testing.T) {
+	if Where("https://chat.example/hooks/SECRET?x=1") != "https://chat.example" {
+		t.Fatal(Where("https://chat.example/hooks/SECRET?x=1"))
+	}
+}
+
+func TestNVDHelpers(t *testing.T) {
+	c := nvdCVE{}
+	raw := `{"configurations":[{"nodes":[{"cpeMatch":[
+	 {"vulnerable":false,"criteria":"cpe:2.3:o:linux:linux_kernel:*:*:*:*:*:*:*:*"},
+	 {"vulnerable":true,"criteria":"cpe:2.3:a:qemu:qemu:*:*:*:*:*:*:*:*","versionEndExcluding":"9.1.2"}]}]}],
+	 "metrics":{"cvssMetricV31":[{"cvssData":{"baseScore":9.8,"baseSeverity":"CRITICAL"}}],
+	            "cvssMetricV40":[{"cvssData":{"baseScore":9.3,"baseSeverity":"CRITICAL"}}]}}`
+	if err := jsonUnmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.vulnerable("cpe:2.3:o:linux:linux_kernel") || !c.vulnerable("cpe:2.3:a:qemu:qemu") {
+		t.Fatal("platform-only CPE must be ignored")
+	}
+	if got := c.fixedIn("cpe:2.3:a:qemu:qemu"); strings.Join(got, ",") != "9.1.2" {
+		t.Fatal(got)
+	}
+	if s, sev := c.score(); s != 9.8 || sev != "CRITICAL" {
+		t.Fatal(s, sev)
+	}
+}
+
+func TestParseTime(t *testing.T) {
+	for in, want := range map[string]string{
+		"2026-10-01":                "2026-10-01T00:00:00Z", // KEV
+		"2026-10-01T12:30:00Z":      "2026-10-01T12:30:00Z", // GitHub
+		"2026-10-01T12:30:00.123":   "2026-10-01T12:30:00Z", // NVD, no zone = UTC
+		"2026-10-01T09:30:00-03:00": "2026-10-01T12:30:00Z",
+	} {
+		got, err := parseTime(in)
+		if err != nil || got.Truncate(time.Second).Format(time.RFC3339) != want {
+			t.Fatalf("%s: %v %v", in, got, err)
+		}
+	}
+}
+
+// fake upstreams for KEV and GHSA
+func TestKEVAndGHSA(t *testing.T) {
+	sleep = func(time.Duration) {}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/kev":
+			w.Write([]byte(`{"vulnerabilities":[
+			 {"cveID":"CVE-2026-1","vendorProject":"Linux","product":"Kernel","vulnerabilityName":"Linux Kernel UAF","shortDescription":"bad","dateAdded":"2026-10-10"},
+			 {"cveID":"CVE-2020-1","vendorProject":"Linux","product":"Kernel","vulnerabilityName":"old","shortDescription":"","dateAdded":"2020-01-01"},
+			 {"cveID":"CVE-2026-2","vendorProject":"Acme","product":"Thing","vulnerabilityName":"x","shortDescription":"","dateAdded":"2026-10-10"}]}`))
+		case strings.HasPrefix(r.URL.Path, "/repos/rancher/rancher/"):
+			w.Write([]byte(`[
+			 {"ghsa_id":"GHSA-aaaa","cve_id":"CVE-2026-9","html_url":"https://github.com/x","summary":"proxy leak","severity":"critical",
+			  "updated_at":"2026-10-11T00:00:00Z","published_at":"2026-10-09T00:00:00Z","cvss_severities":{"cvss_v3":{"score":9.1}},
+			  "vulnerabilities":[{"patched_versions":">= 2.12.4"},{"patched_versions":""}]},
+			 {"ghsa_id":"GHSA-old","updated_at":"2020-01-01T00:00:00Z","summary":"old"}]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	oldKEV, oldGHSA := kevFeed, ghsaAPI
+	kevFeed, ghsaAPI = srv.URL+"/kev", srv.URL+"/repos/%s/security-advisories"
+	defer func() { kevFeed, ghsaAPI = oldKEV, oldGHSA }()
+
+	since := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	linux := mustProduct(t, &Product{Name: "Linux kernel", KEV: []string{"^Linux Kernel"}})
+	got, err := fetchKEV([]*Product{linux}, since, Table{})
+	if err != nil || len(got) != 1 || got[0].ID != "CVE-2026-1" || !got[0].KEV || got[0].KEVAdded.Day() != 10 {
+		t.Fatalf("kev: %v %+v", err, got)
+	}
+	rancher := mustProduct(t, &Product{Name: "Rancher", GitHubRepos: []string{"rancher/rancher"}})
+	got, err = fetchGHSA([]*Product{rancher}, since, Table{})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("ghsa: %v %+v", err, got)
+	}
+	g := got[0]
+	if g.ID != "CVE-2026-9" || !g.Aliases["GHSA-aaaa"] || g.Score != 9.1 || !g.Unfixed || strings.Join(g.Fixed, ",") != "2.12.4" {
+		t.Fatalf("%+v", g)
+	}
+	bad := mustProduct(t, &Product{Name: "Bad", GitHubRepos: []string{"../../etc"}})
+	if _, err := fetchGHSA([]*Product{bad}, since, Table{}); err == nil {
+		t.Fatal("repo path must be owner/repo")
+	}
+}
+
+func TestRetryThenHTTPError(t *testing.T) {
+	sleep = func(time.Duration) {}
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		http.Error(w, "busy", 503)
+	}))
+	defer srv.Close()
+	_, _, err := do(srv.URL+"/hooks/SECRET", req{})
+	if calls != 3 || err == nil || strings.Contains(err.Error(), "SECRET") || !strings.Contains(err.Error(), "HTTP 503") {
+		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+}
+
+// memState is an in-memory State for the run tests.
+type memState struct {
+	last time.Time
+	seen map[string]Seen
+	runs []*RunResult
+}
+
+func (m *memState) LastRun() (time.Time, error)                 { return m.last, nil }
+func (m *memState) Seen() (map[string]Seen, error)              { return m.seen, nil }
+func (m *memState) DayReport(a, b time.Time) (DayReport, error) { return DayReport{}, nil }
+func (m *memState) Record(r *RunResult) error {
+	m.runs = append(m.runs, r)
+	for _, f := range r.Marked {
+		m.seen[f.ID] = Seen{KEV: f.KEV, Critical: f.Critical()}
+	}
+	if r.SetLastRun {
+		m.last = r.At
+	}
+	return nil
+}
+
+func TestCheckSendsOnceAndRetriesWhenAllNotifiersFail(t *testing.T) {
+	sleep = func(time.Duration) {}
+	posts, fail := 0, true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/kev":
+			w.Write([]byte(`{"vulnerabilities":[{"cveID":"CVE-2026-1","vendorProject":"Linux","product":"Kernel","vulnerabilityName":"UAF","shortDescription":"x","dateAdded":"` +
+				time.Now().UTC().Format("2006-01-02") + `"}]}`))
+		case "/api/v1/statuses":
+			posts++
+			if fail {
+				http.Error(w, "no", 422)
+				return
+			}
+			w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+	oldKEV := kevFeed
+	kevFeed = srv.URL + "/kev"
+	defer func() { kevFeed = oldKEV }()
+	t.Setenv("TEST_MASTO_TOKEN", "t")
+	cfg := &Config{FirstRunDays: 30, Sources: map[string]Table{"kev": {}, "nvd": {"enabled": false}},
+		Enrich:    map[string]Table{"debian": {"enabled": false}},
+		Notifiers: map[string]Table{"mastodon": {"instance": srv.URL, "token_env": "TEST_MASTO_TOKEN"}},
+		Products:  []*Product{mustProduct(t, &Product{Name: "Linux kernel", KEV: []string{"^Linux Kernel"}})}}
+	st := &memState{seen: map[string]Seen{}}
+	var out, log bytes.Buffer
+
+	if code := Check(cfg, st, Options{}, &out, &log); code != 1 || len(st.seen) != 0 {
+		t.Fatalf("all notifiers failed: code %d, seen %v", code, st.seen)
+	}
+	if len(st.runs[0].Critical) != 1 || len(st.runs[0].Marked) != 0 {
+		t.Fatal("the finding must be stored for the panel but not marked as sent")
+	}
+	fail = false
+	if code := Check(cfg, st, Options{}, &out, &log); code != 0 || len(st.seen) != 1 {
+		t.Fatalf("retry: code %d, seen %v, log %s", code, st.seen, log.String())
+	}
+	before := posts
+	Check(cfg, st, Options{}, &out, &log)
+	if posts != before {
+		t.Fatal("sent twice")
+	}
+	if !strings.Contains(out.String(), "1 matched, 1 critical, 0 new") {
+		t.Fatal(out.String())
+	}
+}
+
+func jsonUnmarshal(s string, v any) error { return json.Unmarshal([]byte(s), v) }

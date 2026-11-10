@@ -1,0 +1,416 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log"
+	"net/http"
+	"net/url"
+	"runtime/debug"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/relnotes"
+	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
+)
+
+// reader is what the pages need from the store (read only).
+type reader interface {
+	Findings(store.Filter) ([]store.Row, error)
+	Products(since time.Time) ([]store.ProductCount, error)
+	Runs(since time.Time) ([]store.Run, error)
+	LastCheck() (store.Run, error)
+}
+
+type server struct {
+	cfg  config
+	tmpl *template.Template
+	db   reader
+	now  func() time.Time
+}
+
+func newServer(cfg config, tmpl *template.Template, db reader) *server {
+	return &server{cfg: cfg, tmpl: tmpl, db: db, now: time.Now}
+}
+
+func (s *server) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		fmt.Fprintln(w, "ok")
+	})
+	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		fmt.Fprint(w, "User-agent: *\nDisallow: /\n")
+	})
+	assets, err := fs.Sub(assetFS, "assets")
+	if err != nil {
+		panic(err)
+	}
+	mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServerFS(assets)))
+	mux.HandleFunc("GET /{$}", s.handlePanel)
+	mux.HandleFunc("GET /products", s.handleProducts)
+	mux.HandleFunc("GET /release-notes", s.handleNotes)
+	mux.Handle("GET /release-notes.json", relnotes.JSONHandler("cve-watch", version, releases))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		s.renderError(w, r, http.StatusNotFound)
+	})
+	return recoverPanics(securityHeaders(mux))
+}
+
+// securityHeaders go on every response. The CSP allows only the app's own files: no
+// inline script or style, no third party. The panel needs no script at all: filters
+// are links and a GET form.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		h.Set("X-Robots-Tag", "noindex, nofollow")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// recoverPanics turns a panic in one request into a 500 for that request only, and
+// logs the stack. The visitor never sees the panic text.
+func recoverPanics(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				if v == http.ErrAbortHandler {
+					panic(v)
+				}
+				log.Printf("panic: %s %s: %v\n%s", r.Method, r.URL.Path, v, debug.Stack())
+				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// page is what every template gets.
+type page struct {
+	Lang     string
+	Family   string // bolha | gcn: picks the accent and the "part of" link (VISUAL.md)
+	T        map[string]string
+	Version  string
+	Path     string
+	Nav      string // which top link is current
+	Notes    bool
+	Releases template.HTML
+	Status   int
+	Data     any
+	TZ       *time.Location // dates are shown in CVE_WATCH_TZ
+}
+
+func (s *server) newPage(w http.ResponseWriter, r *http.Request) page {
+	lang := s.language(w, r)
+	return page{Lang: lang, Family: s.cfg.family, T: translations[lang], Version: version, Path: r.URL.Path, TZ: s.cfg.tz}
+}
+
+// periods are the panel's windows, in days; 1 means "today" (since midnight in CVE_WATCH_TZ).
+var periods = []int{1, 7, 30, 182, 365}
+
+// filters is the panel's state, all of it in the query string.
+type filters struct {
+	Days    int
+	Product string
+	Query   string
+	KEV     bool
+	Open    bool
+}
+
+func readFilters(r *http.Request) filters {
+	q := r.URL.Query()
+	f := filters{Days: 30, Product: q.Get("product"), Query: strings.TrimSpace(q.Get("q")), KEV: q.Get("kev") == "1", Open: q.Get("open") == "1"}
+	if d, err := strconv.Atoi(q.Get("days")); err == nil && slices.Contains(periods, d) {
+		f.Days = d
+	}
+	if len([]rune(f.Query)) > 100 {
+		f.Query = string([]rune(f.Query)[:100])
+	}
+	if len(f.Product) > 200 {
+		f.Product = ""
+	}
+	return f
+}
+
+// link is the panel URL with one thing changed.
+func (f filters) link(change func(*filters)) string {
+	c := f
+	change(&c)
+	v := url.Values{}
+	if c.Days != 30 {
+		v.Set("days", strconv.Itoa(c.Days))
+	}
+	if c.Product != "" {
+		v.Set("product", c.Product)
+	}
+	if c.Query != "" {
+		v.Set("q", c.Query)
+	}
+	if c.KEV {
+		v.Set("kev", "1")
+	}
+	if c.Open {
+		v.Set("open", "1")
+	}
+	if len(v) == 0 {
+		return "/"
+	}
+	return "/?" + v.Encode()
+}
+
+type periodLink struct {
+	Label, URL string
+	Current    bool
+}
+
+type productLink struct {
+	Name, URL string
+	Count     int
+	Current   bool
+}
+
+type sourceHealth struct {
+	Name         string
+	Runs, Failed int
+	LastError    time.Time
+}
+
+type panelData struct {
+	F         filters
+	Periods   []periodLink
+	Products  []productLink
+	Rows      []store.Row
+	Total     int
+	KEV       int
+	Open      int
+	Hit       int
+	Watched   int
+	Health    []sourceHealth
+	Last      store.Run
+	ClearURL  string
+	HasFilter bool
+}
+
+func (s *server) since(days int) time.Time {
+	t := s.now().In(s.cfg.tz)
+	if days == 1 {
+		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, s.cfg.tz)
+	}
+	return t.AddDate(0, 0, -days)
+}
+
+func (s *server) handlePanel(w http.ResponseWriter, r *http.Request) {
+	p := s.newPage(w, r)
+	p.Nav = "panel"
+	f := readFilters(r)
+	since := s.since(f.Days)
+	d := panelData{F: f}
+	for _, n := range periods {
+		d.Periods = append(d.Periods, periodLink{Label: p.T[fmt.Sprintf("period_%d", n)], Current: n == f.Days,
+			URL: f.link(func(c *filters) { c.Days = n })})
+	}
+	// tiles and product counts cover the whole window; the list below follows the filters
+	all, err := s.db.Findings(store.Filter{Since: since})
+	if err != nil {
+		s.fail(w, r, "findings", err)
+		return
+	}
+	hit := map[string]bool{}
+	for _, row := range all {
+		d.Total++
+		if row.KEV {
+			d.KEV++
+		}
+		if row.Open() {
+			d.Open++
+		}
+		hit[row.Product] = true
+	}
+	d.Hit = len(hit)
+	prods, err := s.db.Products(since)
+	if err != nil {
+		s.fail(w, r, "products", err)
+		return
+	}
+	d.Watched = len(prods)
+	for _, pc := range prods {
+		name := pc.Name
+		d.Products = append(d.Products, productLink{Name: name, Count: pc.Count, Current: name == f.Product,
+			URL: f.link(func(c *filters) {
+				if c.Product == name {
+					c.Product = ""
+				} else {
+					c.Product = name
+				}
+			})})
+	}
+	d.Rows, err = s.db.Findings(store.Filter{Since: since, Product: f.Product, Query: f.Query, OnlyKEV: f.KEV, OnlyOpen: f.Open})
+	if err != nil {
+		s.fail(w, r, "findings", err)
+		return
+	}
+	runs, err := s.db.Runs(s.now().Add(-24 * time.Hour))
+	if err != nil {
+		s.fail(w, r, "runs", err)
+		return
+	}
+	d.Health = health(runs)
+	if d.Last, err = s.db.LastCheck(); err != nil {
+		s.fail(w, r, "runs", err)
+		return
+	}
+	d.HasFilter = f.Product != "" || f.Query != "" || f.KEV || f.Open
+	d.ClearURL = f.link(func(c *filters) { *c = filters{Days: c.Days} })
+	p.Data = d
+	s.render(w, http.StatusOK, "panel.html", p)
+}
+
+// health counts runs and failures per source (and per notifier) from the run log.
+func health(runs []store.Run) []sourceHealth {
+	byName := map[string]*sourceHealth{}
+	var order []string
+	get := func(n string) *sourceHealth {
+		if byName[n] == nil {
+			byName[n] = &sourceHealth{Name: n}
+			order = append(order, n)
+		}
+		return byName[n]
+	}
+	for _, src := range []string{"nvd", "kev", "ghsa"} {
+		get(src)
+	}
+	for _, r := range runs {
+		for _, src := range r.Sources {
+			get(src).Runs++
+		}
+		for _, e := range r.Errors {
+			name, _, _ := strings.Cut(e, ":")
+			h := get(name)
+			h.Failed++
+			if r.At.After(h.LastError) {
+				h.LastError = r.At
+			}
+		}
+	}
+	var out []sourceHealth
+	for _, n := range order {
+		if h := byName[n]; h.Runs > 0 || h.Failed > 0 {
+			out = append(out, *h)
+		}
+	}
+	return out
+}
+
+type productsData struct {
+	Products []store.ProductCount
+}
+
+func (s *server) handleProducts(w http.ResponseWriter, r *http.Request) {
+	p := s.newPage(w, r)
+	p.Nav = "products"
+	prods, err := s.db.Products(s.since(365))
+	if err != nil {
+		s.fail(w, r, "products", err)
+		return
+	}
+	p.Data = productsData{Products: prods}
+	s.render(w, http.StatusOK, "products.html", p)
+}
+
+func (s *server) handleNotes(w http.ResponseWriter, r *http.Request) {
+	p := s.newPage(w, r)
+	p.Notes, p.Releases = true, relnotes.HTML(releases)
+	s.render(w, http.StatusOK, "notes.html", p)
+}
+
+// fail logs an internal error and shows only the status.
+func (s *server) fail(w http.ResponseWriter, r *http.Request, what string, err error) {
+	log.Printf("%s: %v", what, err)
+	s.renderError(w, r, http.StatusInternalServerError)
+}
+
+// renderError shows a translated error page. Never put an internal error's text
+// (database, upstream API, file paths) on a page: log it and show the status.
+func (s *server) renderError(w http.ResponseWriter, r *http.Request, status int) {
+	p := s.newPage(w, r)
+	p.Status = status
+	s.render(w, status, "error.html", p)
+}
+
+// render executes into a buffer first, so a template error becomes a clean 500
+// instead of half a page.
+func (s *server) render(w http.ResponseWriter, status int, name string, data page) {
+	var buf bytes.Buffer
+	if err := s.tmpl.ExecuteTemplate(&buf, name, data); err != nil {
+		log.Printf("template %s: %v", name, err)
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	w.Write(buf.Bytes()) // #nosec G104 -- the client went away; nothing to do
+}
+
+var funcs = template.FuncMap{
+	// day shows a date in the display zone: dd/mm/yyyy in pt, yyyy-mm-dd in en.
+	"day": func(t time.Time, tz *time.Location, lang string) string {
+		if t.IsZero() {
+			return "—"
+		}
+		if lang == "pt" {
+			return t.In(tz).Format("02/01/2006")
+		}
+		return t.In(tz).Format("2006-01-02")
+	},
+	"clock": func(t time.Time, tz *time.Location, lang string) string {
+		if t.IsZero() {
+			return "—"
+		}
+		if lang == "pt" {
+			return t.In(tz).Format("02/01 15:04")
+		}
+		return t.In(tz).Format("Jan 2 15:04")
+	},
+	"score": func(f float64) string {
+		if f <= 0 {
+			return "?"
+		}
+		return strconv.FormatFloat(f, 'f', 1, 64)
+	},
+	"join": strings.Join,
+	"first": func(xs []string) string {
+		if len(xs) == 0 {
+			return ""
+		}
+		return xs[0]
+	},
+	// safeURL keeps only http(s) links from the sources.
+	"safeURL": func(u string) string {
+		if strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") {
+			return u
+		}
+		return ""
+	},
+	"reasonClass": func(r string) string {
+		switch r {
+		case "new":
+			return "accent"
+		case "kev":
+			return "info"
+		}
+		return ""
+	},
+	"t": func(T map[string]string, key string) string { return T[key] },
+}

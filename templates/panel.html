@@ -1,0 +1,76 @@
+{{template "head" .}}
+{{$T := .T}}{{$tz := .TZ}}{{$lang := .Lang}}{{with .Data}}
+<section class="hero">
+  <p class="kicker">{{$T.kicker}}</p>
+  <h1>{{$T.hero_a}} <em>{{$T.hero_b}}</em> {{$T.hero_c}}</h1>
+  <p class="lede">{{$T.lede}}</p>
+  {{if .Last.At.IsZero}}<span class="stamp warn"><i></i>{{$T.never}}</span>
+  {{else}}<span class="stamp{{if not .Last.OK}} warn{{end}}"><i></i>{{$T.last_check}} {{clock .Last.At $tz $lang}} · {{if .Last.OK}}{{$T.last_ok}}{{else}}{{$T.last_failed}}{{end}}</span>{{end}}
+</section>
+
+<nav class="periods" aria-label="{{$T.period}}">
+{{range .Periods}}  <a class="toggle" href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>
+{{end}}</nav>
+
+<div class="tiles">
+  <div class="tile hl"><div class="lab">{{$T.t_total}}</div><div class="val">{{.Total}}</div></div>
+  <div class="tile"><div class="lab">{{$T.t_kev}}</div><div class="val">{{.KEV}}</div></div>
+  <div class="tile"><div class="lab">{{$T.t_open}}</div><div class="val">{{.Open}}</div></div>
+  <div class="tile"><div class="lab">{{$T.t_hit}}</div><div class="val">{{.Hit}} / {{.Watched}}</div></div>
+</div>
+
+<div class="cat"><h2>{{$T.by_product}}</h2><div class="rule"></div></div>
+<p class="small hint">{{$T.by_product_hint}}</p>
+<div class="prods">
+{{range .Products}}  <a class="prod{{if not .Count}} zero{{end}}" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}><span>{{.Name}}</span><span class="n">{{.Count}}</span></a>
+{{end}}</div>
+
+<div class="cat"><h2>{{$T.list}}</h2><div class="rule"></div></div>
+<form class="filters" method="get" action="/">
+  {{if ne .F.Days 30}}<input type="hidden" name="days" value="{{.F.Days}}">{{end}}
+  {{if .F.Product}}<input type="hidden" name="product" value="{{.F.Product}}">{{end}}
+  <input type="search" name="q" value="{{.F.Query}}" placeholder="{{$T.search}}" maxlength="100" aria-label="{{$T.search}}">
+  <label><input type="checkbox" name="kev" value="1"{{if .F.KEV}} checked{{end}}> {{$T.only_kev}}</label>
+  <label><input type="checkbox" name="open" value="1"{{if .F.Open}} checked{{end}}> {{$T.only_open}}</label>
+  <button type="submit" class="secondary">{{$T.filter}}</button>
+  {{if .HasFilter}}<a class="small" href="{{.ClearURL}}">{{$T.clear}}{{if .F.Product}}: {{.F.Product}}{{end}}</a>{{end}}
+</form>
+<div class="card">
+{{if .Rows}}
+<table>
+  <thead><tr><th>{{$T.col_cve}}</th><th>{{$T.col_product}}</th><th>{{$T.col_severity}}</th><th>{{$T.col_signals}}</th><th>{{$T.col_published}}</th><th>{{$T.col_alerted}}</th><th>{{$T.col_fix}}</th></tr></thead>
+  <tbody>
+  {{range .Rows}}
+    <tr>
+      <td>{{$u := safeURL (first .URLs)}}{{if $u}}<a class="cve" href="{{$u}}" rel="noopener noreferrer">{{.ID}}</a>{{else}}<span class="cve">{{.ID}}</span>{{end}}
+        <div class="sum">{{if .Summary}}{{.Summary}}{{else if .Imported}}<span class="small">{{$T.no_details}}</span>{{end}}</div></td>
+      <td>{{.Product}}</td>
+      <td><span class="score{{if lt .Score 9.0}} high{{end}}">{{score .Score}}</span></td>
+      <td>{{if .KEV}}<span class="pill danger">{{$T.kev}}</span> {{end}}{{if .Open}}<span class="pill warn">{{$T.open}}</span>{{end}}</td>
+      <td class="v">{{day .Published $tz $lang}}</td>
+      <td class="v">{{day .When $tz $lang}}<br>{{if .Reason}}<span class="pill {{reasonClass .Reason}}">{{t $T (printf "why_%s" .Reason)}}</span>{{else}}<span class="pill warn">{{$T.not_sent}}</span>{{end}}</td>
+      <td class="fix">{{join .Fixed ", "}}{{if and .Fixed .Debian}} · {{end}}{{join .Debian " · "}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}<p class="empty">{{if .HasFilter}}{{$T.none_filtered}}{{else}}{{$T.none}}{{end}}</p>{{end}}
+</div>
+
+{{if .Health}}
+<div class="cat"><h2>{{$T.health}}</h2><div class="rule"></div></div>
+<div class="runs">
+{{range .Health}}  <div class="run"><b>{{with t $T (printf "src_%s" .Name)}}{{.}}{{else}}{{.Name}}{{end}}</b>{{if .Failed}}<span class="pill warn">{{.Failed}} {{$T.health_failed}}</span>{{else}}<span class="pill ok">{{$T.ok}}</span>{{end}} {{.Runs}} {{$T.health_runs}}{{if .Failed}}<br><span class="small">{{$T.health_last}} {{clock .LastError $tz $lang}}</span>{{end}}</div>
+{{end}}</div>
+{{end}}
+
+<div class="cat"><h2>{{$T.lg_title}}</h2><div class="rule"></div></div>
+<dl class="legend">
+  <div><dt><span class="score">9.8</span></dt><dd>{{$T.lg_score}}</dd></div>
+  <div><dt><span class="score high">7.5</span> <span class="pill danger">{{$T.kev}}</span></dt><dd>{{$T.lg_kev}}</dd></div>
+  <div><dt><span class="pill warn">{{$T.open}}</span></dt><dd>{{$T.lg_open}}</dd></div>
+  <div><dt><span class="pill accent">{{$T.why_new}}</span> <span class="pill info">{{$T.why_kev}}</span> <span class="pill">{{$T.why_critical}}</span></dt><dd>{{$T.lg_why}}</dd></div>
+  <div><dt>{{$T.col_fix}}</dt><dd>{{$T.lg_fix}}</dd></div>
+</dl>
+{{end}}
+{{template "foot" .}}

@@ -2,6 +2,24 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.3.0 — 2026-11-10
+
+### Changed
+- Rewritten in Go: one static binary (`registry.gutocarvalho.net/images/cve-watch`) with the same
+  command line (`-c`, `--dry-run`, `--since`, `--init`, `--test-notifiers`, `--daily-summary`),
+  the same `config.toml`, sources, alerts and rules. Unknown keys and bad regexes in the config now
+  fail at start, naming the product.
+- State moves from `state.json` to a SQLite file (`database`, default `cve-watch.db`). The first
+  run imports `state.json` once, so nothing already sent is sent again.
+
+### Added
+- Every critical finding is kept with its details (summary, dates, fix, Debian status, sources),
+  including those recorded with `--init` and those whose alert could not be sent.
+- `cve-watch serve`: a read-only panel of the findings by period (today, 7 and 30 days, 6 months,
+  1 year), product, KEV and fix status, with the health of each source, in Portuguese and English.
+  There is no sign-in yet: it only starts with `CVE_WATCH_AUTH=none`, to be kept behind the
+  proxy's allowlist.
+
 ## v0.2.1 — 2026-10-28
 
 ### Fixed

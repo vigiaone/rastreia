@@ -9,3 +9,10 @@ build/
 dist/
 # internal planning notes (Portuguese), not part of the project
 PLANO.md
+
+# Go app
+.env
+/cve-watch
+*.db
+*.db-wal
+*.db-shm
