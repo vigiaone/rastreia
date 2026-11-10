@@ -43,7 +43,7 @@
   {{range .Rows}}
     <tr>
       <td>{{$u := safeURL (first .URLs)}}{{if $u}}<a class="cve" href="{{$u}}" rel="noopener noreferrer">{{.ID}}</a>{{else}}<span class="cve">{{.ID}}</span>{{end}}
-        <div class="sum">{{if .Summary}}{{.Summary}}{{else if .Imported}}<span class="small">{{$T.no_details}}</span>{{end}}</div></td>
+        <div class="sum"{{if .Summary}} title="{{.Summary}}"{{end}}>{{if .Summary}}{{.Summary}}{{else if .Imported}}<span class="small">{{$T.no_details}}</span>{{end}}</div></td>
       <td>{{.Product}}</td>
       <td><span class="score{{if lt .Score 9.0}} high{{end}}">{{score .Score}}</span></td>
       <td>{{if .KEV}}<span class="pill danger">{{$T.kev}}</span> {{end}}{{if .Open}}<span class="pill warn">{{$T.open}}</span>{{end}}</td>
