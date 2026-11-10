@@ -2,7 +2,8 @@
 # Secrets are never stored here. Settings ending in _env hold the NAME of an environment variable,
 # e.g. token_env = "CVEWATCH_MASTODON_TOKEN" means "read the token from $CVEWATCH_MASTODON_TOKEN".
 
-state_file = "state.json"
+database = "cve-watch.db"     # SQLite file with findings and runs (the panel reads it)
+state_file = "state.json"    # Python version state, imported once if present
 first_run_days = 30          # look-back window when there is no state yet
 
 # Optional but recommended: every real run pings this URL (Uptime Kuma push monitor or anything

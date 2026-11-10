@@ -1,20 +1,54 @@
-# Shared security stage (open/gcn/ci-templates) on every push to main and on merge requests.
+# Shared security stage (gitleaks, govulncheck and trivy block; the rest is informative), then
+# vet, gofmt, the tests and govulncheck. On the default branch the image is published to
+# registry.gutocarvalho.net/images/cve-watch with tags X.Y.Z-BUILD (immutable, pin this one), X.Y.Z and latest.
+# The Python version (cve_watch/) keeps its tests until the Go checker replaces it in production.
 include:
   - project: 'open/gcn/ci-templates'
     file: '/security.yml'
     ref: main
-stages: [security, test]
+stages: [security, test, build]
 
-.test: &test
+test:
+  stage: test
+  image: golang:1.26-alpine
+  variables:
+    CGO_ENABLED: "0"
+  script:
+    - go vet ./...
+    - test -z "$(gofmt -l .)"
+    - go test -p 1 ./...
+    - go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+    - "$(go env GOPATH)/bin/govulncheck ./..."
+
+.test-py: &test-py
   stage: test
   script:
     - python3 -m compileall -q cve_watch
     - python3 -m unittest discover -s tests -v
 
 test:py3.11:
-  <<: *test
+  <<: *test-py
   image: python:3.11-slim
 
 test:py3.13:
-  <<: *test
+  <<: *test-py
   image: python:3.13-slim
+
+build:
+  stage: build
+  image: docker:27
+  services:
+    - docker:27-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+    IMAGE: registry.gutocarvalho.net/images/cve-watch
+  before_script:
+    - echo "$IMAGES_REGISTRY_PASSWORD" | docker login -u "$IMAGES_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - V="$(cat VERSION)"
+    - docker build --pull -q --build-arg "BUILD=$CI_PIPELINE_ID" -t "$IMAGE:$V-$CI_PIPELINE_ID" .
+    - for t in "$V" latest; do docker tag "$IMAGE:$V-$CI_PIPELINE_ID" "$IMAGE:$t"; done
+    - for t in "$V-$CI_PIPELINE_ID" "$V" latest; do docker push -q "$IMAGE:$t"; done
+    - echo "published $IMAGE:$V-$CI_PIPELINE_ID"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'

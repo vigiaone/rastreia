@@ -272,6 +272,9 @@ func TestMattermostEscape(t *testing.T) {
 	if got := MMEscape("https://nvd.nist.gov/vuln/detail/CVE-1"); got != "https://nvd.nist.gov/vuln/detail/CVE-1" {
 		t.Fatal("bare link must stay clickable:", got)
 	}
+	if got := MMEscape("https://x)[click](https://evil"); !strings.Contains(got, `\[click\]`) {
+		t.Fatal("a source line that looks like a link but carries markdown must be escaped:", got)
+	}
 }
 
 func TestURLRedacted(t *testing.T) {

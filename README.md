@@ -1,6 +1,6 @@
 # cve-watch
 
-A small, dependency-free watcher that tells you when a **critical vulnerability** shows up in the software
+A small watcher that tells you when a **critical vulnerability** shows up in the software
 you actually run, and stays quiet the rest of the time.
 
 ```
@@ -20,7 +20,11 @@ sends each finding **once** to Mastodon, Mattermost and/or e-mail.
 - **When:** publication date and, for KEV entries, the date exploitation was confirmed (with "N days ago").
 - **No noise:** each vulnerability is sent once and sent again only if it gets worse (enters KEV or becomes critical).
 - **Configuration only:** products and channels live in one TOML file. Adding a product means adding a few lines, not code.
-- **No dependencies:** Python 3.11+ standard library only. Runs from cron or a systemd timer.
+- **One static binary:** written in Go, shipped as a distroless image. Runs from cron or a systemd timer.
+- **A panel:** `cve-watch serve` shows everything found, by period (today to one year), product, KEV and fix status.
+
+> Until 0.2 cve-watch was Python (`cve_watch/`, still in the repository). 0.3 is the Go rewrite with the same
+> command line and `config.toml`; the first run imports the old `state.json`, so nothing is sent twice.
 
 ## Sources
 
@@ -59,14 +63,17 @@ marked as sent and the next run retries.
 
 ## Install
 
+With Docker (the image is `registry.gutocarvalho.net/images/cve-watch`; pin an `X.Y.Z-BUILD` tag):
+
 ```sh
-git clone https://gitlab.gutocarvalho.net/open/gcn/cve-watch.git
-cd cve-watch
-cp config.example.toml config.toml        # pick products and notifiers
+mkdir -p /srv/cve-watch && chown 65532 /srv/cve-watch
+curl -o /srv/cve-watch/config.toml https://gitlab.gutocarvalho.net/open/gcn/cve-watch/-/raw/main/config.example.toml
+# edit it: products, notifiers, and database = "/data/cve-watch.db"
+docker run --rm --env-file /etc/cve-watch/secrets.env -v /srv/cve-watch:/data \
+  registry.gutocarvalho.net/images/cve-watch:<X.Y.Z-BUILD> -c /data/config.toml --dry-run --since 30d
 ```
 
-Run it in place with `python3 -m cve_watch`, or install the `cve-watch` command with
-`pipx install git+https://gitlab.gutocarvalho.net/open/gcn/cve-watch.git`.
+From source (Go 1.26+): `go build -o cve-watch .`
 
 ## Secrets
 
@@ -130,11 +137,12 @@ cheap. The texts are configurable, so the summary can be in any language.
 ## Usage
 
 ```sh
-python3 -m cve_watch -c config.toml --dry-run --since 30d   # print what would be sent; touches nothing
-python3 -m cve_watch -c config.toml --test-notifiers        # send a fake alert through every enabled notifier
-python3 -m cve_watch -c config.toml --init                  # first run: mark current findings as seen, send nothing
-python3 -m cve_watch -c config.toml                         # normal run
-python3 -m cve_watch -c config.toml --daily-summary         # once a day: report on yesterday (add --dry-run to print)
+cve-watch -c config.toml --dry-run --since 30d   # print what would be sent; writes nothing
+cve-watch -c config.toml --test-notifiers        # send a fake alert through every enabled notifier
+cve-watch -c config.toml --init                  # first run: record current findings, send nothing
+cve-watch -c config.toml                         # normal run
+cve-watch -c config.toml --daily-summary         # once a day: report on yesterday (add --dry-run to print)
+cve-watch serve                                  # the panel (settings from CVE_WATCH_* variables)
 ```
 
 Without `--since`, a run looks back from the previous run, with two days of overlap because NVD scores arrive
@@ -143,20 +151,22 @@ notifier failed. If configured, the heartbeat then reports `down` with the reaso
 
 ### Scheduling
 
-Cron, every 6 hours:
+Cron, every 6 hours, and the daily summary at 10:00 (cron runs in the system time zone):
 
 ```cron
-17 */6 * * * cd /opt/cve-watch && set -a && . ./env && set +a && python3 -m cve_watch -c config.toml >> cve-watch.log 2>&1
+17 */6 * * * docker run --rm --env-file /etc/cve-watch/secrets.env -v /srv/cve-watch:/data registry.gutocarvalho.net/images/cve-watch:<X.Y.Z-BUILD> -c /data/config.toml >> /var/log/cve-watch.log 2>&1
+0 10 * * *   docker run --rm --env-file /etc/cve-watch/secrets.env -v /srv/cve-watch:/data registry.gutocarvalho.net/images/cve-watch:<X.Y.Z-BUILD> -c /data/config.toml --daily-summary >> /var/log/cve-watch.log 2>&1
 ```
 
-Daily summary at 10:00 (cron runs in the system time zone, here UTC; 10:00 in UTC-3 is 13:00 UTC):
+### Panel
 
-```cron
-0 13 * * * cd /opt/cve-watch && set -a && . ./env && set +a && python3 -m cve_watch -c config.toml --daily-summary >> cve-watch.log 2>&1
-```
+`cve-watch serve` reads the same SQLite file and serves a read-only panel in Portuguese and English: findings
+by period (today, 7 and 30 days, 6 months, 1 year), per product, with KEV, fix and Debian status and the health
+of each source. Settings are in [`.env.example`](.env.example) and a compose file in
+[`docker-compose.yml`](docker-compose.yml).
 
-(`set -a` exports every variable the `env` file defines.) For systemd, see [`contrib/`](contrib/) for a
-hardened service and timer that load the same `env` file.
+**There is no sign-in yet.** The panel only starts with `CVE_WATCH_AUTH=none`; keep it behind your reverse
+proxy with an IP allowlist until sign-in lands.
 
 ## Configuring products
 
@@ -195,8 +205,10 @@ standard text.
 
 ## State
 
-`state.json` (path set by `state_file`) records what was sent and when the last run happened. Delete it, or
-run with `--init`, to start over.
+One SQLite file (`database`, default `cve-watch.db`) keeps every critical finding with its details, what was
+sent and when, and the run log. The checker writes it, the panel reads it (WAL mode lets both run at once).
+If `state_file` points to the Python version's `state.json`, the first run imports it once. Run with `--init`
+on a new file to record what exists today without alerting.
 
 ## Limitations
 
@@ -211,15 +223,15 @@ run with `--init`, to start over.
 
 GitLab CI ([`.gitlab-ci.yml`](.gitlab-ci.yml)) runs on every push and merge request:
 
-- Blocking: `test:py3.11` and `test:py3.13` (byte-compile the package and run the unit tests in
-  `tests/`, on Python 3.11 and 3.13); `gitleaks` (secrets committed to the repository) and `trivy`
+- Blocking: `test` (`go vet`, `gofmt`, the Go tests and `govulncheck`); `test:py3.11` and `test:py3.13`
+  (the Python version, while it is still in the repository); `gitleaks` (secrets committed to the repository) and `trivy`
   (critical vulnerabilities with a fix, secrets, misconfigurations), from the shared security stage
   in `open/gcn/ci-templates` (file `security.yml`, on `main` and merge requests).
 - Informative (reported, not blocking): `semgrep`, `yamllint` and `poutine` (security of the CI
   pipeline itself).
 
-The tests use no network. cve-watch has no third-party dependencies, so there is nothing to pin or
-audit beyond the standard library.
+The tests use no network (fake upstreams). Two third-party Go modules: `github.com/BurntSushi/toml` and
+`modernc.org/sqlite`, checked by `govulncheck`. On `main`, CI builds and publishes the image.
 
 Please report vulnerabilities to contato@gutocarvalho.net.
 

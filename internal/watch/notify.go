@@ -115,7 +115,10 @@ type Mattermost struct{ cfg Table }
 func (m *Mattermost) Name() string { return "mattermost" }
 
 var mmSpecial = regexp.MustCompile("([\\\\`*_{}\\[\\]()#+!|>~-])")
-var bareURL = regexp.MustCompile(`^https://\S+$`)
+
+// bareURL is a line that is only a link with no markdown in it. A line from a source
+// that starts with https:// but carries [ ] ( ) or the like is escaped like any text.
+var bareURL = regexp.MustCompile("^https://[^\\s\\[\\]()<>!*`\\\\]+$")
 
 // MMEscape escapes Markdown so third-party text can't inject links, images or
 // formatting. Bare URL lines (our own advisory links) stay clickable.

@@ -1,56 +1,82 @@
 # AGENTS.md — cve-watch
 
-A dependency-free Python watcher (3.11+, standard library only) that reads NVD, CISA KEV, GitHub
-security advisories and, optionally, the Debian security tracker, keeps only critical findings
-for the products in `config.toml`, and sends each one once to Mastodon, Mattermost and/or e-mail.
-The [README](README.md) documents configuration, secrets, scheduling and limitations.
+One Go binary with two jobs. The **checker** (`cve-watch -c config.toml`, from cron) reads NVD,
+CISA KEV, GitHub security advisories and, optionally, the Debian security tracker, keeps only
+critical findings (CVSS 9+ or in KEV) for the products in `config.toml`, sends each one once to
+Mastodon, Mattermost and/or e-mail, and stores everything in SQLite. The **panel**
+(`cve-watch serve`) shows what is stored, read-only. The [README](README.md) documents
+configuration, secrets and scheduling. It follows open/gcn/go-app-template.
+
+The Python version (`cve_watch/`, `tests/`) stays until the Go checker has replaced it in
+production; then it goes. Do not change behaviour in one without the other until then.
 
 ## Commands
 
 ```sh
-python3 -m compileall -q cve_watch                 # what CI runs
-python3 -m unittest discover -s tests -v           # what CI runs (Python 3.11 and 3.13)
-python3 -m cve_watch -c config.toml --dry-run --since 30d   # real sources, sends nothing, touches no state
+gofmt -l .                  # must print nothing
+go vet ./...
+go test -p 1 ./...          # what CI runs (no -race: CI builds with CGO_ENABLED=0)
+go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 && "$(go env GOPATH)/bin/govulncheck" ./...
+~/storage/bin/sec-check .   # the CI security gates, locally
+go run . -c config.toml --dry-run --since 30d      # real sources, sends nothing, writes nothing
+CVE_WATCH_AUTH=none CVE_WATCH_DB=cve-watch.db go run . serve   # the panel on :8080
+docker build --build-arg BUILD=local -t cve-watch:local .
 ```
+
+Equivalence with the Python version (same `config.toml`, needs `NVD_API_KEY` and `GITHUB_TOKEN`):
+`python3.11 -m cve_watch -c config.toml --dry-run --since 30d` and the Go command above must print
+the same thing.
 
 ## Map
 
 | Path | What it holds |
 |---|---|
-| `cve_watch/__init__.py` | `__version__` (the package version; `pyproject.toml` reads it) |
-| `cve_watch/__main__.py` | CLI, state file and run log, `why`/`is_new` (when to (re)send), daily summary, heartbeat |
-| `cve_watch/model.py` | `Product` and `Finding` |
-| `cve_watch/sources/` | `nvd.py`, `kev.py`, `ghsa.py`; registered in `SOURCES` |
-| `cve_watch/notifiers/` | `base.py` (`Notifier`, `secret`, `format_item`), `mastodon.py`, `mattermost.py`, `email.py`; registered in `NOTIFIERS` |
-| `cve_watch/enrich.py` | extra NVD details and Debian tracker fix status for new findings |
-| `cve_watch/http.py` | the one HTTP helper every source and notifier uses |
-| `tests/test_core.py` | unit tests (no network) |
-| `config.example.toml` | example products and notifiers |
-| `contrib/` | hardened systemd service and timer |
-| `.claude/skills/security-audit/` | third-party skill (see its `UPSTREAM`); do not edit here |
+| `main.go` | command line (checker flags, `serve`, `-healthcheck`), panel config from CVE_WATCH_* env, the HTTP server |
+| `server.go` | routes, security headers, panic recovery, the panel and products pages, filters in the query string |
+| `i18n.go` | every page text in pt and en |
+| `version.go` | version `X.Y.Z-BUILD` from `VERSION` + CI build number; releases from `CHANGELOG.md` |
+| `internal/watch/` | the checker: `config.go` (config.toml, checked at load), `model.go` (`Product`, `Finding`), `sources.go` (NVD, KEV, GHSA), `enrich.go` (NVD details, Debian), `notify.go` (Mastodon, Mattermost, e-mail), `format.go` (alert text), `run.go` (`Check`, `Why`, heartbeat), `summary.go` (daily summary), `http.go` (the one HTTP helper) |
+| `internal/store/` | SQLite: schema, `Record` (one transaction per run), the Python `state.json` import, the panel's queries |
+| `internal/relnotes/` | copy of open/gcn/relnotes (update with its `sync.sh`, never by hand) |
+| `templates/`, `assets/` | pages; `assets/style.css` is a copy from open/gcn/ui (never edited here), `assets/cve-watch.css` is ours |
+| `config.example.toml` | example products, sources and notifiers |
+| `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies) |
+| `cve_watch/`, `tests/`, `pyproject.toml`, `contrib/` | the Python version, until it is retired |
 
 ## Rules a change must keep
 
-1. **No third-party dependencies.** `dependencies = []` in `pyproject.toml`; standard library only.
-2. **No secrets in config.** Settings that need one end in `_env` and hold the name of an
-   environment variable; never read a secret value from `config.toml`.
-3. **Each finding is sent once**, and again only when it gets worse (enters KEV or becomes
-   critical). If every notifier fails, findings are not marked as sent so the next run retries;
-   one failing notifier does not block the others.
-4. **`--dry-run` sends nothing and does not write state.**
-5. **Adding a product is configuration, not code.** A new source or notifier is a module
-   registered in its package `__init__.py`; a notifier documents its `[notifiers.<name>]` table
-   in the README.
-6. **Tests stay offline**; a behavior change comes with a test in `tests/`.
-7. Everything in English.
+1. **No secrets in config.** Settings that need one end in `_env` and hold the name of an
+   environment variable; never read a secret value from `config.toml`, never print one (errors
+   show `Where(url)`, scheme and host only).
+2. **Each finding is sent once**, and again only when it gets worse (enters KEV or becomes
+   critical). If every notifier fails, findings are stored but not marked as sent, so the next run
+   retries; one failing notifier does not block the others.
+3. **`--dry-run` sends nothing and writes nothing** (the database is opened read-only, or in
+   memory before the first real run).
+4. **Adding a product is configuration, not code.** Unknown keys and bad regexes fail at load,
+   naming the product. A new source or notifier is registered in `sources` / `notifierKinds`.
+5. **Lengths are characters, not bytes** (`runeLen`): Mastodon counts characters, and the alert
+   must always keep its date, fix and link lines.
+6. **Third-party text is data.** Alerts defang `@` and escape markdown; pages escape everything
+   (html/template) and link only http(s) URLs.
+7. **Security headers on every response**, strict CSP with no `unsafe-inline`; pages have no
+   inline script, style or handler, and the panel has no script at all.
+8. **No internal detail on a page**: errors are logged, the visitor gets the translated status.
+9. **The panel has no sign-in yet.** It only starts with `CVE_WATCH_AUTH=none` and must stay behind
+   the proxy's allowlist. Sign-in comes from the shared goweb module; do not write another one here.
+10. **Tests stay offline** (fake upstreams with httptest); a behaviour change comes with a test.
+    Both languages for every page text (`TestTextsInBothLanguages`).
+11. **Container**: static binary, distroless nonroot (65532), read-only root, no capabilities.
+12. Code, comments, commits, README in English; pages in pt and en.
 
 ## Releasing
 
-- The version lives in `cve_watch/__version__` (SemVer). Every release gets an entry in
-  `CHANGELOG.md` as `## vX.Y.Z — YYYY-MM-DD` with `Fixed` / `Added` / `Changed` subsections,
-  written for the people who run it.
+- `VERSION` holds `X.Y.Z`; CI adds the build number (`X.Y.Z-BUILD`, in the footer and in
+  `/release-notes.json`). Every version needs its `CHANGELOG.md` entry (`TestChangelogHasVersion`).
+- Images go to `registry.gutocarvalho.net/images/cve-watch`. Pin `X.Y.Z-BUILD` in deployments.
 
 ## Security checks
 
-CI runs the tests on Python 3.11 and 3.13 and the shared security stage from
-`open/gcn/ci-templates`: gitleaks and trivy block; semgrep, yamllint and poutine report.
+CI runs `go vet`, the `gofmt` check, the tests and govulncheck, the Python tests while the Python
+version exists, and the shared security stage from open/gcn/ci-templates. Before a release that
+touches outbound requests, alert text or the panel, also review it by hand (`bolha-sec` modes 1+2).
