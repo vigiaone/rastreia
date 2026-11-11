@@ -2,6 +2,15 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.9.1 — 2026-11-11
+
+### Security
+- Secrets are sealed bound to what they are for: a channel's kind, field and destination (the
+  Mastodon instance, the SMTP host, port and user), a credential's service. A stored secret can no
+  longer be sent elsewhere by changing the destination: the panel asks for it again, and a sealed
+  secret moved to another destination (even straight in the database) does not open in the worker.
+  Credentials saved with 0.8.0 must be saved again.
+
 ## 0.9.0 — 2026-11-11
 
 ### Added

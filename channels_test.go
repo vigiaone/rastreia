@@ -225,3 +225,42 @@ func TestChannelsPermissions(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// A stored secret cannot be sent somewhere else: changing the destination needs the
+// secret typed again, and a sealed secret moved to another destination does not open.
+func TestChannelSecretBoundToDestination(t *testing.T) {
+	up := newFakeUpstreams(t)
+	ts := testServerAs(t, "gcn", "admin")
+	w := channelWorker(t, up)
+	w.tick(context.Background())
+	const token = "BOUND-SECRET-7"
+	v := url.Values{"kind": {"mastodon"}, "name": {"m"}, "enabled": {"1"}, "receives": {"alerts"},
+		"f_instance": {up.srv.URL}, "f_token": {token}}
+	post(t, ts.URL+"/settings/notifications/save", v)
+	chans, _ := lastDB.Channels()
+	id := chans[0].ID
+	evil := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("the secret reached another destination: %s", r.Header.Get("Authorization"))
+	}))
+	defer evil.Close()
+	// the panel: new instance, token left empty -> refused
+	v.Set("id", itoa(id))
+	v.Set("f_instance", evil.URL)
+	v.Set("f_token", "")
+	res, body := post(t, ts.URL+"/settings/notifications/save", v)
+	if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "type the secret again") {
+		t.Fatalf("changing the destination must ask for the secret: %d", res.StatusCode)
+	}
+	// straight in the database (a panel broken into): the worker refuses to open it there
+	c, _ := lastDB.Channel(id)
+	c.Settings["instance"] = evil.URL
+	if err := lastDB.UpdateChannel(c, "intruder", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	post(t, ts.URL+"/settings/notifications/state", url.Values{"id": {itoa(id)}, "op": {"test"}})
+	w.tick(context.Background())
+	jobs, _ := lastDB.Jobs(3)
+	if jobs[0].Kind != "test_channel" || jobs[0].State != "failed" || !strings.Contains(jobs[0].Result, "another destination") {
+		t.Fatalf("test job: %+v", jobs[0])
+	}
+}

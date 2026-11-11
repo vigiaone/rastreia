@@ -242,7 +242,7 @@ func (w *worker) credentials() (*watch.Config, map[string]string) {
 			log.Printf("credentials: %v", err)
 		}
 		for svc, s := range sealed {
-			v, err := w.key.Open(s)
+			v, err := w.key.OpenBound(s, watch.CredentialBinding(svc))
 			if err != nil {
 				log.Printf("credential %s: %v", svc, err)
 				continue
@@ -274,7 +274,7 @@ func (w *worker) testCredential(service string, out io.Writer) int {
 		fmt.Fprintf(out, "no %s credential saved\n", service)
 		return 1
 	}
-	secret, err := w.key.Open(sealed[service])
+	secret, err := w.key.OpenBound(sealed[service], watch.CredentialBinding(service))
 	if err != nil {
 		fmt.Fprintf(out, "%s: %v\n", service, err)
 		return 1

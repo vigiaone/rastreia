@@ -40,6 +40,9 @@ type Field struct {
 	Default  string
 	Options  []string // FSelect
 	Min, Max int      // FInt
+	// Destination: where the kind's secrets are sent (instance, SMTP host...). Secrets
+	// are sealed bound to these values; change one and the secrets must be typed again.
+	Destination bool
 }
 
 // Kind is one sort of channel.
@@ -57,7 +60,7 @@ func l(pt, en string) map[string]string { return map[string]string{"pt": pt, "en
 // Kinds lists every kind, in the order the panel offers them.
 var Kinds = []Kind{
 	{Name: "mastodon", Label: "Mastodon", About: l("DM ou post de uma conta robô", "a DM or post from a bot account"), Fields: []Field{
-		{Key: "instance", Type: FURL, Required: true, Label: l("Instância", "Instance"), Help: l("Ex.: https://bolha.us", "E.g. https://bolha.us")},
+		{Key: "instance", Type: FURL, Required: true, Destination: true, Label: l("Instância", "Instance"), Help: l("Ex.: https://bolha.us", "E.g. https://bolha.us")},
 		{Key: "token", Type: FSecret, Required: true, Label: l("Token da conta (write:statuses)", "Account token (write:statuses)"), Help: l("Conta robô, com escopo só de postar.", "A bot account, scoped to posting only.")},
 		{Key: "mention", Type: FText, Label: l("Mencionar", "Mention"), Help: l("Quem recebe a DM, ex.: @gutocarvalho", "Who gets the DM, e.g. @someone")},
 		{Key: "visibility", Type: FSelect, Default: "direct", Options: []string{"direct", "private", "unlisted", "public"}, Label: l("Visibilidade", "Visibility"), Help: l("direct = DM.", "direct = DM.")},
@@ -71,9 +74,9 @@ var Kinds = []Kind{
 		{Key: "icon_url", Type: FURL, Label: l("Ícone", "Icon URL")},
 	}},
 	{Name: "email", Label: "E-mail", About: l("SMTP com STARTTLS (587) ou TLS (465)", "SMTP with STARTTLS (587) or TLS (465)"), Fields: []Field{
-		{Key: "host", Type: FText, Required: true, Label: l("Servidor SMTP", "SMTP host")},
-		{Key: "port", Type: FInt, Default: "587", Min: 1, Max: 65535, Label: l("Porta", "Port"), Help: l("587 = STARTTLS, 465 = TLS.", "587 = STARTTLS, 465 = TLS.")},
-		{Key: "username", Type: FText, Label: l("Usuário", "User")},
+		{Key: "host", Type: FText, Required: true, Destination: true, Label: l("Servidor SMTP", "SMTP host")},
+		{Key: "port", Type: FInt, Default: "587", Min: 1, Max: 65535, Destination: true, Label: l("Porta", "Port"), Help: l("587 = STARTTLS, 465 = TLS.", "587 = STARTTLS, 465 = TLS.")},
+		{Key: "username", Type: FText, Destination: true, Label: l("Usuário", "User")},
 		{Key: "password", Type: FSecret, Label: l("Senha", "Password")},
 		{Key: "from", Type: FText, Required: true, Label: l("De", "From"), Help: l("Ex.: cve-watch <alertas@exemplo.org>", "E.g. cve-watch <alerts@example.org>")},
 		{Key: "to", Type: FEmails, Required: true, Label: l("Para (um por linha)", "To (one per line)")},
@@ -94,6 +97,21 @@ func KindByName(name string) (Kind, bool) {
 	}
 	return Kind{}, false
 }
+
+// Binding is what a secret field of this kind is sealed for: the kind, the field and the
+// destination values (in field order). A sealed secret only opens where this matches.
+func (k Kind) Binding(field string, settings map[string]string) string {
+	parts := []string{k.Name, field}
+	for _, f := range k.Fields {
+		if f.Destination {
+			parts = append(parts, f.Key+"="+settings[f.Key])
+		}
+	}
+	return strings.Join(parts, "|")
+}
+
+// CredentialBinding is what a source credential is sealed for.
+func CredentialBinding(service string) string { return "credential|" + service }
 
 // FieldError is a field that did not pass, with a message key for the page.
 type FieldError struct{ Key, Msg string }

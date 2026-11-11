@@ -106,7 +106,7 @@ func (s *server) handleCredentialSave(w http.ResponseWriter, r *http.Request) {
 			s.renderCredentials(w, r, http.StatusConflict, "", "e_no_worker_key")
 			return
 		}
-		sealed, err := seal.Seal(pub, value)
+		sealed, err := seal.SealBound(pub, value, watch.CredentialBinding(svc))
 		if err != nil {
 			s.fail(w, r, "seal", err)
 			return

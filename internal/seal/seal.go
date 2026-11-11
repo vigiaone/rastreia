@@ -6,8 +6,10 @@ package seal
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -75,4 +77,41 @@ func (k *Key) Open(sealed string) (string, error) {
 		return "", errors.New("sealed secret: cannot open (sealed for another worker key?)")
 	}
 	return string(out), nil
+}
+
+// bound is what a bound seal carries: the secret and where it may be used.
+type bound struct {
+	V string `json:"v"`
+	B string `json:"b"`
+}
+
+// SealBound seals a secret together with its binding (what it is for and where it goes,
+// e.g. "mastodon|token|https://bolha.us"). Whoever stores the sealed text cannot change
+// the binding without the private key, so a secret cannot be moved to another
+// destination: Open refuses it there.
+func SealBound(pubHex, secret, binding string) (string, error) {
+	b, err := json.Marshal(bound{V: secret, B: binding})
+	if err != nil {
+		return "", err
+	}
+	return Seal(pubHex, string(b))
+}
+
+// ErrBinding: the secret was sealed for another destination.
+var ErrBinding = errors.New("sealed for another destination: type the secret again")
+
+// OpenBound opens a bound seal and checks it is used where it was sealed for.
+func (k *Key) OpenBound(sealed, binding string) (string, error) {
+	raw, err := k.Open(sealed)
+	if err != nil {
+		return "", err
+	}
+	var b bound
+	if err := json.Unmarshal([]byte(raw), &b); err != nil || b.B == "" {
+		return "", ErrBinding
+	}
+	if subtle.ConstantTimeCompare([]byte(b.B), []byte(binding)) != 1 {
+		return "", ErrBinding
+	}
+	return b.V, nil
 }

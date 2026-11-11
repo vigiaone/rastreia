@@ -18,6 +18,10 @@ sends the alerts). Storing secrets the panel can read would make a panel break-i
   `internal/seal`) and stores only the sealed text. It cannot open it; no page shows it back.
 - The worker opens the credentials on each run and puts them in the source tables, where they
   win over the `*_env` variables (a copy per run, so deleting one on the panel takes effect).
+- A secret is sealed bound to its use (0.9.1): kind, field and destination values for a channel
+  (`Kind.Binding`), the service for a credential. The panel cannot change the binding without the
+  private key, so it cannot point a stored secret at another destination; the worker refuses a
+  secret whose binding does not match where it is about to send it.
 - Testing a credential is a job the worker runs; GitHub tokens with any scope are refused.
 
 ## Consequences

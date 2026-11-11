@@ -334,6 +334,7 @@ var translations = map[string]map[string]string{
 		"done_ch_delete":     "Canal apagado.",
 		"done_ch_test":       "Teste na fila; o resultado aparece em Últimos envios.",
 		"done_ch_importing":  "Importação na fila; o worker cria os canais em até 30 segundos.",
+		"e_reenter":          "o destino mudou: digite o segredo de novo (ele só vale para o destino em que foi salvo)",
 	},
 	"en": {
 		"logout":             "sign out",
@@ -659,6 +660,7 @@ var translations = map[string]map[string]string{
 		"done_ch_delete":     "Channel deleted.",
 		"done_ch_test":       "Test queued; the result shows in Latest deliveries.",
 		"done_ch_importing":  "Import queued; the worker creates the channels within 30 seconds.",
+		"e_reenter":          "the destination changed: type the secret again (it only works where it was saved for)",
 	},
 }
 

@@ -96,9 +96,10 @@ func (w *worker) buildChannel(c store.Channel) (watch.Notifier, error) {
 		if w.key == nil {
 			return nil, fmt.Errorf("the worker has no key (CVE_WATCH_WORKER_KEY) to open its secrets")
 		}
-		v, err := w.key.Open(sealed)
+		// bound to this kind, field and destination: a secret moved elsewhere does not open
+		v, err := w.key.OpenBound(sealed, kind.Binding(k, c.Settings))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%s: %v", k, err)
 		}
 		values[k] = v
 	}
@@ -166,12 +167,17 @@ func (w *worker) importChannels(by string, out io.Writer) int {
 		c := store.Channel{Kind: name, Name: importName(kind, values), Enabled: t.Enabled(),
 			Settings: map[string]string{}, Sealed: map[string]string{}, Receives: []string{"alerts", "summary"}}
 		for _, f := range kind.Fields {
+			if v, ok := values[f.Key]; ok && f.Type != watch.FSecret {
+				c.Settings[f.Key] = v
+			}
+		}
+		for _, f := range kind.Fields {
 			v, ok := values[f.Key]
 			if !ok {
 				continue
 			}
 			if f.Type == watch.FSecret {
-				if c.Sealed[f.Key], err = seal.Seal(w.key.PublicHex(), v); err != nil {
+				if c.Sealed[f.Key], err = seal.SealBound(w.key.PublicHex(), v, kind.Binding(f.Key, c.Settings)); err != nil {
 					fmt.Fprintf(out, "%s: %v\n", name, err)
 					return 1
 				}

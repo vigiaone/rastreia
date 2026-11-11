@@ -37,3 +37,19 @@ func TestSealOpen(t *testing.T) {
 		t.Fatal("bad public key")
 	}
 }
+
+func TestBound(t *testing.T) {
+	h, _ := NewPrivate()
+	k, _ := ParsePrivate(h)
+	s, _ := SealBound(k.PublicHex(), "tok", "mastodon|token|https://bolha.us")
+	if v, err := k.OpenBound(s, "mastodon|token|https://bolha.us"); err != nil || v != "tok" {
+		t.Fatal(v, err)
+	}
+	if _, err := k.OpenBound(s, "mastodon|token|https://evil.example"); err != ErrBinding {
+		t.Fatal("moved to another destination must fail:", err)
+	}
+	raw, _ := Seal(k.PublicHex(), "tok")
+	if _, err := k.OpenBound(raw, "mastodon|token|https://bolha.us"); err != ErrBinding {
+		t.Fatal("an unbound seal is refused where a bound one is expected")
+	}
+}

@@ -196,6 +196,14 @@ func (s *server) handleChannelSave(w http.ResponseWriter, r *http.Request) {
 		keep[k] = v != ""
 	}
 	clean, errs := kind.Check(values, keep)
+	// a kept secret is bound to the destination it was saved for: if that changed, it must
+	// be typed again (else the panel could send a stored secret somewhere else)
+	for _, f := range kind.Fields {
+		if f.Type == watch.FSecret && keep[f.Key] && strings.TrimSpace(values[f.Key]) == "" &&
+			kind.Binding(f.Key, clean) != kind.Binding(f.Key, old.Settings) {
+			errs = append(errs, watch.FieldError{Key: f.Key, Msg: "e_reenter"})
+		}
+	}
 	name := strings.TrimSpace(r.PostFormValue("name"))
 	receives := r.PostForm["receives"]
 	formErr := ""
@@ -246,7 +254,7 @@ func (s *server) handleChannelSave(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		sealed, err := seal.Seal(pub, v)
+		sealed, err := seal.SealBound(pub, v, kind.Binding(f.Key, clean))
 		if err != nil {
 			s.fail(w, r, "seal", err)
 			return
