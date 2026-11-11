@@ -1,0 +1,23 @@
+POST /api/v1/statuses auth=Bearer tok idem=cve-watch-CVE-2026-1 ctype=application/json
+{"content_type":"text/markdown","language":"en","status":"@guto\n\n## Event\n\n🚨 critical vulnerability\n\nLinux kernel\n\n## DESC\n\nAção \\*perigosa\\* @​admin ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé…\n\n## IDs\n\n- CVE-2026-1\n- CVSS 9.8\n- CISA KEV (exploited in the wild)\n\n## timeline\n\n- published 2026-11-01, 10 days ago\n- in KEV since 2026-11-01, 10 days ago\n\n## status\n\n- upstream 6.12.1\n- debian trixie not yet\n\n## ref\n\n- https://nvd.nist.gov/vuln/detail/CVE-2026-1","visibility":"direct"}
+---
+POST /api/v1/statuses auth=Bearer tok idem=cve-watch-GHSA-x ctype=application/json
+{"content_type":"text/markdown","language":"en","status":"@guto\n\n## Event\n\n🚨 update\n\nRancher · now rated critical\n\n## DESC\n\nshort \\[x\\](y)\n\n## IDs\n\n- GHSA-x\n- CRITICAL\n\n## status\n\n- unknown, check the advisory\n\n## ref\n\n- https://github.com/a","visibility":"direct"}
+---
+POST /api/v1/statuses auth=Bearer tok idem=cve-watch-daily-2026-11-10 ctype=application/json
+{"status":"@guto ✅ No critical security problems were found on 2026-11-10 (4 checks).","visibility":"direct"}
+---
+POST /api/v1/statuses auth=Bearer tok idem=cve-watch-CVE-2026-1 ctype=application/json
+{"language":"en","status":"@guto 🚨 critical vulnerability\n\nLinux kernel: CVE-2026-1 (CVSS 9.8, KEV: exploited in the wild)\nAção *perigosa* @​admin ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé…\npublished 2026-11-01, 10 days ago · in KEV since 2026-11-01, 10 days ago\nfix: upstream 6.12.1 · debian trixie not yet\nhttps://nvd.nist.gov/vuln/detail/CVE-2026-1","visibility":"direct"}
+---
+POST /api/v1/statuses auth=Bearer tok idem=cve-watch-GHSA-x ctype=application/json
+{"language":"en","status":"@guto 🚨 update, now rated critical\n\nRancher: GHSA-x (CRITICAL)\nshort [x](y)\nfix: unknown, check the advisory\nhttps://github.com/a","visibility":"direct"}
+---
+POST /api/v1/statuses auth=Bearer tok idem=cve-watch-daily-2026-11-10 ctype=application/json
+{"status":"@guto ✅ No critical security problems were found on 2026-11-10 (4 checks).","visibility":"direct"}
+---
+POST /hooks/x auth= idem= ctype=application/json
+{"channel":"town","text":"#### :rotating_light: 2 critical vulnerabilities\n\nLinux kernel: CVE\\-2026\\-1 \\(CVSS 9.8, KEV: exploited in the wild\\)\nAção \\*perigosa\\* @​admin éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\npublished 2026\\-11\\-01, 10 days ago · in KEV since 2026\\-11\\-01, 10 days ago\nfix: upstream 6.12.1 · debian trixie not yet\nhttps://nvd.nist.gov/vuln/detail/CVE-2026-1\n\nRancher: GHSA\\-x \\(CRITICAL\\)\nshort \\[x\\]\\(y\\)\nfix: unknown, check the advisory\nhttps://github.com/a","username":"cve-watch"}
+---
+POST /hooks/x auth= idem= ctype=application/json
+{"channel":"town","text":"plain text","username":"cve-watch"}
