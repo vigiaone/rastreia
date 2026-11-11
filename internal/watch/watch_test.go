@@ -591,3 +591,38 @@ func TestSearchCPERanksExactName(t *testing.T) {
 		t.Fatalf("%v %+v", err, hits)
 	}
 }
+
+// Muted: the run records and advances, sends nothing and marks nothing; the next run
+// (not muted) sends what was held.
+func TestMuteHoldsThenSends(t *testing.T) {
+	sleep = func(time.Duration) {}
+	posts := 0
+	today := time.Now().UTC().Format("2006-01-02")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/kev":
+			w.Write([]byte(`{"vulnerabilities":[{"cveID":"CVE-2026-3","vendorProject":"Linux","product":"Kernel","vulnerabilityName":"x","shortDescription":"x","dateAdded":"` + today + `"}]}`))
+		case "/api/v1/statuses":
+			posts++
+			w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("TEST_MASTO_TOKEN", "t")
+	cfg := &Config{FirstRunDays: 30, Sources: map[string]Table{"kev": {"url": srv.URL + "/kev"}, "nvd": {"enabled": false}},
+		Enrich:    map[string]Table{"debian": {"enabled": false}},
+		Notifiers: map[string]Table{"mastodon": {"instance": srv.URL, "token_env": "TEST_MASTO_TOKEN"}},
+		Products:  []*Product{mustProduct(t, &Product{Name: "Linux kernel", KEV: []string{"^Linux Kernel"}})}}
+	st := &memState{seen: map[string]Seen{}}
+	var out, log bytes.Buffer
+	if code := Check(cfg, st, Options{Mute: true}, &out, &log); code != 0 || posts != 0 || len(st.seen) != 0 || !st.runs[0].SetLastRun {
+		t.Fatalf("muted: code %d posts %d seen %v", code, posts, st.seen)
+	}
+	if !strings.Contains(out.String(), "alerts held") {
+		t.Error("the run says alerts were held")
+	}
+	Check(cfg, st, Options{}, &out, &log)
+	if posts != 1 || len(st.seen) != 1 {
+		t.Fatalf("after the mute: posts %d", posts)
+	}
+}

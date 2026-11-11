@@ -165,3 +165,79 @@ func TestMigrateOldProducts(t *testing.T) {
 		t.Fatal("after migration:", err)
 	}
 }
+
+func TestQueue(t *testing.T) {
+	s, _ := open(t)
+	t0 := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+	if err := s.Enqueue("check", "check@slot1", "schedule", t0, t0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Enqueue("check", "check@slot1", "schedule", t0, t0); err != ErrQueued {
+		t.Fatalf("same slot twice: %v", err)
+	}
+	if j, _ := s.Claim(t0.Add(-time.Minute), time.Hour); j != nil {
+		t.Fatal("a job is not claimed before its time")
+	}
+	j, err := s.Claim(t0, time.Hour)
+	if err != nil || j == nil || j.Kind != "check" || j.Attempts != 1 {
+		t.Fatalf("claim: %+v %v", j, err)
+	}
+	if j2, _ := s.Claim(t0, time.Hour); j2 != nil {
+		t.Fatal("a running job is not claimed twice")
+	}
+	// the worker died: after the lease the job comes back, up to 3 tries
+	if n, _ := s.Requeue(t0.Add(2 * time.Hour)); n != 1 {
+		t.Fatal("requeue after the lease")
+	}
+	for i := 0; i < 2; i++ {
+		s.Claim(t0.Add(3*time.Hour), time.Hour)
+		s.Requeue(t0.Add(5 * time.Hour))
+	}
+	jobs, _ := s.Jobs(10)
+	if jobs[0].State != "failed" || jobs[0].Attempts != 3 {
+		t.Fatalf("gives up after 3 tries: %+v", jobs[0])
+	}
+	// a manual check frees its key when done, so another can be asked for
+	if err := s.Enqueue("check", "check@manual", "ana", t0, t0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Enqueue("check", "check@manual", "ana", t0, t0); err != ErrQueued {
+		t.Fatal("one manual check at a time")
+	}
+	m, _ := s.Claim(t0.Add(10*time.Hour), time.Hour)
+	if err := s.Finish(m.ID, true, "since …: 1 matched", t0.Add(10*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Enqueue("check", "check@manual", "ana", t0, t0); err != nil {
+		t.Fatalf("manual key freed: %v", err)
+	}
+	if p, _ := s.Pending(); !p {
+		t.Fatal("pending")
+	}
+}
+
+func TestScheduleStore(t *testing.T) {
+	s, _ := open(t)
+	if _, ok, err := s.Schedule(); ok || err != nil {
+		t.Fatal("no schedule yet")
+	}
+	sc := watch.Schedule{EveryHours: 3, Minute: 5, Summary: true, SummaryHour: 9, TZ: "UTC"}
+	at := time.Date(2026, 11, 11, 1, 0, 0, 0, time.UTC)
+	if err := s.SaveSchedule(sc, "guto", sc.Describe(), at); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, _ := s.Schedule()
+	if !ok || got != sc {
+		t.Fatalf("%+v", got)
+	}
+	log, _ := s.ScheduleLog(5)
+	if len(log) != 1 || log[0].By != "guto" || log[0].Change != "every 3 h at minute 05 · summary 09:00 · UTC" {
+		t.Fatalf("%+v", log)
+	}
+	if err := s.WorkerSeen(at); err != nil {
+		t.Fatal(err)
+	}
+	if seen, _ := s.WorkerLastSeen(); !seen.Equal(at) {
+		t.Fatal(seen)
+	}
+}

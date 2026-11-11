@@ -62,12 +62,15 @@ func strftime(t time.Time, f string) string {
 
 // DailySummary reports on yesterday (in the configured time zone): it says so when no
 // critical alert was sent, or warns when checks failed or did not run.
-func DailySummary(cfg *Config, st State, dryRun bool, out, log io.Writer) int {
+// tz overrides [daily_summary] timezone (the schedule's zone); nil uses the config's.
+func DailySummary(cfg *Config, st State, dryRun bool, tz *time.Location, out, log io.Writer) int {
 	dcfg := dailyConfig(cfg.DailySummary)
-	tz, err := time.LoadLocation(dcfg["timezone"])
-	if err != nil {
-		fmt.Fprintf(log, "daily_summary: bad timezone %q\n", dcfg["timezone"])
-		return 1
+	if tz == nil {
+		var err error
+		if tz, err = time.LoadLocation(dcfg["timezone"]); err != nil {
+			fmt.Fprintf(log, "daily_summary: bad timezone %q\n", dcfg["timezone"])
+			return 1
+		}
 	}
 	local := now().In(tz)
 	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, tz)

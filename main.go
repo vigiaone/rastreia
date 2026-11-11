@@ -3,6 +3,7 @@
 //
 //	cve-watch -c config.toml [--dry-run] [--since 30d] [--init] [--test-notifiers]
 //	cve-watch -c config.toml --daily-summary [--dry-run]
+//	cve-watch worker -c config.toml   (the schedule and queue; replaces cron)
 //	cve-watch serve            (settings from CVE_WATCH_* variables)
 //
 // See README.md.
@@ -149,6 +150,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "user" {
 		os.Exit(users(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "worker" {
+		os.Exit(runWorker(os.Args[2:], os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "serve" {
 		serve()
 		return
@@ -229,7 +233,11 @@ func check(args []string, out, errw io.Writer) int {
 		}
 	}
 	if *daily {
-		return watch.DailySummary(cfg, st, *dry, out, errw)
+		var tz *time.Location
+		if sc, ok, err := st.Schedule(); err == nil && ok {
+			tz = sc.Loc()
+		}
+		return watch.DailySummary(cfg, st, *dry, tz, out, errw)
 	}
 	extra, err := st.WebProducts()
 	if err != nil {

@@ -59,6 +59,7 @@ type Options struct {
 	Init   bool
 	Since  time.Duration // 0 = since the last run
 	Extra  []*Product    // products made on the web, merged with the file's (file names win)
+	Mute   bool          // alerts held (maintenance): record everything, send nothing, mark nothing
 }
 
 // Check runs every source, keeps the critical findings, sends the new ones and records
@@ -204,7 +205,10 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 	}
 	notifiers := cfg.BuildNotifiers()
 	sentOK := true
-	if len(toSend) > 0 && !opt.Init {
+	if len(toSend) > 0 && opt.Mute {
+		fmt.Fprintf(out, "alerts held (muted): %d not sent yet\n", len(toSend))
+	}
+	if len(toSend) > 0 && !opt.Init && !opt.Mute {
 		failures := 0
 		for _, n := range notifiers {
 			if err := n.Send(toSend); err != nil {
@@ -217,7 +221,7 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 	}
 	res := &RunResult{At: t, Critical: critical, Silent: opt.Init, SetLastRun: !sourceFailed,
 		OK: len(errs) == 0, Errors: errs, Sources: srcs, Matched: len(merged), Products: cfg.Products}
-	if sentOK { // if every notifier failed, keep them unsent so the next run retries
+	if sentOK && !opt.Mute { // if every notifier failed (or alerts are held), keep them unsent: the next run sends them
 		res.Marked = fresh
 	} else {
 		res.Marked = quiet
