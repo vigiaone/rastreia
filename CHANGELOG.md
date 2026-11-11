@@ -17,8 +17,8 @@ All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
   including those recorded with `--init` and those whose alert could not be sent.
 - `cve-watch serve`: a read-only panel of the findings by period (today, 7 and 30 days, 6 months,
   1 year), product, KEV and fix status, with the health of each source, in Portuguese and English.
-  There is no sign-in yet: it only starts with `CVE_WATCH_AUTH=none`, to be kept behind the
-  proxy's allowlist.
+- Sign-in for the panel from open/gcn/goweb: Mastodon roles, any OpenID Connect provider or local
+  accounts (`cve-watch user ...`, TOTP for administrators, `/admin/users`).
 
 ## v0.2.1 — 2026-10-28
 

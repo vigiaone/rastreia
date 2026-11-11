@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"syscall"
@@ -29,6 +30,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 )
 
 //go:embed templates/*.html
@@ -44,8 +46,9 @@ type config struct {
 	lang   string         // language when the browser asks for neither pt nor en
 	family string         // bolha (yellow) or gcn (red): the look, see VISUAL.md
 	db     string         // the SQLite file the checker writes
-	auth   string         // sign-in: only "none" until the shared goweb module lands
+	data   string         // where local accounts live (CVE_WATCH_DATA, default: the database's directory)
 	tz     *time.Location // dates on the pages, and where "today" starts
+	auth   auth.Config    // sign-in, from CVE_WATCH_AUTH and friends (open/gcn/goweb)
 }
 
 func env(key, fallback string) string {
@@ -61,8 +64,8 @@ func loadConfig() (config, error) {
 		lang:   env("CVE_WATCH_LANG", "en"),
 		family: env("CVE_WATCH_FAMILY", "gcn"),
 		db:     env("CVE_WATCH_DB", "cve-watch.db"),
-		auth:   os.Getenv("CVE_WATCH_AUTH"),
 	}
+	c.data = env("CVE_WATCH_DATA", filepath.Dir(c.db))
 	tz, err := time.LoadLocation(env("CVE_WATCH_TZ", "UTC"))
 	if err != nil {
 		return c, fmt.Errorf("CVE_WATCH_TZ must be a time zone like America/Sao_Paulo, got %q", os.Getenv("CVE_WATCH_TZ"))
@@ -77,10 +80,9 @@ func loadConfig() (config, error) {
 	if _, ok := translations[c.lang]; !ok {
 		return c, fmt.Errorf("CVE_WATCH_LANG must be pt or en, got %q", c.lang)
 	}
-	// There is no sign-in yet. Saying "none" out loud is required so nobody exposes the
-	// panel by accident; keep it behind the proxy's IP allowlist until sign-in lands.
-	if c.auth != "none" {
-		return c, fmt.Errorf("CVE_WATCH_AUTH must be none (sign-in is not built yet; restrict access at the proxy), got %q", c.auth)
+	// Sign-in is required: mastodon (default), oidc or local, see open/gcn/goweb.
+	if c.auth, err = auth.FromEnv("CVE_WATCH", os.Getenv, c.data); err != nil {
+		return c, err
 	}
 	return c, nil
 }
@@ -142,11 +144,29 @@ func (s *sinceFlag) Set(v string) error {
 
 func main() {
 	watch.Version = version
+	if len(os.Args) > 1 && os.Args[1] == "user" {
+		os.Exit(users(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "serve" {
 		serve()
 		return
 	}
 	os.Exit(check(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// users manages the panel's local accounts (CVE_WATCH_AUTH=local):
+// cve-watch user add ana editor | passwd | level | disable | enable | totp-reset | delete | list
+func users(args []string) int {
+	db := env("CVE_WATCH_DB", "cve-watch.db")
+	l, err := auth.LocalFromEnv("CVE_WATCH", os.Getenv, env("CVE_WATCH_DATA", filepath.Dir(db)))
+	if err == nil {
+		err = auth.RunCLI(l.Store, args, os.Stdin, os.Stdout)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
 }
 
 // check is the command line of the checker (the Python version's flags).
@@ -238,9 +258,13 @@ func serve() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	s, err := newServer(cfg, tmpl, st)
+	if err != nil {
+		log.Fatal(err)
+	}
 	srv := &http.Server{
 		Addr:              cfg.listen,
-		Handler:           newServer(cfg, tmpl, st).routes(),
+		Handler:           s.routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second, // keep every handler's own budget below this
@@ -257,7 +281,7 @@ func serve() {
 			log.Printf("shutdown: %v", err)
 		}
 	}()
-	log.Printf("cve-watch %s listening on %s (sign-in: %s; keep it behind the proxy allowlist)", version, cfg.listen, cfg.auth)
+	log.Printf("cve-watch %s listening on %s", version, cfg.listen)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

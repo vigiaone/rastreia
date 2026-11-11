@@ -16,6 +16,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/relnotes"
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 )
 
 // reader is what the pages need from the store (read only).
@@ -30,11 +31,30 @@ type server struct {
 	cfg  config
 	tmpl *template.Template
 	db   reader
+	auth *auth.Auth
 	now  func() time.Time
 }
 
-func newServer(cfg config, tmpl *template.Template, db reader) *server {
-	return &server{cfg: cfg, tmpl: tmpl, db: db, now: time.Now}
+// newServer builds the server and its sign-in (open/gcn/goweb). Every page but the
+// health check, assets and release notes needs a signed-in viewer.
+func newServer(cfg config, tmpl *template.Template, db reader) (*server, error) {
+	s := &server{cfg: cfg, tmpl: tmpl, db: db, now: time.Now}
+	ac := cfg.auth
+	ac.App = "cve-watch"
+	ac.Title, ac.Family, ac.Version = "cve-watch", cfg.family, version
+	ac.Lang = s.language
+	ac.OnError = func(w http.ResponseWriter, r *http.Request, status int, key string) {
+		s.renderAuthError(w, r, status, key)
+	}
+	// Sign-in events go to the log (docker logs), one line each, without secrets.
+	ac.OnEvent = func(r *http.Request, e auth.Event) {
+		log.Printf("access: %s provider=%s account=%q level=%s detail=%q", e.Kind, e.Provider, e.Account, e.Level, e.Detail)
+	}
+	var err error
+	if s.auth, err = auth.New(ac); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 func (s *server) routes() http.Handler {
@@ -52,8 +72,9 @@ func (s *server) routes() http.Handler {
 		panic(err)
 	}
 	mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServerFS(assets)))
-	mux.HandleFunc("GET /{$}", s.handlePanel)
-	mux.HandleFunc("GET /products", s.handleProducts)
+	s.auth.Register(mux) // /login, /auth/callback, /logout (+ /account and /admin/users for local accounts)
+	mux.Handle("GET /{$}", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handlePanel)))
+	mux.Handle("GET /products", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handleProducts)))
 	mux.HandleFunc("GET /release-notes", s.handleNotes)
 	mux.Handle("GET /release-notes.json", relnotes.JSONHandler("cve-watch", version, releases))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -107,13 +128,26 @@ type page struct {
 	Notes    bool
 	Releases template.HTML
 	Status   int
+	AuthErr  string // a sign-in error key (goweb), for the error page
 	Data     any
+	Account  string         // signed-in name; empty on public pages
+	Local    bool           // local account: link to /account
+	Admin    bool           // local administrator: link to /admin/users
+	CSRF     template.HTML  // hidden field for the sign-out form
 	TZ       *time.Location // dates are shown in CVE_WATCH_TZ
 }
 
 func (s *server) newPage(w http.ResponseWriter, r *http.Request) page {
 	lang := s.language(w, r)
-	return page{Lang: lang, Family: s.cfg.family, T: translations[lang], Version: version, Path: r.URL.Path, TZ: s.cfg.tz}
+	p := page{Lang: lang, Family: s.cfg.family, T: translations[lang], Version: version, Path: r.URL.Path, TZ: s.cfg.tz}
+	if s.auth != nil {
+		if u, ok := s.auth.User(r); ok {
+			p.Account, p.Local = u.Name, u.Provider == "local"
+			p.Admin = p.Local && u.Level >= auth.Admin
+			p.CSRF = s.auth.CSRFInput(w, r)
+		}
+	}
+	return p
 }
 
 // periods are the panel's windows, in days; 1 means "today" (since midnight in CVE_WATCH_TZ).
@@ -345,6 +379,14 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, what string, err e
 func (s *server) renderError(w http.ResponseWriter, r *http.Request, status int) {
 	p := s.newPage(w, r)
 	p.Status = status
+	s.render(w, status, "error.html", p)
+}
+
+// renderAuthError is the error page for a sign-in problem (goweb's keys: expired,
+// denied, upstream, role, form, internal).
+func (s *server) renderAuthError(w http.ResponseWriter, r *http.Request, status int, key string) {
+	p := s.newPage(w, r)
+	p.Status, p.AuthErr = status, key
 	s.render(w, status, "error.html", p)
 }
 

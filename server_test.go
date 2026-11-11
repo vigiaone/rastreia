@@ -3,27 +3,81 @@ package main
 import (
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/relnotes"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 )
 
-// testServer runs the real routes, with the real templates, on a local listener.
-func testServer(t *testing.T) *httptest.Server {
+// testServer runs the real routes, with the real templates and a real local sign-in
+// (open/gcn/goweb), over TLS (the cookies are __Host-, so Secure), and signs in as a
+// viewer. get() then uses that session.
+func testServer(t *testing.T) *httptest.Server { return testServerFamily(t, "bolha") }
+
+var testClient *http.Client
+
+func testServerFamily(t *testing.T, family string) *httptest.Server {
 	t.Helper()
+	dir := t.TempDir()
+	envs := map[string]string{"CVE_WATCH_AUTH": "local", "CVE_WATCH_BASE_URL": "https://x.example",
+		"CVE_WATCH_SECRET": strings.Repeat("s", 32), "CVE_WATCH_AUTH_KEY": strings.Repeat("k", 32)}
+	for k, v := range envs {
+		t.Setenv(k, v)
+	}
+	l, err := auth.LocalFromEnv("CVE_WATCH", os.Getenv, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.RunCLI(l.Store, []string{"add", "ana", "viewer", "--password-stdin"}, strings.NewReader("a good long password\n"), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	ac, err := auth.FromEnv("CVE_WATCH", os.Getenv, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tmpl, err := parseTemplates()
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(newServer(config{listen: ":0", lang: "en", family: "bolha", tz: time.UTC}, tmpl, testDB(t)).routes())
+	ts := httptest.NewUnstartedServer(nil)
+	ts.StartTLS()
 	t.Cleanup(ts.Close)
+	ac.BaseURL = ts.URL
+	s, err := newServer(config{listen: ":0", lang: "en", family: family, tz: time.UTC, auth: ac}, tmpl, testDB(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.Config.Handler = s.routes()
+	jar, _ := cookiejar.New(nil)
+	testClient = ts.Client()
+	testClient.Jar = jar
+	anon = &http.Client{Transport: ts.Client().Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/login", strings.NewReader(url.Values{"name": {"ana"}, "password": {"a good long password"}, "next": {"/"}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	res, err := testClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
 	return ts
 }
 
+// anon is a client with no session that does not follow redirects.
+var anon *http.Client
+
 func get(t *testing.T, url string, header ...string) (*http.Response, string) {
+	t.Helper()
+	return getWith(t, testClient, url, header...)
+}
+
+func getWith(t *testing.T, c *http.Client, url string, header ...string) (*http.Response, string) {
 	t.Helper()
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
@@ -32,7 +86,7 @@ func get(t *testing.T, url string, header ...string) (*http.Response, string) {
 	for i := 0; i+1 < len(header); i += 2 {
 		req.Header.Set(header[i], header[i+1])
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := c.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,6 +199,28 @@ func TestTextsInBothLanguages(t *testing.T) {
 	}
 }
 
+// Without a session the pages send you to sign in; health, assets and release notes stay open.
+func TestPagesNeedSignIn(t *testing.T) {
+	ts := testServer(t)
+	for _, path := range []string{"/", "/products", "/?days=365"} {
+		res, _ := getWith(t, anon, ts.URL+path)
+		if res.StatusCode != http.StatusFound || !strings.HasPrefix(res.Header.Get("Location"), "/login") {
+			t.Errorf("%s without a session: %d %s", path, res.StatusCode, res.Header.Get("Location"))
+		}
+	}
+	for _, path := range []string{"/healthz", "/assets/style.css", "/release-notes", "/robots.txt"} {
+		if res, _ := getWith(t, anon, ts.URL+path); res.StatusCode != 200 {
+			t.Errorf("%s must stay public: %d", path, res.StatusCode)
+		}
+	}
+	if res, body := getWith(t, anon, ts.URL+"/login"); res.StatusCode != 200 || !strings.Contains(body, `name="password"`) {
+		t.Errorf("login form: %d", res.StatusCode)
+	}
+	if _, body := get(t, ts.URL+"/"); !strings.Contains(body, `href="/account"`) || !strings.Contains(body, `action="/logout"`) {
+		t.Error("a signed-in page shows the account and the sign-out form")
+	}
+}
+
 // A panic costs one request a 500 and never shows its text.
 func TestPanicIsContained(t *testing.T) {
 	h := recoverPanics(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("secret detail") }))
@@ -174,12 +250,27 @@ func TestHealthURL(t *testing.T) {
 	}
 }
 
+// validAuthEnv is a complete local sign-in configuration.
+func validAuthEnv(t *testing.T) {
+	t.Setenv("CVE_WATCH_AUTH", "local")
+	t.Setenv("CVE_WATCH_BASE_URL", "https://cve.example")
+	t.Setenv("CVE_WATCH_SECRET", strings.Repeat("s", 32))
+	t.Setenv("CVE_WATCH_AUTH_KEY", strings.Repeat("k", 32))
+	t.Setenv("CVE_WATCH_DATA", t.TempDir())
+}
+
 func TestConfig(t *testing.T) {
-	t.Setenv("CVE_WATCH_AUTH", "")
+	validAuthEnv(t)
+	t.Setenv("CVE_WATCH_SECRET", "")
 	if _, err := loadConfig(); err == nil {
-		t.Fatal("starting without CVE_WATCH_AUTH must fail: there is no sign-in yet")
+		t.Fatal("starting without a sign-in secret must fail")
 	}
+	t.Setenv("CVE_WATCH_SECRET", strings.Repeat("s", 32))
 	t.Setenv("CVE_WATCH_AUTH", "none")
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("there is no unauthenticated mode")
+	}
+	t.Setenv("CVE_WATCH_AUTH", "local")
 	t.Setenv("CVE_WATCH_LISTEN", "")
 	t.Setenv("CVE_WATCH_LANG", "")
 	if c, err := loadConfig(); err != nil || c.listen != ":8080" || c.lang != "en" {
@@ -198,19 +289,14 @@ func TestConfig(t *testing.T) {
 
 // TestFamily: the look follows CVE_WATCH_FAMILY (VISUAL.md): the accent and the "part of" link.
 func TestFamily(t *testing.T) {
-	t.Setenv("CVE_WATCH_AUTH", "none")
+	validAuthEnv(t)
 	t.Setenv("CVE_WATCH_FAMILY", "")
 	if c, err := loadConfig(); err != nil || c.family != "gcn" {
 		t.Fatalf("cve-watch is a gcn app: the default look must be gcn (red), got %q %v", c.family, err)
 	}
-	tmpl, err := parseTemplates()
-	if err != nil {
-		t.Fatal(err)
-	}
 	for fam, link := range map[string]string{"bolha": "https://bolha.io", "gcn": "https://gutocarvalho.net"} {
-		ts := httptest.NewServer(newServer(config{listen: ":0", lang: "en", family: fam, tz: time.UTC}, tmpl, testDB(t)).routes())
+		ts := testServerFamily(t, fam)
 		_, body := get(t, ts.URL+"/")
-		ts.Close()
 		for _, want := range []string{`data-family="` + fam + `"`, `href="` + link + `"`, `class="bubble"`, `class="kicker"`, "<em>"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: page lacks %q", fam, want)

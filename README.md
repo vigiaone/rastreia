@@ -165,8 +165,11 @@ by period (today, 7 and 30 days, 6 months, 1 year), per product, with KEV, fix a
 of each source. Settings are in [`.env.example`](.env.example) and a compose file in
 [`docker-compose.yml`](docker-compose.yml).
 
-**There is no sign-in yet.** The panel only starts with `CVE_WATCH_AUTH=none`; keep it behind your reverse
-proxy with an IP allowlist until sign-in lands.
+Every page needs a signed-in viewer. Sign-in comes from [open/gcn/goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb):
+`CVE_WATCH_AUTH=mastodon` (roles of a Mastodon instance), `oidc` (any OpenID Connect provider) or `local`
+(accounts kept by cve-watch, with TOTP for administrators). Local accounts are managed with
+`cve-watch user add|passwd|level|disable|enable|totp-reset|delete|list`, and by administrators on
+`/admin/users`. The health check, the stylesheet and the release notes stay public.
 
 ## Configuring products
 

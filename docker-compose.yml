@@ -10,7 +10,7 @@ services:
     container_name: cve-watch
     command: ["serve"]
     restart: unless-stopped
-    env_file: .env
+    env_file: .env  # CVE_WATCH_AUTH, BASE_URL, SECRET...: see .env.example
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

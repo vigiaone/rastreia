@@ -19,7 +19,9 @@ go test -p 1 ./...          # what CI runs (no -race: CI builds with CGO_ENABLED
 go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 && "$(go env GOPATH)/bin/govulncheck" ./...
 ~/storage/bin/sec-check .   # the CI security gates, locally
 go run . -c config.toml --dry-run --since 30d      # real sources, sends nothing, writes nothing
-CVE_WATCH_AUTH=none CVE_WATCH_DB=cve-watch.db go run . serve   # the panel on :8080
+# the panel on :8080 with a local account (see .env.example):
+CVE_WATCH_AUTH=local CVE_WATCH_BASE_URL=http://127.0.0.1:8080 CVE_WATCH_SECRET=... CVE_WATCH_AUTH_KEY=... go run . user add ana viewer
+CVE_WATCH_AUTH=local CVE_WATCH_BASE_URL=http://127.0.0.1:8080 CVE_WATCH_SECRET=... CVE_WATCH_AUTH_KEY=... go run . serve
 docker build --build-arg BUILD=local -t cve-watch:local .
 ```
 
@@ -32,7 +34,7 @@ the same thing.
 | Path | What it holds |
 |---|---|
 | `main.go` | command line (checker flags, `serve`, `-healthcheck`), panel config from CVE_WATCH_* env, the HTTP server |
-| `server.go` | routes, security headers, panic recovery, the panel and products pages, filters in the query string |
+| `server.go` | routes, sign-in (goweb: provider from CVE_WATCH_AUTH, events to the log), security headers, panic recovery, the panel and products pages, filters in the query string |
 | `i18n.go` | every page text in pt and en |
 | `version.go` | version `X.Y.Z-BUILD` from `VERSION` + CI build number; releases from `CHANGELOG.md` |
 | `internal/watch/` | the checker: `config.go` (config.toml, checked at load), `model.go` (`Product`, `Finding`), `sources.go` (NVD, KEV, GHSA), `enrich.go` (NVD details, Debian), `notify.go` (Mastodon, Mattermost, e-mail), `format.go` (alert text), `run.go` (`Check`, `Why`, heartbeat), `summary.go` (daily summary), `http.go` (the one HTTP helper) |
@@ -62,8 +64,9 @@ the same thing.
 7. **Security headers on every response**, strict CSP with no `unsafe-inline`; pages have no
    inline script, style or handler, and the panel has no script at all.
 8. **No internal detail on a page**: errors are logged, the visitor gets the translated status.
-9. **The panel has no sign-in yet.** It only starts with `CVE_WATCH_AUTH=none` and must stay behind
-   the proxy's allowlist. Sign-in comes from the shared goweb module; do not write another one here.
+9. **Every page needs sign-in** (open/gcn/goweb, `a.Require(auth.Viewer, ...)`), except `/healthz`,
+   `/assets/`, `/robots.txt` and the release notes (`TestPagesNeedSignIn`). Never write sign-in code
+   here: fix or extend goweb and `go get` it. Forms that change something need `a.CSRF`.
 10. **Tests stay offline** (fake upstreams with httptest); a behaviour change comes with a test.
     Both languages for every page text (`TestTextsInBothLanguages`).
 11. **Container**: static binary, distroless nonroot (65532), read-only root, no capabilities.
