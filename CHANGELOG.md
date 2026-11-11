@@ -2,6 +2,11 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.10.3 — 2026-11-11
+
+### Changed
+- Notifications: Microsoft Teams shows among the coming channel kinds (open/gcn/goweb 0.5.1).
+
 ## 0.10.2 — 2026-11-11
 
 ### Changed
