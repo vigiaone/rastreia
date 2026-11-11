@@ -114,3 +114,29 @@ func TestWorkerManualCheck(t *testing.T) {
 		t.Fatalf("manual check: %+v", jobs[0])
 	}
 }
+
+// A fresh database whose worker starts after the summary hour: today's summary is marked
+// sent (the old cron may have sent it) and the due check still runs.
+func TestWorkerFirstStartAfterSummaryHour(t *testing.T) {
+	w, _ := testWorker(t)
+	loc, _ := time.LoadLocation("America/Campo_Grande")
+	l := time.Now().In(loc)
+	w.now = func() time.Time { return time.Date(l.Year(), l.Month(), l.Day(), 14, 0, 0, 0, loc) }
+	w.tick(context.Background())
+	jobs, _ := w.st.Jobs(10)
+	var check, summary *store.Job
+	for i := range jobs {
+		switch jobs[i].Kind {
+		case "check":
+			check = &jobs[i]
+		case "summary":
+			summary = &jobs[i]
+		}
+	}
+	if check == nil || check.State != "done" || !strings.Contains(check.Result, "matched") {
+		t.Fatalf("the due check must run: %+v", jobs)
+	}
+	if summary == nil || !strings.HasPrefix(summary.Result, "skipped") {
+		t.Fatalf("today's summary is marked, not sent: %+v", jobs)
+	}
+}

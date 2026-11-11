@@ -192,6 +192,15 @@ func (s *Store) Finish(id int64, ok bool, result string, now time.Time) error {
 	return err
 }
 
+// MarkDone records a job as done without running it (by its key): the worker's first
+// start marks today's summary as sent already.
+func (s *Store) MarkDone(kind, key, result string, now time.Time) error {
+	_, err := s.db.Exec(`INSERT INTO jobs (kind, unique_key, run_at, state, created_by, created_at, finished_at, result)
+VALUES (?, ?, ?, 'done', 'schedule', ?, ?, ?) ON CONFLICT(unique_key) DO NOTHING`,
+		kind, key, fmtTime(now), fmtTime(now), fmtTime(now), result)
+	return err
+}
+
 // Requeue puts back jobs whose worker died mid-run (lease over). After 3 tries a job fails.
 func (s *Store) Requeue(now time.Time) (int, error) {
 	if _, err := s.db.Exec(`UPDATE jobs SET state = 'failed', result = 'gave up after 3 tries', finished_at = ?, lease_until = NULL,

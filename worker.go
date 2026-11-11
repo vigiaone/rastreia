@@ -24,7 +24,7 @@ import (
 
 const (
 	workerTick  = 30 * time.Second
-	workerLease = 60 * time.Minute // a check takes minutes; a lease this long only matters if the worker died
+	workerLease = 3 * time.Hour // a check takes minutes; the lease only matters if the worker died, and must outlast a slow run
 	resultMax   = 4000
 )
 
@@ -154,10 +154,8 @@ func (w *worker) queueDue(sc watch.Schedule, now time.Time) error {
 	} else if sc.Summary && !seenSummary && !now.Before(sc.SummaryAt(now)) {
 		// first start after today's summary hour: the old cron may have sent it; mark the day done
 		key := "summary@" + sc.SummaryAt(now).Format("2006-01-02")
-		if err := w.st.Enqueue("summary", key, "schedule", now, now); err == nil {
-			if j, _ := w.st.Claim(now, time.Minute); j != nil {
-				_ = w.st.Finish(j.ID, true, "skipped: first start of the worker after the summary hour", now)
-			}
+		if err := w.st.MarkDone("summary", key, "skipped: first start of the worker after the summary hour", now); err != nil {
+			return err
 		}
 	}
 	return nil

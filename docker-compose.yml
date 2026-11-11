@@ -20,6 +20,9 @@ services:
     image: registry.gutocarvalho.net/images/cve-watch:latest
     command: ["worker", "-c", "/etc/cve-watch/config.toml"]
     restart: unless-stopped
+    stop_grace_period: 10m  # let a running check finish
+    healthcheck:
+      disable: true  # the image's check probes the web server; the panel shows the worker's pulse
     env_file: worker.env
     read_only: true
     cap_drop: [ALL]

@@ -2,6 +2,13 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.7.1 — 2026-11-11
+
+### Fixed
+- A worker started for the first time after the summary hour could mark the due check as
+  skipped instead of today's summary.
+- A job's lease is 3 h, so a slow run is never started again while still running.
+
 ## 0.7.0 — 2026-11-11
 
 ### Added
