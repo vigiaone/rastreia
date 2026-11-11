@@ -2,6 +2,24 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.9.0 — 2026-11-11
+
+### Added
+- Settings → Notifications: channels (Mastodon, Mattermost, e-mail) made and changed on the panel,
+  each choosing what it receives (critical alerts, daily summary, check failures), with "send test",
+  on/off, delete (when off) and the latest deliveries. Secrets are sealed for the worker and never
+  shown back; an empty secret field on edit keeps the stored one.
+- Kinds are declared as data: the form and its checks come from each kind's fields, so adding one
+  (Slack, Telegram, ntfy, webhook are listed as coming) needs no page changes.
+- "Import from config.toml": the worker turns the file's notifiers into channels, sealing the
+  secrets from its environment.
+- A notice to the channels that ask for it when a check fails.
+
+### Changed
+- While no channel exists on the panel, config.toml's notifiers are used as before. Once one does,
+  only the panel's channels count; if none of them takes alerts, alerts are held instead of being
+  marked as sent.
+
 ## 0.8.0 — 2026-11-11
 
 ### Added

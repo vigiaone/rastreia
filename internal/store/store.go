@@ -105,7 +105,7 @@ func Open(path string, readOnly bool) (*Store, error) {
 			db.Close()
 			return nil, fmt.Errorf("%s: %v", path, err)
 		}
-		for _, q := range []string{scheduleSchema, credentialsSchema} { // constant schema text
+		for _, q := range []string{scheduleSchema, credentialsSchema, channelsSchema} { // constant schema text
 			if _, err := db.Exec(q); err != nil {
 				db.Close()
 				return nil, fmt.Errorf("%s: %v", path, err)

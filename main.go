@@ -237,7 +237,7 @@ func check(args []string, out, errw io.Writer) int {
 		if sc, ok, err := st.Schedule(); err == nil && ok {
 			tz = sc.Loc()
 		}
-		return watch.DailySummary(cfg, st, *dry, tz, out, errw)
+		return watch.DailySummary(cfg, st, *dry, tz, nil, out, errw)
 	}
 	extra, err := st.WebProducts()
 	if err != nil {

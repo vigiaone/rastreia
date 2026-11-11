@@ -1,0 +1,58 @@
+{{template "head" .}}
+{{$T := .T}}{{$lang := .Lang}}{{$csrf := .CSRF}}{{with .Data}}
+<section class="hero">
+  <p class="kicker">{{$T.kicker}}</p>
+  <h1>{{if .ID}}{{$T.edit_channel}} <em>{{.Name}}</em>{{else}}{{$T.new_channel}} <em>{{.Kind.Label}}</em>{{end}}</h1>
+  <p class="lede">{{index .Kind.About $lang}}</p>
+</section>
+
+{{if .ErrKey}}<div class="banner warn">{{t $T .ErrKey}}</div>{{end}}
+<div class="banner">{{$T.notif_banner}}</div>
+
+<form class="card form" method="post" action="/settings/notifications/save">
+  {{$csrf}}
+  <input type="hidden" name="kind" value="{{.Kind.Name}}">
+  {{if .ID}}<input type="hidden" name="id" value="{{.ID}}">{{end}}
+  <div class="grid">
+    <div class="field">
+      <label class="l" for="name">{{$T.ch_name}}</label>
+      <input id="name" name="name" value="{{.Name}}" maxlength="60" required>
+    </div>
+    <div class="field">
+      <label class="l">{{$T.ch_state}}</label>
+      <div class="checks"><label><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}> {{$T.ch_on}}</label></div>
+    </div>
+    {{range .Fields}}
+    <div class="field{{if eq .Type "emails"}} full{{end}}{{if .ErrKey}} bad{{end}}">
+      <label class="l" for="f_{{.Key}}">{{index .Label $lang}}{{if .Required}} *{{end}}</label>
+      {{if eq .Type "secret"}}
+        {{if .Saved}}<div class="secret"><span class="pill ok">{{$T.cred_saved}}</span> <span class="small">{{$T.secret_keep}}</span></div>{{end}}
+        <input id="f_{{.Key}}" name="f_{{.Key}}" type="password" autocomplete="off" maxlength="2000"{{if .Saved}} placeholder="{{$T.cred_replace}}"{{end}}>
+      {{else if eq .Type "bool"}}
+        <div class="checks"><label><input id="f_{{.Key}}" type="checkbox" name="f_{{.Key}}" value="1"{{if .Value}} checked{{end}}> {{index .Label $lang}}</label></div>
+      {{else if eq .Type "select"}}
+        <select id="f_{{.Key}}" name="f_{{.Key}}">{{$v := .Value}}{{range .Options}}<option{{if eq . $v}} selected{{end}}>{{.}}</option>{{end}}</select>
+      {{else if eq .Type "emails"}}
+        <textarea id="f_{{.Key}}" name="f_{{.Key}}" rows="3">{{.Value}}</textarea>
+      {{else if eq .Type "int"}}
+        <input id="f_{{.Key}}" name="f_{{.Key}}" value="{{.Value}}" inputmode="numeric" class="mono">
+      {{else}}
+        <input id="f_{{.Key}}" name="f_{{.Key}}" value="{{.Value}}"{{if eq .Type "url"}} class="mono"{{end}} maxlength="2000">
+      {{end}}
+      {{if .ErrKey}}<div class="hint warn-text">{{t $T .ErrKey}}</div>{{end}}
+      {{with index .Help $lang}}<div class="hint">{{.}}</div>{{end}}
+    </div>
+    {{end}}
+    <div class="field full sep">
+      <label class="l">{{$T.ch_receives}}</label>
+      <div class="seg">{{$rc := .Receives}}{{range .Receive}}<label><input type="checkbox" name="receives" value="{{.}}"{{if has $rc .}} checked{{end}}> {{t $T (printf "rcv_%s" .)}}</label>{{end}}</div>
+      <div class="hint">{{$T.lg_receives}}</div>
+    </div>
+  </div>
+  <div class="actions">
+    <button type="submit">{{$T.save}}</button>
+    <a class="small" href="/settings/notifications">{{$T.cancel}}</a>
+  </div>
+</form>
+{{end}}
+{{template "foot" .}}

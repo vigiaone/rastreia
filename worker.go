@@ -192,11 +192,30 @@ func (w *worker) run(j *store.Job, sc watch.Schedule) int {
 		}
 		mute := sc.Muted(w.now())
 		cfg, _ := w.credentials()
-		code = watch.Check(cfg, w.st, watch.Options{Extra: extra, Mute: mute}, &buf, &buf)
+		ns, web := w.channelNotifiers("alerts")
+		if web && len(ns) == 0 {
+			// channels exist on the panel but none takes alerts: hold them (as when muted)
+			// instead of marking them sent to nobody
+			fmt.Fprintln(&buf, "no channel is set to receive alerts: alerts held")
+			mute = true
+		}
+		code = watch.Check(cfg, w.st, watch.Options{Extra: extra, Mute: mute, Notifiers: ns}, &buf, &buf)
+		if code != 0 {
+			w.failureNotice(buf.String(), w.now(), sc.Loc())
+		}
 	case "test_credential":
 		code = w.testCredential(j.Payload, &buf)
+	case "test_channel":
+		code = w.testChannel(j.Payload, j.CreatedBy, &buf)
+	case "import_channels":
+		code = w.importChannels(j.CreatedBy, &buf)
 	case "summary":
-		code = watch.DailySummary(w.cfg, w.st, false, sc.Loc(), &buf, &buf)
+		ns, web := w.channelNotifiers("summary")
+		if web && len(ns) == 0 {
+			fmt.Fprintln(&buf, "no channel is set to receive the summary")
+			break
+		}
+		code = watch.DailySummary(w.cfg, w.st, false, sc.Loc(), ns, &buf, &buf)
 	default:
 		fmt.Fprintf(&buf, "unknown job kind %q\n", j.Kind)
 		code = 1

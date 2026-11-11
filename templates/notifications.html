@@ -1,0 +1,78 @@
+{{template "head" .}}
+{{$T := .T}}{{$tz := .TZ}}{{$lang := .Lang}}{{$csrf := .CSRF}}{{with .Data}}
+<section class="hero">
+  <p class="kicker">{{$T.kicker}}</p>
+  <h1>{{$T.notif_a}} <em>{{$T.notif_b}}</em></h1>
+  <p class="lede">{{$T.notif_lede}}</p>
+</section>
+
+<nav class="subtabs"><a class="toggle" href="/settings">{{$T.tab_schedule}}</a><a class="toggle" href="/settings/notifications" aria-current="page">{{$T.tab_notifications}}</a><a class="toggle" href="/settings/credentials">{{$T.tab_credentials}}</a></nav>
+
+{{if .Msg}}<div class="banner ok">{{t $T (printf "done_%s" .Msg)}}</div>{{end}}
+<div class="banner">{{$T.notif_banner}}</div>
+{{if not .Channels}}<div class="banner warn">{{$T.notif_none}}</div>{{end}}
+{{if .NoAlerts}}<div class="banner warn">{{$T.notif_no_alerts}}</div>{{end}}
+{{if and .CanEdit (not .WorkerKey)}}<div class="banner warn">{{$T.e_no_worker_key}}</div>{{end}}
+
+{{if and .CanEdit (not .Channels) .WorkerKey}}
+<form method="post" action="/settings/notifications/state" class="runnow">{{$csrf}}
+  <button type="submit" name="op" value="import">{{$T.import_config}}</button>
+  <span class="small">{{$T.import_note}}</span>
+</form>
+{{end}}
+
+<div class="cat"><h2>{{$T.channels}} · {{len .Channels}}</h2><div class="rule"></div></div>
+{{range .Channels}}
+<details class="card chan">
+  <summary>
+    <span class="chname"><b>{{.Name}}</b> <span class="pill">{{.KindLabel}}</span></span>
+    <span class="chstate">{{if .Enabled}}<span class="pill ok">{{$T.ch_on}}</span>{{else}}<span class="pill">{{$T.ch_off}}</span>{{end}}
+      <span class="small">{{if .LastAt.IsZero}}{{$T.ch_never}}{{else}}{{$T.ch_last}} {{clock .LastAt $tz $lang}} · {{if .LastOK}}ok{{else}}{{$T.ch_failed}}{{end}}{{end}}</span></span>
+  </summary>
+  <div class="form">
+    <dl class="kv">
+      <dt>{{$T.ch_receives}}</dt><dd>{{range $i, $r := .Receives}}{{if $i}} · {{end}}{{t $T (printf "rcv_%s" $r)}}{{else}}{{$T.ch_nothing}}{{end}}</dd>
+      {{range .Fields}}<dt>{{index .Label $lang}}</dt><dd>{{if eq .Type "secret"}}{{if .Saved}}<span class="pill ok">{{$T.cred_saved}}</span>{{else}}—{{end}}{{else if eq .Type "bool"}}{{if .Value}}{{$T.yes}}{{else}}{{$T.no}}{{end}}{{else}}{{with .Value}}<span class="mono">{{.}}</span>{{else}}—{{end}}{{end}}</dd>
+      {{end}}
+      <dt>{{$T.ch_changed}}</dt><dd class="small">{{.UpdatedBy}} · {{clock .UpdatedAt $tz $lang}}</dd>
+      {{if and (not .LastOK) .LastError}}<dt>{{$T.ch_last_error}}</dt><dd class="small">{{.LastError}}</dd>{{end}}
+    </dl>
+    {{if $.Data.CanEdit}}
+    <div class="actions">
+      <a class="btn" href="/settings/notifications/form?id={{.ID}}">{{$T.edit}}</a>
+      <form method="post" action="/settings/notifications/state" class="inline">{{$csrf}}<input type="hidden" name="id" value="{{.ID}}">
+        <button name="op" value="test" class="secondary">{{$T.send_test}}</button>
+        {{if .Enabled}}<button name="op" value="disable" class="link">{{$T.disable}}</button>{{else}}<button name="op" value="enable" class="link">{{$T.enable}}</button> · <button name="op" value="delete" class="link danger">{{$T.delete}}</button>{{end}}
+      </form>
+    </div>
+    {{end}}
+  </div>
+</details>
+{{end}}
+
+{{if .CanEdit}}
+<div class="cat"><h2>{{$T.add_channel}}</h2><div class="rule"></div></div>
+<div class="types">
+{{range .Kinds}}{{if .Soon}}<span class="type soon"><b>{{.Label}}</b><span>{{index .About $lang}} · {{$T.soon}}</span></span>{{else}}<a class="type" href="/settings/notifications/form?kind={{.Name}}"><b>{{.Label}}</b><span>{{index .About $lang}}</span></a>{{end}}
+{{end}}</div>
+{{end}}
+
+<div class="cat"><h2>{{$T.deliveries}}</h2><div class="rule"></div></div>
+<div class="card">
+{{if .Deliveries}}
+<table>
+  <thead><tr><th>{{$T.col_when}}</th><th>{{$T.ch_channel}}</th><th>{{$T.col_what}}</th><th>{{$T.col_result}}</th></tr></thead>
+  <tbody>{{range .Deliveries}}<tr><td class="v">{{clock .At $tz $lang}}</td><td>{{.Channel}}</td><td>{{.What}}</td><td>{{if .OK}}<span class="pill ok">ok</span>{{else}}<span class="pill warn">{{.Error}}</span>{{end}}</td></tr>{{end}}</tbody>
+</table>
+{{else}}<p class="empty">{{$T.deliveries_none}}</p>{{end}}
+</div>
+
+<div class="cat"><h2>{{$T.lg_title}}</h2><div class="rule"></div></div>
+<dl class="legend">
+  <div><dt>{{$T.ch_receives}}</dt><dd>{{$T.lg_receives}}</dd></div>
+  <div><dt><span class="pill ok">{{$T.cred_saved}}</span></dt><dd>{{$T.lg_cred_saved}}</dd></div>
+  <div><dt>{{$T.send_test}}</dt><dd>{{$T.lg_send_test}}</dd></div>
+  <div><dt>{{$T.lg_no_channel_t}}</dt><dd>{{$T.lg_no_channel}}</dd></div>
+</dl>
+{{end}}
+{{template "foot" .}}

@@ -60,6 +60,9 @@ type Options struct {
 	Since  time.Duration // 0 = since the last run
 	Extra  []*Product    // products made on the web, merged with the file's (file names win)
 	Mute   bool          // alerts held (maintenance): record everything, send nothing, mark nothing
+	// Notifiers to alert through; nil = the ones in config.toml (channels made on the
+	// panel are passed here by the worker).
+	Notifiers []Notifier
 }
 
 // Check runs every source, keeps the critical findings, sends the new ones and records
@@ -203,7 +206,10 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 			toSend = append(toSend, f)
 		}
 	}
-	notifiers := cfg.BuildNotifiers()
+	notifiers := opt.Notifiers
+	if notifiers == nil {
+		notifiers = cfg.BuildNotifiers()
+	}
 	sentOK := true
 	if len(toSend) > 0 && opt.Mute {
 		fmt.Fprintf(out, "alerts held (muted): %d not sent yet\n", len(toSend))

@@ -161,6 +161,16 @@ start writes the default (every 6 h at minute 17, summary at 10:00). See
 The one-shot `cve-watch -c config.toml [--dry-run]` still works; with the worker up, use it only
 with `--dry-run` (two fetchers could send the same alert twice).
 
+### Notification channels
+
+Settings → Notifications lists the channels alerts go to: Mastodon (a DM or post from a bot
+account), Mattermost (or a Slack-compatible incoming webhook) and e-mail. Each one picks what it
+receives (critical alerts, the daily summary, a notice when a check fails), can send a test, and
+logs every delivery. Secrets are sealed for the worker and never shown back. While no channel exists
+there, the notifiers in `config.toml` are used; "Import from config.toml" turns them into channels.
+Kinds are declared as data, so adding Slack, Telegram, ntfy or a signed webhook needs no new page
+(decision [0006](docs/decisions/0006-notification-channels.md)).
+
 ### Credentials
 
 The NVD API key and a GitHub token (both optional; they lift the sources' rate limits) can be saved

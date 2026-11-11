@@ -8,7 +8,7 @@
   {{else}}<span class="stamp warn"><i></i>{{if .LastSeen.IsZero}}{{$T.worker_never}}{{else}}{{$T.worker_off}} {{clock .LastSeen $tz $lang}}{{end}}</span>{{end}}
 </section>
 
-<nav class="subtabs"><a class="toggle" href="/settings" aria-current="page">{{$T.tab_schedule}}</a><a class="toggle" href="/settings/credentials">{{$T.tab_credentials}}</a></nav>
+<nav class="subtabs"><a class="toggle" href="/settings" aria-current="page">{{$T.tab_schedule}}</a><a class="toggle" href="/settings/notifications">{{$T.tab_notifications}}</a><a class="toggle" href="/settings/credentials">{{$T.tab_credentials}}</a></nav>
 
 {{if .Msg}}<div class="banner ok">{{t $T (printf "done_%s" .Msg)}}</div>{{end}}
 {{if .ErrKey}}<div class="banner warn">{{t $T .ErrKey}}</div>{{end}}

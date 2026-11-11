@@ -34,6 +34,7 @@ type server struct {
 	products productStore
 	sched    scheduleStore
 	creds    credentialStore
+	chans    channelStore
 	tester   tester
 	auth     *auth.Auth
 	now      func() time.Time
@@ -45,12 +46,13 @@ type database interface {
 	productStore
 	scheduleStore
 	credentialStore
+	channelStore
 }
 
 // newServer builds the server and its sign-in (open/gcn/goweb). Every page but the
 // health check, assets and release notes needs a signed-in viewer.
 func newServer(cfg config, tmpl *template.Template, db database) (*server, error) {
-	s := &server{cfg: cfg, tmpl: tmpl, db: db, products: db, sched: db, creds: db, tester: liveTester{cfg.keys}, now: time.Now}
+	s := &server{cfg: cfg, tmpl: tmpl, db: db, products: db, sched: db, creds: db, chans: db, tester: liveTester{cfg.keys}, now: time.Now}
 	ac := cfg.auth
 	ac.App = "cve-watch"
 	ac.Title, ac.Family, ac.Version = "cve-watch", cfg.family, version
@@ -93,6 +95,10 @@ func (s *server) routes() http.Handler {
 	mux.Handle("POST /settings/save", s.auth.Require(auth.Admin, s.auth.CSRF(http.HandlerFunc(s.handleSettingsSave))))
 	mux.Handle("GET /settings/credentials", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handleCredentials)))
 	mux.Handle("POST /settings/credentials", s.auth.Require(auth.Admin, s.auth.CSRF(http.HandlerFunc(s.handleCredentialSave))))
+	mux.Handle("GET /settings/notifications", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handleNotifications)))
+	mux.Handle("GET /settings/notifications/form", s.auth.Require(auth.Admin, http.HandlerFunc(s.handleChannelForm)))
+	mux.Handle("POST /settings/notifications/save", s.auth.Require(auth.Admin, s.auth.CSRF(http.HandlerFunc(s.handleChannelSave))))
+	mux.Handle("POST /settings/notifications/state", s.auth.Require(auth.Admin, s.auth.CSRF(http.HandlerFunc(s.handleChannelState))))
 	mux.Handle("POST /settings/run", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleSettingsRun))))
 	mux.Handle("POST /products/state", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleProductState))))
 	mux.HandleFunc("GET /release-notes", s.handleNotes)
@@ -471,6 +477,7 @@ var funcs = template.FuncMap{
 	},
 	"t":       func(T map[string]string, key string) string { return T[key] },
 	"sources": sourcesLine,
+	"has":     func(xs []string, x string) bool { return slices.Contains(xs, x) },
 	// inList: is this CPE already one of the lines of the CPEs field?
 	"inList": func(text, v string) bool { return slices.Contains(lines(text), v) },
 }

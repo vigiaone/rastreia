@@ -63,7 +63,8 @@ func strftime(t time.Time, f string) string {
 // DailySummary reports on yesterday (in the configured time zone): it says so when no
 // critical alert was sent, or warns when checks failed or did not run.
 // tz overrides [daily_summary] timezone (the schedule's zone); nil uses the config's.
-func DailySummary(cfg *Config, st State, dryRun bool, tz *time.Location, out, log io.Writer) int {
+// notifiers nil = the ones in config.toml.
+func DailySummary(cfg *Config, st State, dryRun bool, tz *time.Location, notifiers []Notifier, out, log io.Writer) int {
 	dcfg := dailyConfig(cfg.DailySummary)
 	if tz == nil {
 		var err error
@@ -94,7 +95,10 @@ func DailySummary(cfg *Config, st State, dryRun bool, tz *time.Location, out, lo
 		return 0
 	}
 	code := 0
-	for _, n := range cfg.BuildNotifiers() {
+	if notifiers == nil {
+		notifiers = cfg.BuildNotifiers()
+	}
+	for _, n := range notifiers {
 		if err := n.SendText(fill(dcfg["subject"], date, rep), text, "daily-"+yesterday.Format("2006-01-02")); err != nil {
 			code = 1
 			fmt.Fprintf(log, "notifier %s failed: %v\n", n.Name(), err)

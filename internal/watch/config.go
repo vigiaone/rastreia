@@ -58,7 +58,12 @@ func (t Table) Strings(key string, fallback []string) []string {
 func (t Table) Enabled() bool { return t.Bool("enabled", true) }
 
 // Secret reads the secret named by key+"_env" from the environment, never from the file.
+// A channel made on the panel carries its secret already opened by the worker under
+// "_"+key (config.toml refuses keys starting with "_", so a file can never do this).
 func (t Table) Secret(key string) (string, error) {
+	if v, ok := t["_"+key].(string); ok && v != "" {
+		return v, nil
+	}
 	env := t.Str(key+"_env", "")
 	if v := os.Getenv(env); env != "" && v != "" {
 		return v, nil
@@ -135,9 +140,14 @@ func LoadConfig(path string) (*Config, error) {
 			return nil, fmt.Errorf("unknown source [sources.%s] (known: %s)", name, strings.Join(sourceOrder, ", "))
 		}
 	}
-	for name := range c.Notifiers {
+	for name, t := range c.Notifiers {
 		if _, ok := notifierKinds[name]; !ok {
 			return nil, fmt.Errorf("unknown notifier [notifiers.%s]", name)
+		}
+		for k := range t {
+			if strings.HasPrefix(k, "_") {
+				return nil, fmt.Errorf("[notifiers.%s]: %s is not a setting (secrets go in *_env variables)", name, k)
+			}
 		}
 	}
 	return &c, nil
