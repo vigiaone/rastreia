@@ -2,6 +2,16 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.8.0 — 2026-11-11
+
+### Added
+- Settings → Credentials: the NVD API key and the GitHub token are saved on the panel, sealed with
+  the worker's key so only the worker can read them (the panel cannot, and no page shows them).
+  They win over the worker's environment; deleting one falls back to it. Each can be tested: the
+  worker checks it with the service, and a GitHub token with any scope is refused.
+- `CVE_WATCH_WORKER_KEY` (64 hex characters) for the worker; without it credentials cannot be
+  saved on the panel and the environment's are used.
+
 ## 0.7.1 — 2026-11-11
 
 ### Fixed

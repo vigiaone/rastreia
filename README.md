@@ -161,6 +161,15 @@ start writes the default (every 6 h at minute 17, summary at 10:00). See
 The one-shot `cve-watch -c config.toml [--dry-run]` still works; with the worker up, use it only
 with `--dry-run` (two fetchers could send the same alert twice).
 
+### Credentials
+
+The NVD API key and a GitHub token (both optional; they lift the sources' rate limits) can be saved
+on the panel, Settings → Credentials. What is typed is sealed with the worker's public key: only the
+worker, which holds `CVE_WATCH_WORKER_KEY` (64 hex characters, e.g. `openssl rand -hex 32`), can
+read it; the panel and its pages cannot. Saved credentials win over the worker's `*_env` variables.
+Use a GitHub token with no scopes: one with any scope fails the test. Decision
+[0005](docs/decisions/0005-sealed-secrets.md).
+
 ### Panel
 
 `cve-watch serve` reads the same SQLite file and serves a read-only panel in Portuguese and English: findings

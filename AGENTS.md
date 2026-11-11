@@ -35,6 +35,8 @@ the same thing.
 |---|---|
 | `main.go` | command line (checker flags, `serve`, `-healthcheck`), panel config from CVE_WATCH_* env, the HTTP server |
 | `settings.go` | Settings → Schedule: the schedule form (admins), "check now" (editors), worker state, latest jobs |
+| `credentials.go` | Settings → Credentials: seal and store (admins), test, delete; the state only, never a value |
+| `internal/seal/` | sealed box with the worker's key: the panel seals, only the worker opens |
 | `worker.go` | `cve-watch worker`: 30 s tick, queue what is due, run jobs (check, summary) |
 | `products.go` | the products pages: list, form (validation, CPE search, Test), pause/delete of web products |
 | `server.go` | routes, sign-in (goweb: provider from CVE_WATCH_AUTH, events to the log), security headers, panic recovery, the panel and products pages, filters in the query string |
@@ -45,7 +47,7 @@ the same thing.
 | `internal/relnotes/` | copy of open/gcn/relnotes (update with its `sync.sh`, never by hand) |
 | `templates/`, `assets/` | pages; `assets/style.css` is a copy from open/gcn/ui (never edited here), `assets/cve-watch.css` is ours |
 | `config.example.toml` | example products, sources and notifiers |
-| `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue) |
+| `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets) |
 | `cve_watch/`, `tests/`, `pyproject.toml`, `contrib/` | the Python version, until it is retired |
 
 ## Rules a change must keep
@@ -70,17 +72,20 @@ the same thing.
 9. **Scheduling lives in the database, never in cron.** The worker queues and runs jobs; the
    panel only writes the schedule and queues "check now", and never runs sources or notifiers
    itself (it does not hold their secrets). Job keys keep a slot from running twice (ADR 0004).
-10. **Products have two origins.** `config.toml` ones are rewritten by each run and read-only on
+10. **Secrets are sealed for the worker** (ADR 0005). The panel stores only sealed text and never
+    shows a secret back; secrets never go in job payloads, results, logs or pages
+    (`TestCredentialsEndToEnd`). The worker's private key stays outside the shared data volume.
+11. **Products have two origins.** `config.toml` ones are rewritten by each run and read-only on
    the web; web ones are stored with who and when, merged into each run, and a name in the file
    always wins. A new web product's first run is silent (`Product.Silent`). The panel writes
    nothing else. Writes need `auth.Editor` and `a.CSRF`; every field is validated server-side.
-11. **Every page needs sign-in** (open/gcn/goweb, `a.Require(auth.Viewer, ...)`), except `/healthz`,
+12. **Every page needs sign-in** (open/gcn/goweb, `a.Require(auth.Viewer, ...)`), except `/healthz`,
    `/assets/`, `/robots.txt` and the release notes (`TestPagesNeedSignIn`). Never write sign-in code
    here: fix or extend goweb and `go get` it. Forms that change something need `a.CSRF`.
-12. **Tests stay offline** (fake upstreams with httptest); a behaviour change comes with a test.
+13. **Tests stay offline** (fake upstreams with httptest); a behaviour change comes with a test.
     Both languages for every page text (`TestTextsInBothLanguages`).
-13. **Container**: static binary, distroless nonroot (65532), read-only root, no capabilities.
-14. Code, comments, commits, README in English; pages in pt and en.
+14. **Container**: static binary, distroless nonroot (65532), read-only root, no capabilities.
+15. Code, comments, commits, README in English; pages in pt and en.
 
 ## Releasing
 

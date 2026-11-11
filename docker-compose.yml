@@ -1,6 +1,7 @@
 # The panel (behind your reverse proxy) and the worker (no port), sharing /data.
 # Settings for the panel go in .env (see .env.example); the worker reads config.toml and the
-# secrets it names (*_env) from worker.env. Pin X.Y.Z-BUILD in production.
+# secrets it names (*_env) and CVE_WATCH_WORKER_KEY (openssl rand -hex 32; only the worker gets
+# it, never the panel) from worker.env. Pin X.Y.Z-BUILD in production.
 # /data must be writable by uid 65532 for both (SQLite WAL).
 services:
   cve-watch:

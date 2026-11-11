@@ -33,6 +33,7 @@ type server struct {
 	db       reader
 	products productStore
 	sched    scheduleStore
+	creds    credentialStore
 	tester   tester
 	auth     *auth.Auth
 	now      func() time.Time
@@ -43,12 +44,13 @@ type database interface {
 	reader
 	productStore
 	scheduleStore
+	credentialStore
 }
 
 // newServer builds the server and its sign-in (open/gcn/goweb). Every page but the
 // health check, assets and release notes needs a signed-in viewer.
 func newServer(cfg config, tmpl *template.Template, db database) (*server, error) {
-	s := &server{cfg: cfg, tmpl: tmpl, db: db, products: db, sched: db, tester: liveTester{cfg.keys}, now: time.Now}
+	s := &server{cfg: cfg, tmpl: tmpl, db: db, products: db, sched: db, creds: db, tester: liveTester{cfg.keys}, now: time.Now}
 	ac := cfg.auth
 	ac.App = "cve-watch"
 	ac.Title, ac.Family, ac.Version = "cve-watch", cfg.family, version
@@ -89,6 +91,8 @@ func (s *server) routes() http.Handler {
 	mux.Handle("POST /products/save", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleProductSave))))
 	mux.Handle("GET /settings", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handleSettings)))
 	mux.Handle("POST /settings/save", s.auth.Require(auth.Admin, s.auth.CSRF(http.HandlerFunc(s.handleSettingsSave))))
+	mux.Handle("GET /settings/credentials", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handleCredentials)))
+	mux.Handle("POST /settings/credentials", s.auth.Require(auth.Admin, s.auth.CSRF(http.HandlerFunc(s.handleCredentialSave))))
 	mux.Handle("POST /settings/run", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleSettingsRun))))
 	mux.Handle("POST /products/state", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleProductState))))
 	mux.HandleFunc("GET /release-notes", s.handleNotes)
@@ -375,6 +379,9 @@ func (s *server) handleNotes(w http.ResponseWriter, r *http.Request) {
 	p.Notes, p.Releases = true, relnotes.HTML(releases)
 	s.render(w, http.StatusOK, "notes.html", p)
 }
+
+// logf logs (an indirection so tests can silence it if needed).
+func (s *server) logf(format string, args ...any) { log.Printf(format, args...) }
 
 // fail logs an internal error and shows only the status.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, what string, err error) {

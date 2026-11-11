@@ -10,10 +10,12 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
+	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/seal"
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
 )
@@ -31,6 +33,7 @@ const (
 type worker struct {
 	cfg *watch.Config
 	st  *store.Store
+	key *seal.Key // opens the credentials saved on the panel; nil = none can be saved
 	now func() time.Time
 	log io.Writer
 }
@@ -63,6 +66,14 @@ func runWorker(args []string, errw io.Writer) int {
 		}
 	}
 	w := &worker{cfg: cfg, st: st, now: time.Now, log: errw}
+	if k := os.Getenv("CVE_WATCH_WORKER_KEY"); k != "" {
+		if w.key, err = seal.ParsePrivate(k); err != nil {
+			fmt.Fprintln(errw, "CVE_WATCH_WORKER_KEY:", err)
+			return 2
+		}
+	} else {
+		log.Printf("CVE_WATCH_WORKER_KEY is not set: credentials cannot be saved on the panel (the *_env ones are used)")
+	}
 	if *once {
 		return w.tick(context.Background())
 	}
@@ -94,6 +105,12 @@ func (w *worker) tick(ctx context.Context) int {
 	} else if n > 0 {
 		log.Printf("requeued %d job(s) whose worker stopped", n)
 	}
+	if w.key != nil {
+		if err := w.st.SetMeta("worker_pubkey", w.key.PublicHex()); err != nil {
+			log.Printf("worker key: %v", err)
+		}
+	}
+	w.credentials() // report what is in use, for the panel
 	sc, err := w.schedule(now)
 	if err != nil {
 		log.Printf("schedule: %v", err)
@@ -174,7 +191,10 @@ func (w *worker) run(j *store.Job, sc watch.Schedule) int {
 			break
 		}
 		mute := sc.Muted(w.now())
-		code = watch.Check(w.cfg, w.st, watch.Options{Extra: extra, Mute: mute}, &buf, &buf)
+		cfg, _ := w.credentials()
+		code = watch.Check(cfg, w.st, watch.Options{Extra: extra, Mute: mute}, &buf, &buf)
+	case "test_credential":
+		code = w.testCredential(j.Payload, &buf)
 	case "summary":
 		code = watch.DailySummary(w.cfg, w.st, false, sc.Loc(), &buf, &buf)
 	default:
@@ -191,6 +211,67 @@ func (w *worker) run(j *store.Job, sc watch.Schedule) int {
 		return 1
 	}
 	return code
+}
+
+// credentials opens the credentials saved on the panel and returns the config that uses
+// them; it also tells the panel, per service, what is in use (web, env, none).
+func (w *worker) credentials() (*watch.Config, map[string]string) {
+	creds := map[string]string{}
+	if w.key != nil {
+		sealed, err := w.st.SealedCredentials()
+		if err != nil {
+			log.Printf("credentials: %v", err)
+		}
+		for svc, s := range sealed {
+			v, err := w.key.Open(s)
+			if err != nil {
+				log.Printf("credential %s: %v", svc, err)
+				continue
+			}
+			creds[svc] = v
+		}
+	}
+	cfg, inUse := w.cfg.WithCredentials(creds)
+	for svc, u := range inUse {
+		if err := w.st.SetMeta("cred_in_use_"+svc, u); err != nil {
+			log.Printf("credentials: %v", err)
+		}
+	}
+	return cfg, inUse
+}
+
+// testCredential checks a saved credential against its service (never printing it).
+func (w *worker) testCredential(service string, out io.Writer) int {
+	if !slices.Contains(watch.CredentialServices, service) {
+		fmt.Fprintf(out, "unknown service %q\n", service)
+		return 1
+	}
+	if w.key == nil {
+		fmt.Fprintln(out, "the worker has no key (CVE_WATCH_WORKER_KEY)")
+		return 1
+	}
+	sealed, err := w.st.SealedCredentials()
+	if err != nil || sealed[service] == "" {
+		fmt.Fprintf(out, "no %s credential saved\n", service)
+		return 1
+	}
+	secret, err := w.key.Open(sealed[service])
+	if err != nil {
+		fmt.Fprintf(out, "%s: %v\n", service, err)
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	ok, detail := watch.CheckCredential(ctx, service, secret, w.cfg)
+	if err := w.st.SetCredentialCheck(service, ok, detail, w.now().UTC()); err != nil {
+		fmt.Fprintf(out, "%s: %v\n", service, err)
+		return 1
+	}
+	fmt.Fprintf(out, "%s: %s\n", service, detail)
+	if !ok {
+		return 1
+	}
+	return 0
 }
 
 func firstLines(s string, n int) string {

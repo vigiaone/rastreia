@@ -105,9 +105,11 @@ func Open(path string, readOnly bool) (*Store, error) {
 			db.Close()
 			return nil, fmt.Errorf("%s: %v", path, err)
 		}
-		if _, err := db.Exec(scheduleSchema); err != nil {
-			db.Close()
-			return nil, fmt.Errorf("%s: %v", path, err)
+		for _, q := range []string{scheduleSchema, credentialsSchema} { // constant schema text
+			if _, err := db.Exec(q); err != nil {
+				db.Close()
+				return nil, fmt.Errorf("%s: %v", path, err)
+			}
 		}
 		if err := migrateProducts(db); err != nil {
 			db.Close()

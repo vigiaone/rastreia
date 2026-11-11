@@ -107,7 +107,7 @@ func (c *nvdCVE) fixedIn(prefix string) []string {
 	return out
 }
 
-func nvdQuery(params url.Values, apiKey string) ([]nvdCVE, error) {
+func nvdQuery(base string, params url.Values, apiKey string) ([]nvdCVE, error) {
 	var out []nvdCVE
 	start := 0
 	headers := map[string]string{}
@@ -123,7 +123,7 @@ func nvdQuery(params url.Values, apiKey string) ([]nvdCVE, error) {
 		q.Set("resultsPerPage", "2000")
 		var page nvdPage
 		// NVD answers transient 404/503 under load: retry those too.
-		err := getJSON(nvdAPI+"?"+q.Encode(), req{headers: headers, timeout: 60 * time.Second, retries: 4,
+		err := getJSON(base+"?"+q.Encode(), req{headers: headers, timeout: 60 * time.Second, retries: 4,
 			retryOn: []int{403, 404, 429, 500, 502, 503, 504}}, &page)
 		if err != nil {
 			return nil, err
@@ -180,7 +180,7 @@ func fetchNVD(products []*Product, since time.Time, cfg Table) ([]*Finding, erro
 				}
 				params := url.Values{s.key: {s.val}, "cvssV3Severity": {"CRITICAL"},
 					"lastModStartDate": {frm.UTC().Format(nvdTime)}, "lastModEndDate": {to.UTC().Format(nvdTime)}}
-				cves, err := nvdQuery(params, apiKey)
+				cves, err := nvdQuery(cfg.Str("url", nvdAPI), params, apiKey)
 				if err != nil {
 					return nil, err
 				}
@@ -219,7 +219,7 @@ func fetchNVD(products []*Product, since time.Time, cfg Table) ([]*Finding, erro
 
 // nvdLookup fetches one CVE by id (to fill score and date for KEV-only findings).
 func nvdLookup(id string, cfg Table) (*nvdCVE, error) {
-	res, err := nvdQuery(url.Values{"cveId": {id}}, nvdKey(cfg))
+	res, err := nvdQuery(cfg.Str("url", nvdAPI), url.Values{"cveId": {id}}, nvdKey(cfg))
 	if err != nil || len(res) == 0 {
 		return nil, err
 	}
@@ -338,7 +338,7 @@ func fetchGHSA(products []*Product, since time.Time, cfg Table) ([]*Finding, err
 				return nil, fmt.Errorf("product %q: github repo must be owner/repo, got %q", p.Name, repo)
 			}
 			var advs []ghsaAdvisory
-			if err := getJSON(fmt.Sprintf(ghsaAPI, repo), req{headers: headers}, &advs); err != nil {
+			if err := getJSON(fmt.Sprintf(cfg.Str("url", ghsaAPI), repo), req{headers: headers}, &advs); err != nil {
 				return nil, err
 			}
 			for _, a := range advs {

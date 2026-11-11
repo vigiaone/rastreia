@@ -131,6 +131,7 @@ func (s *Store) ScheduleLog(limit int) ([]LogEntry, error) {
 type Job struct {
 	ID         int64
 	Kind       string
+	Payload    string // a few words for the job, e.g. the service to test
 	UniqueKey  string
 	State      string
 	Attempts   int
@@ -147,12 +148,17 @@ var ErrQueued = errors.New("already queued")
 
 // Enqueue adds a job. A key already used (a slot already queued or done) is ErrQueued.
 func (s *Store) Enqueue(kind, key, by string, runAt, now time.Time) error {
+	return s.EnqueueWith(kind, key, "", by, runAt, now)
+}
+
+// EnqueueWith adds a job carrying a payload (never a secret: jobs show on the panel).
+func (s *Store) EnqueueWith(kind, key, payload, by string, runAt, now time.Time) error {
 	var k any
 	if key != "" {
 		k = key
 	}
-	res, err := s.db.Exec(`INSERT INTO jobs (kind, unique_key, run_at, created_by, created_at) VALUES (?, ?, ?, ?, ?)
-  ON CONFLICT(unique_key) DO NOTHING`, kind, k, fmtTime(runAt), by, fmtTime(now))
+	res, err := s.db.Exec(`INSERT INTO jobs (kind, unique_key, payload, run_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)
+  ON CONFLICT(unique_key) DO NOTHING`, kind, k, payload, fmtTime(runAt), by, fmtTime(now))
 	if err != nil {
 		return err
 	}
@@ -168,8 +174,8 @@ func (s *Store) Claim(now time.Time, lease time.Duration) (*Job, error) {
 	var by string
 	err := s.db.QueryRow(`UPDATE jobs SET state = 'running', lease_until = ?, started_at = ?, attempts = attempts + 1
 WHERE id = (SELECT id FROM jobs WHERE state = 'queued' AND run_at <= ? ORDER BY run_at, id LIMIT 1)
-RETURNING id, kind, coalesce(unique_key, ''), created_by, attempts`,
-		fmtTime(now.Add(lease)), fmtTime(now), fmtTime(now)).Scan(&j.ID, &j.Kind, &j.UniqueKey, &by, &j.Attempts)
+RETURNING id, kind, payload, coalesce(unique_key, ''), created_by, attempts`,
+		fmtTime(now.Add(lease)), fmtTime(now), fmtTime(now)).Scan(&j.ID, &j.Kind, &j.Payload, &j.UniqueKey, &by, &j.Attempts)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -187,7 +193,7 @@ func (s *Store) Finish(id int64, ok bool, result string, now time.Time) error {
 		state = "failed"
 	}
 	_, err := s.db.Exec(`UPDATE jobs SET state = ?, result = ?, finished_at = ?, lease_until = NULL,
-  unique_key = CASE WHEN unique_key = 'check@manual' THEN NULL ELSE unique_key END WHERE id = ?`,
+  unique_key = CASE WHEN unique_key = 'check@manual' OR unique_key LIKE 'test@%' THEN NULL ELSE unique_key END WHERE id = ?`,
 		state, result, fmtTime(now), id)
 	return err
 }
