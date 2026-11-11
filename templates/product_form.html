@@ -1,30 +1,31 @@
 {{template "head" .}}
-{{$T := .T}}{{$tz := .TZ}}{{$lang := .Lang}}{{with .Data}}{{$errs := .Errs}}
+{{$T := .T}}{{$tz := .TZ}}{{$lang := .Lang}}{{with .Data}}{{$errs := .Errs}}{{$ro := .ReadOnly}}
 <section class="hero">
   <p class="kicker">{{$T.kicker}}</p>
-  <h1>{{if .Edit}}{{$T.edit_product}} <em>{{.F.Name}}</em>{{else}}{{$T.new_a}} <em>{{$T.new_b}}</em>{{end}}</h1>
-  <p class="lede">{{$T.form_lede}}</p>
+  <h1>{{if $ro}}{{$T.view_product}} <em>{{.F.Name}}</em>{{else if .Edit}}{{$T.edit_product}} <em>{{.F.Name}}</em>{{else}}{{$T.new_a}} <em>{{$T.new_b}}</em>{{end}}</h1>
+  <p class="lede">{{if $ro}}{{$T.view_lede}}{{else}}{{$T.form_lede}}{{end}}</p>
 </section>
 
+{{if $ro}}<div class="banner">{{if eq .Origin "file"}}{{$T.ro_file}}{{else}}{{$T.ro_viewer}}{{end}}</div>{{end}}
 {{if .ErrKey}}<div class="banner warn">{{t $T .ErrKey}}</div>{{end}}
 {{if .Errs}}<div class="banner warn">{{$T.e_fix}}<ul class="errs">{{range .Errs}}<li><b>{{t $T (printf "f_%s" .Field)}}</b>: {{t $T .Key}}{{with .Value}} <code>{{.}}</code>{{end}}</li>{{end}}</ul></div>{{end}}
 
-<form class="card form" method="post" action="/products/save">
-  {{$.CSRF}}
+<form class="card form{{if $ro}} readonly{{end}}" method="post" action="/products/save">
+  {{if not $ro}}{{$.CSRF}}{{end}}
   {{if .Edit}}<input type="hidden" name="orig" value="{{.F.Orig}}">{{end}}
   <div class="grid">
     <div class="field">
       <label class="l" for="name">{{$T.f_name}}</label>
-      <input id="name" name="name" value="{{.F.Name}}" maxlength="60" required{{if .Edit}} readonly{{end}}>
+      <input id="name" name="name" value="{{.F.Name}}" maxlength="60" required{{if or .Edit $ro}} readonly{{end}}>
       <div class="hint">{{if .Edit}}{{$T.h_name_fixed}}{{else}}{{$T.h_name}}{{end}}</div>
     </div>
     <div class="field">
       <label class="l" for="note">{{$T.f_note}}</label>
-      <input id="note" name="note" value="{{.F.Note}}" maxlength="200">
+      <input id="note" name="note" value="{{.F.Note}}" maxlength="200"{{if $ro}} readonly{{end}}>
       <div class="hint">{{$T.h_note}}</div>
     </div>
 
-    <div class="field full">
+    {{if not $ro}}<div class="field full">
       <label class="l" for="cpe_query">{{$T.f_cpe_query}}</label>
       <div class="inline-row">
         <input id="cpe_query" name="cpe_query" value="{{.F.CPEQuery}}" maxlength="60" placeholder="{{$T.h_cpe_query_ph}}">
@@ -33,45 +34,45 @@
       {{if .CPEHits}}<div class="cpehit"><span class="small">{{$T.cpe_found}}</span>
         {{range .CPEHits}}<div><code>{{.Prefix}}</code> <span class="small">{{.Title}} · {{.Versions}} {{$T.versions}}</span></div>{{end}}</div>
       {{else if .CPEEmpty}}<div class="hint">{{$T.cpe_none}}</div>{{end}}
-    </div>
+    </div>{{end}}
 
     <div class="field">
       <label class="l" for="cpes">{{$T.f_cpes}}</label>
-      <textarea id="cpes" name="cpes" rows="3">{{.F.CPEs}}</textarea>
+      <textarea id="cpes" name="cpes" rows="3"{{if $ro}} readonly{{end}}>{{.F.CPEs}}</textarea>
       <div class="hint">{{$T.h_cpes}}</div>
     </div>
     <div class="field">
       <label class="l" for="repos">{{$T.f_repos}}</label>
-      <textarea id="repos" name="repos" rows="3" placeholder="owner/repo">{{.F.Repos}}</textarea>
+      <textarea id="repos" name="repos" rows="3"{{if not $ro}} placeholder="owner/repo"{{end}}{{if $ro}} readonly{{end}}>{{.F.Repos}}</textarea>
       <div class="hint">{{$T.h_repos}}</div>
     </div>
     <div class="field">
       <label class="l" for="keywords">{{$T.f_keywords}}</label>
-      <textarea id="keywords" name="keywords" rows="3">{{.F.Keywords}}</textarea>
+      <textarea id="keywords" name="keywords" rows="3"{{if $ro}} readonly{{end}}>{{.F.Keywords}}</textarea>
       <div class="hint">{{$T.h_keywords}}</div>
     </div>
     <div class="field">
       <label class="l" for="debian">{{$T.f_debian}}</label>
-      <textarea id="debian" name="debian" rows="3" placeholder="openssl">{{.F.Debian}}</textarea>
+      <textarea id="debian" name="debian" rows="3"{{if not $ro}} placeholder="openssl"{{end}}{{if $ro}} readonly{{end}}>{{.F.Debian}}</textarea>
       <div class="hint">{{$T.h_debian}}</div>
     </div>
 
-    <details class="adv"{{if or .F.KEV .F.Include .F.Exclude}} open{{end}}>
+    <details class="adv"{{if or .F.KEV .F.Include .F.Exclude $ro}} open{{end}}>
       <summary>{{$T.advanced}}</summary>
       <div class="grid">
         <div class="field">
           <label class="l" for="kev">{{$T.f_kev}}</label>
-          <textarea id="kev" name="kev" rows="2">{{.F.KEV}}</textarea>
+          <textarea id="kev" name="kev" rows="2"{{if $ro}} readonly{{end}}>{{.F.KEV}}</textarea>
           <div class="hint">{{$T.h_kev}}</div>
         </div>
         <div class="field">
           <label class="l" for="include">{{$T.f_include}}</label>
-          <textarea id="include" name="include" rows="2">{{.F.Include}}</textarea>
+          <textarea id="include" name="include" rows="2"{{if $ro}} readonly{{end}}>{{.F.Include}}</textarea>
           <div class="hint">{{$T.h_include}}</div>
         </div>
         <div class="field">
           <label class="l" for="exclude">{{$T.f_exclude}}</label>
-          <textarea id="exclude" name="exclude" rows="2">{{.F.Exclude}}</textarea>
+          <textarea id="exclude" name="exclude" rows="2"{{if $ro}} readonly{{end}}>{{.F.Exclude}}</textarea>
           <div class="hint">{{$T.h_exclude}}</div>
         </div>
       </div>
@@ -94,9 +95,14 @@
   {{if .TOML}}<div class="preview"><h3>{{$T.toml_title}}</h3><pre>{{.TOML}}</pre></div>{{end}}
 
   <div class="actions">
+    {{if $ro}}
+      {{if .CanEdit}}<a class="btn" href="/products/form?from={{.F.Name | urlquery}}">{{$T.use_template}}</a>{{end}}
+      <a class="small" href="/products">{{$T.back_list}}</a>
+    {{else}}
     <button type="submit" name="action" value="test" class="secondary">{{$T.test}}</button>
     <button type="submit" name="action" value="save">{{$T.save}}</button>
     <a class="small" href="/products">{{$T.cancel}}</a>
+    {{end}}
   </div>
 </form>
 

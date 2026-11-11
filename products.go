@@ -190,6 +190,9 @@ type formPage struct {
 	CPEHits  []watch.CPEHit
 	CPEEmpty bool
 	Days     int
+	ReadOnly bool   // viewing: a config.toml product, or a viewer looking at any product
+	Origin   string // file | web, when viewing an existing product
+	CanEdit  bool   // the person may add products (editor and up): "use as template"
 }
 
 func (s *server) user(r *http.Request) auth.User {
@@ -222,15 +225,41 @@ func (s *server) handleProducts(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "products.html", p)
 }
 
+// handleProductForm shows the form. ?name= opens a product: editable for an editor when it
+// was made on the web, read-only otherwise (config.toml products, or a viewer) as an
+// example of how one is filled in. ?from= starts a new product from another one's
+// settings (a template). Without either, a blank new product (editors only).
 func (s *server) handleProductForm(w http.ResponseWriter, r *http.Request) {
-	d := formPage{Days: watch.PreviewDays}
-	if name := r.URL.Query().Get("name"); name != "" {
-		pr, err := s.products.GetProduct(name)
-		if err != nil || pr.Origin != "web" {
+	editor := s.user(r).Level >= auth.Editor
+	d := formPage{Days: watch.PreviewDays, CanEdit: editor}
+	q := r.URL.Query()
+	switch {
+	case q.Get("name") != "":
+		pr, err := s.products.GetProduct(q.Get("name"))
+		if err != nil {
 			s.renderError(w, r, http.StatusNotFound)
 			return
 		}
-		d.F, d.Edit = formOf(pr), true
+		d.F, d.Origin = formOf(pr), pr.Origin
+		d.ReadOnly = pr.Origin != "web" || !editor
+		d.Edit = !d.ReadOnly
+	case q.Get("from") != "":
+		pr, err := s.products.GetProduct(q.Get("from"))
+		if !editor {
+			s.renderError(w, r, http.StatusForbidden)
+			return
+		}
+		if err != nil {
+			s.renderError(w, r, http.StatusNotFound)
+			return
+		}
+		d.F = formOf(pr)
+		d.F.Orig, d.F.Name, d.F.Note = "", "", ""
+	default:
+		if !editor {
+			s.renderError(w, r, http.StatusForbidden)
+			return
+		}
 	}
 	s.renderForm(w, r, http.StatusOK, d)
 }

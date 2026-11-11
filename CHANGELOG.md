@@ -2,6 +2,13 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.5.0 — 2026-11-11
+
+### Added
+- Every product opens filled in from the list. Products from `config.toml` (and every product, for
+  someone who can only view) show read-only, as an example of how a product is set up.
+- "Use as template": a new product starts from another one's settings, without its name.
+
 ## 0.4.0 — 2026-11-10
 
 ### Added

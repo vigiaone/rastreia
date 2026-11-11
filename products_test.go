@@ -53,7 +53,7 @@ func TestProductsViewerCannotWrite(t *testing.T) {
 		t.Error("a viewer must not see the new-product button")
 	}
 	if res, _ := get(t, ts.URL+"/products/form"); res.StatusCode != http.StatusForbidden {
-		t.Errorf("form for a viewer: %d", res.StatusCode)
+		t.Errorf("new-product form for a viewer: %d", res.StatusCode)
 	}
 	if res, _ := post(t, ts.URL+"/products/save", forgejo()); res.StatusCode != http.StatusForbidden {
 		t.Errorf("save by a viewer: %d", res.StatusCode)
@@ -107,8 +107,11 @@ func TestProductsCreateEditPauseDelete(t *testing.T) {
 	if res, _ := post(t, ts.URL+"/products/state", url.Values{"name": {"Rancher"}, "op": {"delete"}}); res.StatusCode != http.StatusNotFound {
 		t.Errorf("deleting a file product: %d", res.StatusCode)
 	}
-	if res, _ := get(t, ts.URL+"/products/form?name=Rancher"); res.StatusCode != http.StatusNotFound {
-		t.Errorf("editing a file product: %d", res.StatusCode)
+	v2 := forgejo()
+	v2.Set("orig", "Rancher")
+	v2.Set("name", "Rancher")
+	if res, _ := post(t, ts.URL+"/products/save", v2); res.StatusCode != http.StatusNotFound {
+		t.Errorf("saving over a file product: %d", res.StatusCode)
 	}
 	if res, _ := post(t, ts.URL+"/products/state", url.Values{"name": {"Forgejo"}, "op": {"delete"}}); res.StatusCode != http.StatusConflict {
 		t.Fatalf("deleting an active product must be refused: %d", res.StatusCode)
@@ -188,5 +191,45 @@ func TestProductsTestAndFind(t *testing.T) {
 	}
 	if ps, _ := lastDB.WebProducts(); len(ps) != 0 {
 		t.Fatal("test or find stored a product")
+	}
+}
+
+// Any product opens filled in; config.toml ones (and everything, for a viewer) read-only,
+// as an example. "Use as template" starts a new product from its settings.
+func TestProductsViewAndTemplate(t *testing.T) {
+	ts := testServerAs(t, "gcn", "editor")
+	res, body := get(t, ts.URL+"/products/form?name=Rancher")
+	if res.StatusCode != 200 {
+		t.Fatalf("view: %d", res.StatusCode)
+	}
+	for _, want := range []string{"comes from config.toml", "form readonly", `href="/products/form?from=Rancher"`, "readonly>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("read-only view lacks %q", want)
+		}
+	}
+	for _, bad := range []string{`value="save"`, `value="test"`, `name="cpe_query"`} {
+		if strings.Contains(body, bad) {
+			t.Errorf("read-only view must not have %q", bad)
+		}
+	}
+	if _, body := get(t, ts.URL+"/products"); !strings.Contains(body, `href="/products/form?name=Rancher"`) {
+		t.Error("the list links every product to its view")
+	}
+	_, body = get(t, ts.URL+"/products/form?from=Rancher")
+	if !strings.Contains(body, `value="save"`) || !strings.Contains(body, `<input id="name" name="name" value=""`) || strings.Contains(body, `name="orig"`) {
+		t.Error("template: a new, editable form without a name")
+	}
+	if res, _ := get(t, ts.URL+"/products/form?name=Nope"); res.StatusCode != http.StatusNotFound {
+		t.Errorf("unknown product: %d", res.StatusCode)
+	}
+
+	vs := testServerAs(t, "gcn", "viewer")
+	if res, body := get(t, vs.URL+"/products/form?name=Rancher"); res.StatusCode != 200 || strings.Contains(body, "from=Rancher") {
+		t.Errorf("a viewer sees the product read-only, without the template button: %d", res.StatusCode)
+	}
+	for _, path := range []string{"/products/form", "/products/form?from=Rancher"} {
+		if res, _ := get(t, vs.URL+path); res.StatusCode != http.StatusForbidden {
+			t.Errorf("%s for a viewer: %d", path, res.StatusCode)
+		}
 	}
 }

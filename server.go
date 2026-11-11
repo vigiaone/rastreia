@@ -83,7 +83,7 @@ func (s *server) routes() http.Handler {
 	s.auth.Register(mux) // /login, /auth/callback, /logout (+ /account and /admin/users for local accounts)
 	mux.Handle("GET /{$}", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handlePanel)))
 	mux.Handle("GET /products", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handleProducts)))
-	mux.Handle("GET /products/form", s.auth.Require(auth.Editor, http.HandlerFunc(s.handleProductForm)))
+	mux.Handle("GET /products/form", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handleProductForm))) // read-only below editor
 	mux.Handle("POST /products/save", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleProductSave))))
 	mux.Handle("POST /products/state", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleProductState))))
 	mux.HandleFunc("GET /release-notes", s.handleNotes)

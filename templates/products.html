@@ -17,7 +17,7 @@
   <tbody>
   {{range .Products}}
     <tr>
-      <td><b>{{.Name}}</b>{{if .Note}}<br><span class="small">{{.Note}}</span>{{end}}</td>
+      <td><a class="pname" href="/products/form?name={{.Name | urlquery}}"><b>{{.Name}}</b></a>{{if .Note}}<br><span class="small">{{.Note}}</span>{{end}}</td>
       <td class="src">{{sources .Product.Product $T.src_kw}}</td>
       <td><a href="/?days=365&amp;product={{.Name | urlquery}}">{{.Count}}</a></td>
       <td>{{if .Web}}<span class="pill accent">web</span>{{if .Paused}} <span class="pill warn">{{$T.paused}}</span>{{else if not .Seeded}} <span class="pill info">{{$T.first_run}}</span>{{end}}<br><span class="small">{{.UpdatedBy}} · {{day .UpdatedAt $tz $lang}}</span>{{else}}<span class="pill info">{{$T.origin_file}}</span>{{end}}</td>
@@ -25,7 +25,7 @@
         <a href="/products/form?name={{.Name | urlquery}}">{{$T.edit}}</a>
         <form method="post" action="/products/state" class="inline">{{$csrf}}<input type="hidden" name="name" value="{{.Name}}">{{if .Paused}}<button name="op" value="resume" class="link">{{$T.resume}}</button>{{else}}<button name="op" value="pause" class="link">{{$T.pause}}</button>{{end}}</form>
         {{if .Paused}}<form method="post" action="/products/state" class="inline">{{$csrf}}<input type="hidden" name="name" value="{{.Name}}"><button name="op" value="delete" class="link danger">{{$T.delete}}</button></form>{{end}}
-      {{else if not .Web}}<span class="small">{{$T.only_git}}</span>{{end}}</td>
+      {{else}}<a href="/products/form?name={{.Name | urlquery}}">{{$T.view}}</a>{{if and (not .Web) $.Data.Editor}}<a href="/products/form?from={{.Name | urlquery}}">{{$T.as_template}}</a>{{end}}{{end}}</td>
     </tr>
   {{end}}
   </tbody>
