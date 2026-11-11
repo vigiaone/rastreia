@@ -86,13 +86,14 @@ type Finding struct {
 	URLs      []string
 	Aliases   map[string]bool
 	Sources   map[string]bool
-	Fixed     []string  // versions that fix it, e.g. "2.14.2"
-	Unfixed   bool      // a source says at least one affected line has no fix yet
-	Debian    []string  // Debian tracker status per release, e.g. "trixie 6.12.95-1"
-	Published time.Time // first publication (NVD or advisory); zero = unknown
-	KEVAdded  time.Time // date it entered the CISA KEV catalog
-	Updated   time.Time // last change upstream
-	Reason    string    // why it is being sent: "new", "kev" or "critical"
+	Fixed     []string        // versions that fix it, e.g. "2.14.2"
+	Unfixed   bool            // a source says at least one affected line has no fix yet
+	Debian    []string        // Debian tracker status per release, e.g. "trixie 6.12.95-1"
+	Published time.Time       // first publication (NVD or advisory); zero = unknown
+	KEVAdded  time.Time       // date it entered the CISA KEV catalog
+	Updated   time.Time       // last change upstream
+	Reason    string          // why it is being sent: "new", "kev" or "critical"
+	Matched   map[string]bool // every product that found it (Product is the first)
 }
 
 // Critical is the alert threshold: CVSS 9+, vendor CRITICAL, or exploited in the wild.
@@ -123,6 +124,7 @@ func (f *Finding) Merge(o *Finding) {
 		f.Updated = o.Updated
 	}
 	f.Aliases = union(f.Aliases, o.Aliases)
+	f.Matched = union(f.Matched, o.Matched)
 	f.Sources = union(f.Sources, o.Sources)
 }
 

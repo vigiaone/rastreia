@@ -523,3 +523,51 @@ func TestPreviewPartialWhenOneSearchIsSlow(t *testing.T) {
 		t.Fatalf("%v %+v", err, pv)
 	}
 }
+
+// A CVE that a seeded product also matches is sent even while a new web product that
+// matched it too is on its first run; a broken web product fails alone and stays unseeded.
+func TestWebProductsSharedFindingAndBrokenRepo(t *testing.T) {
+	sleep = func(time.Duration) {}
+	posts := 0
+	today := time.Now().UTC().Format("2006-01-02")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/kev":
+			w.Write([]byte(`{"vulnerabilities":[{"cveID":"CVE-2026-9","vendorProject":"Acme","product":"Gate","vulnerabilityName":"x","shortDescription":"x","dateAdded":"` + today + `"}]}`))
+		case strings.HasPrefix(r.URL.Path, "/repos/nobody/"):
+			http.NotFound(w, r)
+		case strings.HasPrefix(r.URL.Path, "/repos/"):
+			w.Write([]byte(`[]`))
+		case r.URL.Path == "/api/v1/statuses":
+			posts++
+			w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+	oldKEV, oldGHSA := kevFeed, ghsaAPI
+	kevFeed, ghsaAPI = srv.URL+"/kev", srv.URL+"/repos/%s/security-advisories"
+	defer func() { kevFeed, ghsaAPI = oldKEV, oldGHSA }()
+	t.Setenv("TEST_MASTO_TOKEN", "t")
+	cfg := &Config{FirstRunDays: 30, Sources: map[string]Table{"kev": {}, "ghsa": {}, "nvd": {"enabled": false}},
+		Enrich:    map[string]Table{"debian": {"enabled": false}},
+		Notifiers: map[string]Table{"mastodon": {"instance": srv.URL, "token_env": "TEST_MASTO_TOKEN"}},
+		Products:  []*Product{mustProduct(t, &Product{Name: "Gate", KEV: []string{"Acme"}, GitHubRepos: []string{"acme/gate"}})}}
+	st := &memState{seen: map[string]Seen{}}
+	var out, log bytes.Buffer
+	newWeb := &Product{Name: "Gate too", KEV: []string{"Gate"}, Silent: true}
+	broken := &Product{Name: "Broken", GitHubRepos: []string{"nobody/nothing"}, Silent: true}
+	Check(cfg, st, Options{Extra: []*Product{newWeb, broken}}, &out, &log)
+	r := st.runs[0]
+	if posts != 1 {
+		t.Fatalf("the shared CVE must be sent once (a seeded product found it): posts=%d", posts)
+	}
+	if !strings.Contains(strings.Join(r.Errors, "|"), `web product "Broken": ghsa`) {
+		t.Fatalf("the broken product's error: %v", r.Errors)
+	}
+	if !r.SetLastRun {
+		t.Fatal("a broken web product must not stop the window from advancing")
+	}
+	if strings.Join(r.Seeded, ",") != "Gate too" {
+		t.Fatalf("only the product whose searches answered is seeded: %v", r.Seeded)
+	}
+}

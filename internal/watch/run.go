@@ -83,7 +83,8 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 	var order []string
 	var errs []string
 	sourceFailed := false
-	products := append([]*Product{}, cfg.Products...)
+	products := append([]*Product{}, cfg.Products...) // file products, then the web ones that run
+	var web []*Product
 	inFile := map[string]bool{}
 	for _, p := range cfg.Products {
 		inFile[p.Name] = true
@@ -99,20 +100,37 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 			continue
 		}
 		products = append(products, p)
+		web = append(web, p)
 		if p.Silent {
 			silent[p.Name] = true
 		}
 	}
 	srcs := cfg.EnabledSources()
+	webFailed := map[string]bool{}
 	for _, name := range srcs {
-		found, err := sources[name](products, since, cfg.Source(name))
+		found, err := sources[name](cfg.Products, since, cfg.Source(name))
 		if err != nil { // one source down must not hide the others
 			errs = append(errs, fmt.Sprintf("%s: %v", name, err))
 			sourceFailed = true
 			fmt.Fprintf(log, "source %s failed: %v\n", name, err)
-			continue
+			found = nil
+		}
+		// web products one by one: a broken one (a repo that does not exist, say) fails
+		// alone, without failing the source for every product
+		for _, p := range web {
+			wf, err := sources[name]([]*Product{p}, since, cfg.Source(name))
+			if err != nil {
+				webFailed[p.Name] = true
+				errs = append(errs, fmt.Sprintf("web product %q: %s: %v", p.Name, name, err))
+				fmt.Fprintf(log, "web product %q: source %s failed: %v\n", p.Name, name, err)
+				continue
+			}
+			found = append(found, wf...)
 		}
 		for _, f := range found {
+			if f.Matched == nil {
+				f.Matched = set(f.Product)
+			}
 			key := f.ID
 			for _, k := range append([]string{f.ID}, sortedKeys(f.Aliases)...) {
 				if merged[k] != nil {
@@ -177,7 +195,7 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 	// a new web product's first run: record, do not alert
 	var toSend, quiet []*Finding
 	for _, f := range fresh {
-		if silent[f.Product] {
+		if allSilent(f, silent) {
 			f.Reason = "init"
 			quiet = append(quiet, f)
 		} else {
@@ -204,8 +222,8 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 	} else {
 		res.Marked = quiet
 	}
-	if !sourceFailed {
-		for name := range silent {
+	for name := range silent { // seeded once its own searches all answered
+		if !webFailed[name] {
 			res.Seeded = append(res.Seeded, name)
 		}
 	}
@@ -219,6 +237,20 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 	}
 	Heartbeat(HeartbeatURL(cfg, log), len(errs) == 0, msg, log)
 	return exit(errs)
+}
+
+// allSilent: every product that matched the finding is a new web product on its first
+// run. A finding a seeded product also matched is sent as usual.
+func allSilent(f *Finding, silent map[string]bool) bool {
+	if len(silent) == 0 {
+		return false
+	}
+	for p := range f.Matched {
+		if !silent[p] {
+			return false
+		}
+	}
+	return len(f.Matched) > 0
 }
 
 func exit(errs []string) int {
