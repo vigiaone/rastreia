@@ -39,13 +39,9 @@ func testDB(t *testing.T) *store.Store {
 		Errors: []string{"nvd: HTTP 503 from https://services.nvd.nist.gov"}, Sources: []string{"nvd"}}); err != nil {
 		t.Fatal(err)
 	}
-	w.Close()
-	r, err := store.Open(path, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { r.Close() })
-	return r
+	// the server writes web products, so it gets the read-write store (as in production)
+	t.Cleanup(func() { w.Close() })
+	return w
 }
 
 func TestPanelPeriodsAndFilters(t *testing.T) {

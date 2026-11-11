@@ -125,7 +125,12 @@ func LoadConfig(path string) (*Config, error) {
 		}
 		seen[p.Name] = true
 	}
-	for name := range c.Sources {
+	for name, t := range c.Sources {
+		for k := range t {
+			if strings.HasPrefix(k, "_") {
+				return nil, fmt.Errorf("[sources.%s]: %s is not a setting (secrets go in *_env variables)", name, k)
+			}
+		}
 		if !slices.Contains(sourceOrder, name) {
 			return nil, fmt.Errorf("unknown source [sources.%s] (known: %s)", name, strings.Join(sourceOrder, ", "))
 		}

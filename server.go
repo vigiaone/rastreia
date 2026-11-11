@@ -28,17 +28,25 @@ type reader interface {
 }
 
 type server struct {
-	cfg  config
-	tmpl *template.Template
-	db   reader
-	auth *auth.Auth
-	now  func() time.Time
+	cfg      config
+	tmpl     *template.Template
+	db       reader
+	products productStore
+	tester   tester
+	auth     *auth.Auth
+	now      func() time.Time
+}
+
+// database is the store as the server uses it: the panel reads, the products pages write.
+type database interface {
+	reader
+	productStore
 }
 
 // newServer builds the server and its sign-in (open/gcn/goweb). Every page but the
 // health check, assets and release notes needs a signed-in viewer.
-func newServer(cfg config, tmpl *template.Template, db reader) (*server, error) {
-	s := &server{cfg: cfg, tmpl: tmpl, db: db, now: time.Now}
+func newServer(cfg config, tmpl *template.Template, db database) (*server, error) {
+	s := &server{cfg: cfg, tmpl: tmpl, db: db, products: db, tester: liveTester{cfg.keys}, now: time.Now}
 	ac := cfg.auth
 	ac.App = "cve-watch"
 	ac.Title, ac.Family, ac.Version = "cve-watch", cfg.family, version
@@ -75,6 +83,9 @@ func (s *server) routes() http.Handler {
 	s.auth.Register(mux) // /login, /auth/callback, /logout (+ /account and /admin/users for local accounts)
 	mux.Handle("GET /{$}", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handlePanel)))
 	mux.Handle("GET /products", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handleProducts)))
+	mux.Handle("GET /products/form", s.auth.Require(auth.Editor, http.HandlerFunc(s.handleProductForm)))
+	mux.Handle("POST /products/save", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleProductSave))))
+	mux.Handle("POST /products/state", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleProductState))))
 	mux.HandleFunc("GET /release-notes", s.handleNotes)
 	mux.Handle("GET /release-notes.json", relnotes.JSONHandler("cve-watch", version, releases))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -346,22 +357,6 @@ func health(runs []store.Run) []sourceHealth {
 	return out
 }
 
-type productsData struct {
-	Products []store.ProductCount
-}
-
-func (s *server) handleProducts(w http.ResponseWriter, r *http.Request) {
-	p := s.newPage(w, r)
-	p.Nav = "products"
-	prods, err := s.db.Products(s.since(365))
-	if err != nil {
-		s.fail(w, r, "products", err)
-		return
-	}
-	p.Data = productsData{Products: prods}
-	s.render(w, http.StatusOK, "products.html", p)
-}
-
 func (s *server) handleNotes(w http.ResponseWriter, r *http.Request) {
 	p := s.newPage(w, r)
 	p.Notes, p.Releases = true, relnotes.HTML(releases)
@@ -454,5 +449,6 @@ var funcs = template.FuncMap{
 		}
 		return ""
 	},
-	"t": func(T map[string]string, key string) string { return T[key] },
+	"t":       func(T map[string]string, key string) string { return T[key] },
+	"sources": sourcesLine,
 }

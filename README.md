@@ -165,6 +165,13 @@ by period (today, 7 and 30 days, 6 months, 1 year), per product, with KEV, fix a
 of each source. Settings are in [`.env.example`](.env.example) and a compose file in
 [`docker-compose.yml`](docker-compose.yml).
 
+**Products on the web.** Editors and administrators add products on `/products` instead of editing
+`config.toml`: a form with CPEs (and a search in the NVD CPE dictionary), keywords, GitHub repos,
+Debian packages and the KEV/include/exclude regexes, a **Test** button that runs the sources for the
+last 119 days without storing anything, and the equivalent `[[products]]` block. The checker merges
+them into every run; a new product's first run records what exists without alerting. Products in
+`config.toml` stay there and are read-only on the web; a name in the file always wins.
+
 Every page needs a signed-in viewer. Sign-in comes from [open/gcn/goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb):
 `CVE_WATCH_AUTH=mastodon` (roles of a Mastodon instance), `oidc` (any OpenID Connect provider) or `local`
 (accounts kept by cve-watch, with TOTP for administrators). Local accounts are managed with

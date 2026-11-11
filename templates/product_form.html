@@ -1,0 +1,110 @@
+{{template "head" .}}
+{{$T := .T}}{{$tz := .TZ}}{{$lang := .Lang}}{{with .Data}}{{$errs := .Errs}}
+<section class="hero">
+  <p class="kicker">{{$T.kicker}}</p>
+  <h1>{{if .Edit}}{{$T.edit_product}} <em>{{.F.Name}}</em>{{else}}{{$T.new_a}} <em>{{$T.new_b}}</em>{{end}}</h1>
+  <p class="lede">{{$T.form_lede}}</p>
+</section>
+
+{{if .ErrKey}}<div class="banner warn">{{t $T .ErrKey}}</div>{{end}}
+{{if .Errs}}<div class="banner warn">{{$T.e_fix}}<ul class="errs">{{range .Errs}}<li><b>{{t $T (printf "f_%s" .Field)}}</b>: {{t $T .Key}}{{with .Value}} <code>{{.}}</code>{{end}}</li>{{end}}</ul></div>{{end}}
+
+<form class="card form" method="post" action="/products/save">
+  {{$.CSRF}}
+  {{if .Edit}}<input type="hidden" name="orig" value="{{.F.Orig}}">{{end}}
+  <div class="grid">
+    <div class="field">
+      <label class="l" for="name">{{$T.f_name}}</label>
+      <input id="name" name="name" value="{{.F.Name}}" maxlength="60" required{{if .Edit}} readonly{{end}}>
+      <div class="hint">{{if .Edit}}{{$T.h_name_fixed}}{{else}}{{$T.h_name}}{{end}}</div>
+    </div>
+    <div class="field">
+      <label class="l" for="note">{{$T.f_note}}</label>
+      <input id="note" name="note" value="{{.F.Note}}" maxlength="200">
+      <div class="hint">{{$T.h_note}}</div>
+    </div>
+
+    <div class="field full">
+      <label class="l" for="cpe_query">{{$T.f_cpe_query}}</label>
+      <div class="inline-row">
+        <input id="cpe_query" name="cpe_query" value="{{.F.CPEQuery}}" maxlength="60" placeholder="{{$T.h_cpe_query_ph}}">
+        <button type="submit" name="action" value="cpe" class="secondary" formnovalidate>{{$T.find_cpe}}</button>
+      </div>
+      {{if .CPEHits}}<div class="cpehit"><span class="small">{{$T.cpe_found}}</span>
+        {{range .CPEHits}}<div><code>{{.Prefix}}</code> <span class="small">{{.Title}} · {{.Versions}} {{$T.versions}}</span></div>{{end}}</div>
+      {{else if .CPEEmpty}}<div class="hint">{{$T.cpe_none}}</div>{{end}}
+    </div>
+
+    <div class="field">
+      <label class="l" for="cpes">{{$T.f_cpes}}</label>
+      <textarea id="cpes" name="cpes" rows="3">{{.F.CPEs}}</textarea>
+      <div class="hint">{{$T.h_cpes}}</div>
+    </div>
+    <div class="field">
+      <label class="l" for="repos">{{$T.f_repos}}</label>
+      <textarea id="repos" name="repos" rows="3" placeholder="owner/repo">{{.F.Repos}}</textarea>
+      <div class="hint">{{$T.h_repos}}</div>
+    </div>
+    <div class="field">
+      <label class="l" for="keywords">{{$T.f_keywords}}</label>
+      <textarea id="keywords" name="keywords" rows="3">{{.F.Keywords}}</textarea>
+      <div class="hint">{{$T.h_keywords}}</div>
+    </div>
+    <div class="field">
+      <label class="l" for="debian">{{$T.f_debian}}</label>
+      <textarea id="debian" name="debian" rows="3" placeholder="openssl">{{.F.Debian}}</textarea>
+      <div class="hint">{{$T.h_debian}}</div>
+    </div>
+
+    <details class="adv"{{if or .F.KEV .F.Include .F.Exclude}} open{{end}}>
+      <summary>{{$T.advanced}}</summary>
+      <div class="grid">
+        <div class="field">
+          <label class="l" for="kev">{{$T.f_kev}}</label>
+          <textarea id="kev" name="kev" rows="2">{{.F.KEV}}</textarea>
+          <div class="hint">{{$T.h_kev}}</div>
+        </div>
+        <div class="field">
+          <label class="l" for="include">{{$T.f_include}}</label>
+          <textarea id="include" name="include" rows="2">{{.F.Include}}</textarea>
+          <div class="hint">{{$T.h_include}}</div>
+        </div>
+        <div class="field">
+          <label class="l" for="exclude">{{$T.f_exclude}}</label>
+          <textarea id="exclude" name="exclude" rows="2">{{.F.Exclude}}</textarea>
+          <div class="hint">{{$T.h_exclude}}</div>
+        </div>
+      </div>
+    </details>
+  </div>
+
+  {{if .Preview}}
+  <div class="preview">
+    <h3>{{printf $T.preview_title .Days}}</h3>
+    <dl>
+      <dt>{{$T.pv_matched}}</dt><dd>{{.Preview.Matched}}</dd>
+      <dt>{{$T.pv_critical}}</dt><dd>{{len .Preview.Critical}}{{if .Preview.KEV}} · {{.Preview.KEV}} KEV{{end}}</dd>
+      {{range .Preview.Errors}}<dt>{{$T.pv_error}}</dt><dd>{{.}}</dd>{{end}}
+    </dl>
+    {{if .Preview.Critical}}<ul class="pvlist">{{range $i, $f := .Preview.Critical}}{{if lt $i 8}}<li><span class="score{{if lt $f.Score 9.0}} high{{end}}">{{score $f.Score}}</span> <code>{{$f.ID}}</code>{{if $f.KEV}} <span class="pill danger">KEV</span>{{end}} <span class="small">{{day $f.Published $tz $lang}}</span></li>{{end}}{{end}}</ul>{{end}}
+    <p class="small">{{$T.pv_note}}</p>
+  </div>
+  {{end}}
+
+  {{if .TOML}}<div class="preview"><h3>{{$T.toml_title}}</h3><pre>{{.TOML}}</pre></div>{{end}}
+
+  <div class="actions">
+    <button type="submit" name="action" value="test" class="secondary">{{$T.test}}</button>
+    <button type="submit" name="action" value="save">{{$T.save}}</button>
+    <a class="small" href="/products">{{$T.cancel}}</a>
+  </div>
+</form>
+
+<div class="cat"><h2>{{$T.lg_title}}</h2><div class="rule"></div></div>
+<dl class="legend">
+  <div><dt>{{$T.test}}</dt><dd>{{printf $T.lg_test .Days}}</dd></div>
+  <div><dt>{{$T.lg_first_title}}</dt><dd>{{$T.lg_first_run}}</dd></div>
+  <div><dt>{{$T.toml_title}}</dt><dd>{{$T.lg_toml}}</dd></div>
+</dl>
+{{end}}
+{{template "foot" .}}

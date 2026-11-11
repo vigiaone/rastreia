@@ -2,6 +2,22 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.4.0 — 2026-11-10
+
+### Added
+- Products on the web: editors and administrators add, change, pause and delete products on
+  `/products` without touching `config.toml`. The form checks every field (CPE format, GitHub
+  `owner/repo`, Debian package names, regexes that compile), finds CPEs in the NVD dictionary,
+  and has a **Test** button that runs NVD, KEV and GitHub for the last 119 days without storing or
+  sending anything. Products from `config.toml` are listed as "file" and stay read-only there.
+- A new web product's first run records what already exists without alerting, so adding one sends
+  no burst of old CVEs; it alerts like the rest afterwards. A name in `config.toml` always wins.
+- `CVE_WATCH_NVD_API_KEY` and `CVE_WATCH_GITHUB_TOKEN` (optional) for the panel's tests.
+
+### Changed
+- The panel opens the database read-write (for products only); it also creates it when the
+  checker has not run yet, instead of restarting.
+
 ## 0.3.0 — 2026-11-10
 
 ### Changed

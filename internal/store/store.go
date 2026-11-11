@@ -105,6 +105,10 @@ func Open(path string, readOnly bool) (*Store, error) {
 			db.Close()
 			return nil, fmt.Errorf("%s: %v", path, err)
 		}
+		if err := migrateProducts(db); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("%s: %v", path, err)
+		}
 	}
 	if err := db.Ping(); err != nil {
 		db.Close()
@@ -208,7 +212,7 @@ ON CONFLICT(id) DO UPDATE SET
 		}
 	}
 	for _, f := range r.Marked {
-		reason := f.Reason
+		reason := f.Reason // "init" for a new web product's first run
 		if r.Silent {
 			reason = "init"
 		}
@@ -237,12 +241,17 @@ ON CONFLICT(id) DO UPDATE SET
 			return err
 		}
 		for i, p := range r.Products {
-			detail := js(map[string]any{"cpes": p.CPEs, "keywords": p.Keywords, "github_repos": p.GitHubRepos,
-				"kev": p.KEV, "include": p.Include, "exclude": p.Exclude, "debian_packages": p.DebianPackages})
+			detail := detailOf(p)
+			// a name in config.toml wins over a web product with the same name
 			if _, err := tx.Exec(`INSERT INTO products (name, position, origin, detail) VALUES (?,?,'file',?)
-  ON CONFLICT(name) DO UPDATE SET position = excluded.position, detail = excluded.detail`, p.Name, i, detail); err != nil {
+  ON CONFLICT(name) DO UPDATE SET position = excluded.position, detail = excluded.detail, origin = 'file', paused = 0, seeded = 1`, p.Name, i, detail); err != nil {
 				return err
 			}
+		}
+	}
+	for _, name := range r.Seeded {
+		if _, err := tx.Exec(`UPDATE products SET seeded = 1 WHERE name = ? AND origin = 'web'`, name); err != nil {
+			return err
 		}
 	}
 	return tx.Commit()

@@ -5,6 +5,7 @@ package watch
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -449,3 +450,76 @@ func TestCheckSendsOnceAndRetriesWhenAllNotifiersFail(t *testing.T) {
 }
 
 func jsonUnmarshal(s string, v any) error { return json.Unmarshal([]byte(s), v) }
+
+// A product added on the web records what exists on its first run (no alert), and
+// alerts like any other afterwards.
+func TestWebProductFirstRunIsSilent(t *testing.T) {
+	sleep = func(time.Duration) {}
+	posts := 0
+	today := time.Now().UTC().Format("2006-01-02")
+	kev := `{"vulnerabilities":[{"cveID":"CVE-2026-1","vendorProject":"Forgejo","product":"Forgejo","vulnerabilityName":"x","shortDescription":"x","dateAdded":"` + today + `"}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/kev":
+			w.Write([]byte(kev))
+		case "/api/v1/statuses":
+			posts++
+			w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+	oldKEV := kevFeed
+	kevFeed = srv.URL + "/kev"
+	defer func() { kevFeed = oldKEV }()
+	t.Setenv("TEST_MASTO_TOKEN", "t")
+	cfg := &Config{FirstRunDays: 30, Sources: map[string]Table{"kev": {}, "nvd": {"enabled": false}},
+		Enrich:    map[string]Table{"debian": {"enabled": false}},
+		Notifiers: map[string]Table{"mastodon": {"instance": srv.URL, "token_env": "TEST_MASTO_TOKEN"}},
+		Products:  []*Product{mustProduct(t, &Product{Name: "Rancher", KEV: []string{"Rancher"}})}}
+	st := &memState{seen: map[string]Seen{}}
+	var out, log bytes.Buffer
+	web := &Product{Name: "Forgejo", KEV: []string{"Forgejo"}, Silent: true}
+	if code := Check(cfg, st, Options{Extra: []*Product{web}}, &out, &log); code != 0 {
+		t.Fatalf("code %d: %s", code, log.String())
+	}
+	r := st.runs[0]
+	if posts != 0 || len(r.Marked) != 1 || r.Marked[0].Reason != "init" || strings.Join(r.Seeded, ",") != "Forgejo" {
+		t.Fatalf("first run: posts=%d marked=%v seeded=%v", posts, r.Marked, r.Seeded)
+	}
+	// second run: seeded now; a new CVE for it alerts
+	kev = `{"vulnerabilities":[{"cveID":"CVE-2026-2","vendorProject":"Forgejo","product":"Forgejo","vulnerabilityName":"y","shortDescription":"y","dateAdded":"` + today + `"}]}`
+	web.Silent = false
+	Check(cfg, st, Options{Extra: []*Product{web}}, &out, &log)
+	if posts != 1 {
+		t.Fatalf("second run must alert once, posts=%d", posts)
+	}
+	// a web product with a name already in config.toml is skipped
+	clash := &Product{Name: "Rancher", KEV: []string{"Forgejo"}}
+	Check(cfg, st, Options{Extra: []*Product{clash}}, &out, &log)
+	if !strings.Contains(log.String(), `web product "Rancher" skipped`) {
+		t.Fatal("name clash with config.toml must be skipped")
+	}
+}
+
+// A slow NVD search is reported as too slow; the searches that answered still count.
+func TestPreviewPartialWhenOneSearchIsSlow(t *testing.T) {
+	sleep = func(time.Duration) {}
+	pub := time.Now().UTC().AddDate(0, 0, -3).Format("2006-01-02T15:04:05.000")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("virtualMatchString") != "" {
+			time.Sleep(2 * time.Second)
+		}
+		w.Write([]byte(`{"resultsPerPage":1,"totalResults":1,"vulnerabilities":[{"cve":{"id":"CVE-2026-5","published":"` + pub +
+			`","descriptions":[{"lang":"en","value":"Forgejo bug"}],"metrics":{"cvssMetricV31":[{"cvssData":{"baseScore":9.1,"baseSeverity":"CRITICAL"}}]}}}]}`))
+	}))
+	defer srv.Close()
+	old := nvdAPI
+	nvdAPI = srv.URL
+	defer func() { nvdAPI = old }()
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	pv, err := RunPreview(ctx, &Product{Name: "Forgejo", CPEs: []string{"cpe:2.3:a:forgejo:forgejo"}, Keywords: []string{"Forgejo"}}, Keys{})
+	if err != nil || pv.Matched != 1 || len(pv.Critical) != 1 || len(pv.Errors) != 1 || !strings.Contains(pv.Errors[0], "too long") {
+		t.Fatalf("%v %+v", err, pv)
+	}
+}

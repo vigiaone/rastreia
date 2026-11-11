@@ -1,0 +1,253 @@
+package watch
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Preview is what a product would find, for the panel's "Test" button. Nothing is
+// stored and nothing is sent.
+type Preview struct {
+	Days     int
+	Matched  int        // findings from every source, merged
+	Critical []*Finding // the ones that would alert, worst first
+	KEV      int
+	Errors   []string // a source that failed
+}
+
+// PreviewDays is how far back a test looks: one NVD window, so a test fits in a page load.
+const PreviewDays = 119
+
+// Keys are the API keys a test may use (optional; without them NVD is much slower).
+type Keys struct{ NVD, GitHub string }
+
+// ErrTooSlow: the sources did not answer in time.
+var ErrTooSlow = errors.New("the sources took too long")
+
+// RunPreview runs the product against NVD, KEV and GitHub for PreviewDays, the sources
+// (and each NVD search) at the same time. When ctx ends, it returns what has arrived and
+// names the sources still running as too slow: NVD's CPE search alone can take 20 s.
+func RunPreview(ctx context.Context, p *Product, k Keys) (*Preview, error) {
+	if err := p.compile(); err != nil {
+		return nil, err
+	}
+	since := now().AddDate(0, 0, -PreviewDays)
+	type job struct {
+		name string
+		p    *Product
+		src  string
+	}
+	var jobs []job
+	for _, c := range p.CPEs { // one NVD search per CPE and keyword, so a slow one does not hold the rest
+		jobs = append(jobs, job{"nvd " + c, &Product{Name: p.Name, CPEs: []string{c}, include: p.include, exclude: p.exclude}, "nvd"})
+	}
+	for _, kw := range p.Keywords {
+		jobs = append(jobs, job{"nvd " + kw, &Product{Name: p.Name, Keywords: []string{kw}, include: p.include, exclude: p.exclude}, "nvd"})
+	}
+	if len(p.KEV) > 0 {
+		jobs = append(jobs, job{"kev", p, "kev"})
+	}
+	if len(p.GitHubRepos) > 0 {
+		jobs = append(jobs, job{"ghsa", p, "ghsa"})
+	}
+	type result struct {
+		i     int
+		found []*Finding
+		err   error
+	}
+	results := make(chan result, len(jobs))
+	cfgs := map[string]Table{"nvd": {"max_age_days": int64(3650)}, "kev": {}, "ghsa": {}}
+	for i, j := range jobs {
+		go func() {
+			found, err := fetchWithKeys(j.src, j.p, since, cfgs[j.src], k)
+			results <- result{i, found, err}
+		}()
+	}
+	pv := &Preview{Days: PreviewDays}
+	got := make([][]*Finding, len(jobs))
+	done := make([]bool, len(jobs))
+	for range jobs {
+		select {
+		case r := <-results:
+			done[r.i] = true
+			if r.err != nil {
+				pv.Errors = append(pv.Errors, fmt.Sprintf("%s: %v", jobs[r.i].name, r.err))
+			}
+			got[r.i] = r.found
+			continue
+		case <-ctx.Done():
+		}
+		break
+	}
+	for i, j := range jobs {
+		if !done[i] {
+			pv.Errors = append(pv.Errors, j.name+": "+ErrTooSlow.Error())
+		}
+	}
+	if len(pv.Errors) == len(jobs) && len(jobs) > 0 && ctx.Err() != nil {
+		return nil, ErrTooSlow
+	}
+	merged := map[string]*Finding{}
+	var order []string
+	for _, found := range got { // in job order, so the result does not depend on timing
+		for _, f := range found {
+			key := f.ID
+			for _, a := range sortedKeys(f.Aliases) {
+				if merged[a] != nil {
+					key = a
+				}
+			}
+			if merged[key] != nil {
+				merged[key].Merge(f)
+			} else {
+				merged[key] = f
+				order = append(order, key)
+			}
+		}
+	}
+	pv.Matched = len(merged)
+	for _, key := range order {
+		if f := merged[key]; f.Critical() {
+			pv.Critical = append(pv.Critical, f)
+			if f.KEV {
+				pv.KEV++
+			}
+		}
+	}
+	slices.SortStableFunc(pv.Critical, func(a, b *Finding) int {
+		if a.Score != b.Score {
+			if a.Score > b.Score {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return pv, nil
+}
+
+// fetchWithKeys runs one source with the panel's keys (passed in, never from config.toml).
+func fetchWithKeys(name string, p *Product, since time.Time, cfg Table, k Keys) ([]*Finding, error) {
+	c := Table{}
+	for key, v := range cfg {
+		c[key] = v
+	}
+	switch name {
+	case "nvd":
+		c[keyField] = k.NVD
+	case "ghsa":
+		c[keyField] = k.GitHub
+	}
+	return sources[name]([]*Product{p}, since, c)
+}
+
+// CPEHit is one product prefix found in the NVD CPE dictionary.
+type CPEHit struct {
+	Prefix   string // cpe:2.3:a:vendor:product
+	Title    string
+	Versions int
+}
+
+var nvdCPEAPI = "https://services.nvd.nist.gov/rest/json/cpes/2.0"
+
+// SearchCPE looks a name up in the NVD CPE dictionary and groups the answers by
+// vendor:product, most versions first.
+func SearchCPE(ctx context.Context, keyword, nvdKey string) ([]CPEHit, error) {
+	keyword = strings.TrimSpace(keyword)
+	if keyword == "" || len(keyword) > 60 {
+		return nil, errors.New("keyword: 1 to 60 characters")
+	}
+	q := url.Values{"keywordSearch": {keyword}, "resultsPerPage": {"500"}}
+	headers := map[string]string{}
+	if nvdKey != "" {
+		headers["apiKey"] = nvdKey
+	}
+	var data struct {
+		Products []struct {
+			CPE struct {
+				Name   string `json:"cpeName"`
+				Titles []struct {
+					Title string `json:"title"`
+					Lang  string `json:"lang"`
+				} `json:"titles"`
+			} `json:"cpe"`
+		} `json:"products"`
+	}
+	type res struct{ err error }
+	done := make(chan res, 1)
+	go func() {
+		done <- res{getJSON(nvdCPEAPI+"?"+q.Encode(), req{headers: headers, timeout: 20 * time.Second, retries: 2,
+			retryOn: []int{403, 429, 503}}, &data)}
+	}()
+	select {
+	case r := <-done:
+		if r.err != nil {
+			return nil, r.err
+		}
+	case <-ctx.Done():
+		return nil, ErrTooSlow
+	}
+	hits := map[string]*CPEHit{}
+	var order []string
+	for _, p := range data.Products {
+		parts := strings.Split(p.CPE.Name, ":")
+		if len(parts) < 5 {
+			continue
+		}
+		prefix := strings.Join(parts[:5], ":")
+		h := hits[prefix]
+		if h == nil {
+			h = &CPEHit{Prefix: prefix}
+			for _, t := range p.CPE.Titles {
+				if t.Lang == "en" {
+					h.Title = cpeVersionTail.ReplaceAllString(t.Title, "")
+					break
+				}
+			}
+			hits[prefix] = h
+			order = append(order, prefix)
+		}
+		h.Versions++
+	}
+	out := make([]CPEHit, 0, len(order))
+	for _, k := range order {
+		out = append(out, *hits[k])
+	}
+	slices.SortStableFunc(out, func(a, b CPEHit) int { return b.Versions - a.Versions })
+	return out[:min(8, len(out))], nil
+}
+
+var cpeVersionTail = regexp.MustCompile(`\s+[vV]?\d[\w.\-]*$`)
+
+// TOML is the [[products]] block for config.toml, so a web product can move to the file.
+func TOML(p *Product) string {
+	var b strings.Builder
+	b.WriteString("[[products]]\n")
+	fmt.Fprintf(&b, "name = %s\n", tomlString(p.Name))
+	for _, f := range []struct {
+		key  string
+		vals []string
+	}{{"cpes", p.CPEs}, {"keywords", p.Keywords}, {"github_repos", p.GitHubRepos}, {"kev", p.KEV},
+		{"include", p.Include}, {"exclude", p.Exclude}, {"debian_packages", p.DebianPackages}} {
+		if len(f.vals) == 0 {
+			continue
+		}
+		q := make([]string, len(f.vals))
+		for i, v := range f.vals {
+			q[i] = tomlString(v)
+		}
+		fmt.Fprintf(&b, "%s = [%s]\n", f.key, strings.Join(q, ", "))
+	}
+	return b.String()
+}
+
+func tomlString(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "\t", `\t`)
+	return `"` + r.Replace(s) + `"`
+}

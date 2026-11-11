@@ -21,6 +21,7 @@ type RunResult struct {
 	Critical   []*Finding // every critical finding this run (the panel's data), sent or not
 	Marked     []*Finding // findings now recorded as sent (or seen, with --init)
 	Silent     bool       // Marked by --init: recorded without an alert
+	Seeded     []string   // web products whose first run this was (no longer Silent)
 	SetLastRun bool       // false when a source failed: re-scan the same window next time
 	OK         bool
 	Errors     []string
@@ -57,6 +58,7 @@ type Options struct {
 	DryRun bool
 	Init   bool
 	Since  time.Duration // 0 = since the last run
+	Extra  []*Product    // products made on the web, merged with the file's (file names win)
 }
 
 // Check runs every source, keeps the critical findings, sends the new ones and records
@@ -81,9 +83,29 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 	var order []string
 	var errs []string
 	sourceFailed := false
+	products := append([]*Product{}, cfg.Products...)
+	inFile := map[string]bool{}
+	for _, p := range cfg.Products {
+		inFile[p.Name] = true
+	}
+	silent := map[string]bool{}
+	for _, p := range opt.Extra {
+		if inFile[p.Name] {
+			fmt.Fprintf(log, "web product %q skipped: config.toml has one with that name\n", p.Name)
+			continue
+		}
+		if err := p.compile(); err != nil {
+			fmt.Fprintf(log, "web product skipped: %v\n", err)
+			continue
+		}
+		products = append(products, p)
+		if p.Silent {
+			silent[p.Name] = true
+		}
+	}
 	srcs := cfg.EnabledSources()
 	for _, name := range srcs {
-		found, err := sources[name](cfg.Products, since, cfg.Source(name))
+		found, err := sources[name](products, since, cfg.Source(name))
 		if err != nil { // one source down must not hide the others
 			errs = append(errs, fmt.Sprintf("%s: %v", name, err))
 			sourceFailed = true
@@ -139,7 +161,7 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 			EnrichNVD(fresh, cfg.Source("nvd"), log)
 		}
 		if deb, ok := cfg.Enrich["debian"]; !ok || deb.Enabled() {
-			EnrichDebian(fresh, cfg.Products, cfg.Enrich["debian"], log)
+			EnrichDebian(fresh, products, cfg.Enrich["debian"], log)
 		}
 	}
 	fmt.Fprintf(out, "since %sZ: %d matched, %d critical, %d new\n", since.UTC().Format("2006-01-02 15:04"),
@@ -152,12 +174,22 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 		return exit(errs)
 	}
 
+	// a new web product's first run: record, do not alert
+	var toSend, quiet []*Finding
+	for _, f := range fresh {
+		if silent[f.Product] {
+			f.Reason = "init"
+			quiet = append(quiet, f)
+		} else {
+			toSend = append(toSend, f)
+		}
+	}
 	notifiers := cfg.BuildNotifiers()
 	sentOK := true
-	if len(fresh) > 0 && !opt.Init {
+	if len(toSend) > 0 && !opt.Init {
 		failures := 0
 		for _, n := range notifiers {
-			if err := n.Send(fresh); err != nil {
+			if err := n.Send(toSend); err != nil {
 				failures++
 				errs = append(errs, fmt.Sprintf("notify %s: %v", n.Name(), err))
 				fmt.Fprintf(log, "notifier %s failed: %v\n", n.Name(), err)
@@ -169,6 +201,13 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 		OK: len(errs) == 0, Errors: errs, Sources: srcs, Matched: len(merged), Products: cfg.Products}
 	if sentOK { // if every notifier failed, keep them unsent so the next run retries
 		res.Marked = fresh
+	} else {
+		res.Marked = quiet
+	}
+	if !sourceFailed {
+		for name := range silent {
+			res.Seeded = append(res.Seeded, name)
+		}
 	}
 	if err := st.Record(res); err != nil {
 		errs = append(errs, "state: "+err.Error())

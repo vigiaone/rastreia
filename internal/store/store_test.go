@@ -100,3 +100,68 @@ func TestReadOnlyCannotWrite(t *testing.T) {
 		t.Fatal("the web server's connection must be read-only")
 	}
 }
+
+func TestWebProductsSeedAndFileWins(t *testing.T) {
+	s, _ := open(t)
+	at := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
+	if err := s.CreateProduct(&watch.Product{Name: "Forgejo", CPEs: []string{"cpe:2.3:a:forgejo:forgejo"}}, "bolha.dev", "guto", at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateProduct(&watch.Product{Name: "Forgejo"}, "", "guto", at); err != ErrNameTaken {
+		t.Fatalf("duplicate: %v", err)
+	}
+	ps, _ := s.WebProducts()
+	if len(ps) != 1 || !ps[0].Silent {
+		t.Fatalf("new product must be silent: %+v", ps)
+	}
+	if err := s.Record(&watch.RunResult{At: at, Seeded: []string{"Forgejo"}}); err != nil {
+		t.Fatal(err)
+	}
+	if ps, _ := s.WebProducts(); ps[0].Silent {
+		t.Fatal("seeded after its first run")
+	}
+	// config.toml gains a product with the same name: the file wins, the web one is gone
+	if err := s.Record(&watch.RunResult{At: at, Products: []*watch.Product{{Name: "Forgejo"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if ps, _ := s.WebProducts(); len(ps) != 0 {
+		t.Fatalf("file must win: %+v", ps)
+	}
+	if err := s.DeleteProduct("Forgejo"); err != ErrNotWeb {
+		t.Fatalf("a file product is not deletable here: %v", err)
+	}
+}
+
+// A database from 0.3.0 (products without the web columns) is migrated on open.
+func TestMigrateOldProducts(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "old.db")
+	s, err := Open(path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// back to the 0.3.0 table: rebuild it with only the old columns
+	for _, q := range []string{
+		`CREATE TABLE p_old (name TEXT PRIMARY KEY, position INTEGER NOT NULL, origin TEXT NOT NULL DEFAULT 'file', detail TEXT NOT NULL DEFAULT '{}')`,
+		`DROP TABLE products`,
+		`ALTER TABLE p_old RENAME TO products`,
+	} {
+		if _, err := s.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Close()
+	ro, _ := Open(path, true)
+	if ps, err := ro.WebProducts(); err != nil || len(ps) != 0 {
+		t.Fatalf("read-only on an old database: %v %v", ps, err)
+	}
+	ro.Close()
+	s, err = Open(path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.CreateProduct(&watch.Product{Name: "X", Keywords: []string{"x"}}, "", "g", time.Now()); err != nil {
+		t.Fatal("after migration:", err)
+	}
+}

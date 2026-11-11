@@ -23,8 +23,15 @@ type Product struct {
 	Exclude        []string `toml:"exclude"`         // regexes; description matching any is dropped
 	DebianPackages []string `toml:"debian_packages"` // source packages in the Debian security tracker
 
+	// Silent: a product added on the web that has not run yet. Its first run records the
+	// findings as seen instead of alerting, so adding a product sends no burst of old CVEs.
+	Silent bool `toml:"-"`
+
 	kev, include, exclude []*regexp.Regexp
 }
+
+// Compile checks the product (a name, valid regexes) and prepares it for a run.
+func (p *Product) Compile() error { return p.compile() }
 
 // compile prepares the regexes once (case-insensitive, like Python's re.I) and says
 // which product and pattern is wrong.

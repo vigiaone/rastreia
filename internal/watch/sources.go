@@ -144,7 +144,16 @@ func nvdQuery(params url.Values, apiKey string) ([]nvdCVE, error) {
 	}
 }
 
-func nvdKey(cfg Table) string { return os.Getenv(cfg.Str("api_key_env", "NVD_API_KEY")) }
+// keyField carries a key handed in by code (the panel's test), not by config.toml, which
+// refuses keys starting with "_".
+const keyField = "_key"
+
+func nvdKey(cfg Table) string {
+	if k, ok := cfg[keyField].(string); ok {
+		return k
+	}
+	return os.Getenv(cfg.Str("api_key_env", "NVD_API_KEY"))
+}
 
 const nvdTime = "2006-01-02T15:04:05.000Z"
 
@@ -315,7 +324,11 @@ var ghsaRepo = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 func fetchGHSA(products []*Product, since time.Time, cfg Table) ([]*Finding, error) {
 	headers := map[string]string{"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-	if tok := os.Getenv(cfg.Str("token_env", "GITHUB_TOKEN")); tok != "" {
+	tok, given := cfg[keyField].(string)
+	if !given {
+		tok = os.Getenv(cfg.Str("token_env", "GITHUB_TOKEN"))
+	}
+	if tok != "" {
 		headers["Authorization"] = "Bearer " + tok
 	}
 	var findings []*Finding

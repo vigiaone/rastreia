@@ -49,6 +49,7 @@ type config struct {
 	data   string         // where local accounts live (CVE_WATCH_DATA, default: the database's directory)
 	tz     *time.Location // dates on the pages, and where "today" starts
 	auth   auth.Config    // sign-in, from CVE_WATCH_AUTH and friends (open/gcn/goweb)
+	keys   watch.Keys     // optional API keys for the products page's "Test" (CVE_WATCH_NVD_API_KEY, CVE_WATCH_GITHUB_TOKEN)
 }
 
 func env(key, fallback string) string {
@@ -66,6 +67,7 @@ func loadConfig() (config, error) {
 		db:     env("CVE_WATCH_DB", "cve-watch.db"),
 	}
 	c.data = env("CVE_WATCH_DATA", filepath.Dir(c.db))
+	c.keys = watch.Keys{NVD: os.Getenv("CVE_WATCH_NVD_API_KEY"), GitHub: os.Getenv("CVE_WATCH_GITHUB_TOKEN")}
 	tz, err := time.LoadLocation(env("CVE_WATCH_TZ", "UTC"))
 	if err != nil {
 		return c, fmt.Errorf("CVE_WATCH_TZ must be a time zone like America/Sao_Paulo, got %q", os.Getenv("CVE_WATCH_TZ"))
@@ -229,7 +231,12 @@ func check(args []string, out, errw io.Writer) int {
 	if *daily {
 		return watch.DailySummary(cfg, st, *dry, out, errw)
 	}
-	return watch.Check(cfg, st, watch.Options{DryRun: *dry, Init: *initRun, Since: since.d}, out, errw)
+	extra, err := st.WebProducts()
+	if err != nil {
+		fmt.Fprintf(errw, "web products: %v\n", err)
+		return 1
+	}
+	return watch.Check(cfg, st, watch.Options{DryRun: *dry, Init: *initRun, Since: since.d, Extra: extra}, out, errw)
 }
 
 // parseTemplates loads the pages with the helpers they use.
@@ -249,7 +256,8 @@ func serve() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	st, err := store.Open(cfg.db, true)
+	// read-write: the products pages save web products; the findings are only read here
+	st, err := store.Open(cfg.db, false)
 	if err != nil {
 		log.Fatal(err)
 	}

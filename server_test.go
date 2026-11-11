@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/relnotes"
+	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 )
 
@@ -24,6 +25,16 @@ var testClient *http.Client
 
 func testServerFamily(t *testing.T, family string) *httptest.Server {
 	t.Helper()
+	return testServerAs(t, family, "viewer")
+}
+
+// lastDB is the store behind the last test server (to check what the pages wrote).
+var lastDB *store.Store
+
+// testServerAs signs in with an account at the given level; the network-facing "Test"
+// and "Find" buttons use fakeTester.
+func testServerAs(t *testing.T, family, level string) *httptest.Server {
+	t.Helper()
 	dir := t.TempDir()
 	envs := map[string]string{"CVE_WATCH_AUTH": "local", "CVE_WATCH_BASE_URL": "https://x.example",
 		"CVE_WATCH_SECRET": strings.Repeat("s", 32), "CVE_WATCH_AUTH_KEY": strings.Repeat("k", 32)}
@@ -34,7 +45,7 @@ func testServerFamily(t *testing.T, family string) *httptest.Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := auth.RunCLI(l.Store, []string{"add", "ana", "viewer", "--password-stdin"}, strings.NewReader("a good long password\n"), io.Discard); err != nil {
+	if err := auth.RunCLI(l.Store, []string{"add", "ana", level, "--password-stdin"}, strings.NewReader("a good long password\n"), io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	ac, err := auth.FromEnv("CVE_WATCH", os.Getenv, dir)
@@ -49,10 +60,12 @@ func testServerFamily(t *testing.T, family string) *httptest.Server {
 	ts.StartTLS()
 	t.Cleanup(ts.Close)
 	ac.BaseURL = ts.URL
-	s, err := newServer(config{listen: ":0", lang: "en", family: family, tz: time.UTC, auth: ac}, tmpl, testDB(t))
+	lastDB = testDB(t)
+	s, err := newServer(config{listen: ":0", lang: "en", family: family, tz: time.UTC, auth: ac}, tmpl, lastDB)
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.tester = fakeTester{}
 	ts.Config.Handler = s.routes()
 	jar, _ := cookiejar.New(nil)
 	testClient = ts.Client()

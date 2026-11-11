@@ -1,19 +1,44 @@
 {{template "head" .}}
-{{$T := .T}}
+{{$T := .T}}{{$csrf := .CSRF}}{{$tz := .TZ}}{{$lang := .Lang}}{{with .Data}}
 <section class="hero">
   <p class="kicker">{{$T.kicker}}</p>
   <h1>{{$T.products_a}} <em>{{$T.products_b}}</em></h1>
   <p class="lede">{{$T.products_lede}}</p>
+  {{if .Editor}}<p><a class="btn" href="/products/form">{{$T.new_product}}</a></p>{{end}}
 </section>
+
+{{if .Msg}}<div class="banner ok">{{t $T (printf "done_%s" .Msg)}}</div>{{end}}
+
+<div class="cat"><h2>{{$T.products_list}} · {{.Files}} + {{.Webs}}</h2><div class="rule"></div></div>
 <div class="card">
-{{with .Data.Products}}
+{{if .Products}}
 <table>
-  <thead><tr><th>{{$T.col_product}}</th><th>{{$T.col_found_year}}</th></tr></thead>
+  <thead><tr><th>{{$T.col_product}}</th><th>{{$T.col_sources}}</th><th>{{$T.col_found_year}}</th><th>{{$T.col_origin}}</th><th></th></tr></thead>
   <tbody>
-  {{range .}}<tr><td><b>{{.Name}}</b></td><td><a href="/?days=365&amp;product={{.Name | urlquery}}">{{.Count}}</a></td></tr>
+  {{range .Products}}
+    <tr>
+      <td><b>{{.Name}}</b>{{if .Note}}<br><span class="small">{{.Note}}</span>{{end}}</td>
+      <td class="src">{{sources .Product.Product $T.src_kw}}</td>
+      <td><a href="/?days=365&amp;product={{.Name | urlquery}}">{{.Count}}</a></td>
+      <td>{{if .Web}}<span class="pill accent">web</span>{{if .Paused}} <span class="pill warn">{{$T.paused}}</span>{{else if not .Seeded}} <span class="pill info">{{$T.first_run}}</span>{{end}}<br><span class="small">{{.UpdatedBy}} · {{day .UpdatedAt $tz $lang}}</span>{{else}}<span class="pill info">{{$T.origin_file}}</span>{{end}}</td>
+      <td class="rowact">{{if and .Web $.Data.Editor}}
+        <a href="/products/form?name={{.Name | urlquery}}">{{$T.edit}}</a>
+        <form method="post" action="/products/state" class="inline">{{$csrf}}<input type="hidden" name="name" value="{{.Name}}">{{if .Paused}}<button name="op" value="resume" class="link">{{$T.resume}}</button>{{else}}<button name="op" value="pause" class="link">{{$T.pause}}</button>{{end}}</form>
+        {{if .Paused}}<form method="post" action="/products/state" class="inline">{{$csrf}}<input type="hidden" name="name" value="{{.Name}}"><button name="op" value="delete" class="link danger">{{$T.delete}}</button></form>{{end}}
+      {{else if not .Web}}<span class="small">{{$T.only_git}}</span>{{end}}</td>
+    </tr>
   {{end}}
   </tbody>
 </table>
 {{else}}<p class="empty">{{$T.products_empty}}</p>{{end}}
 </div>
+
+<div class="cat"><h2>{{$T.lg_title}}</h2><div class="rule"></div></div>
+<dl class="legend">
+  <div><dt><span class="pill info">{{$T.origin_file}}</span></dt><dd>{{$T.lg_file}}</dd></div>
+  <div><dt><span class="pill accent">web</span></dt><dd>{{$T.lg_web}}</dd></div>
+  <div><dt><span class="pill info">{{$T.first_run}}</span></dt><dd>{{$T.lg_first_run}}</dd></div>
+  <div><dt><span class="pill warn">{{$T.paused}}</span></dt><dd>{{$T.lg_paused}}</dd></div>
+</dl>
+{{end}}
 {{template "foot" .}}
