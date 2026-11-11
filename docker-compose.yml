@@ -1,16 +1,13 @@
-# The panel (read-only) behind your usual reverse proxy. Settings go in .env (see .env.example).
-# The checker is the same image run from cron, writing the same /data:
-#   docker run --rm --env-file /etc/cve-watch/secrets.env -v /srv/cve-watch:/data \
-#     registry.gutocarvalho.net/images/cve-watch:<X.Y.Z-BUILD> -c /data/config.toml
-# with database = "/data/cve-watch.db" in config.toml. /data must be writable by uid 65532
-# for both (SQLite WAL needs its -shm file even for readers); the panel still opens the file read-only.
+# The panel (behind your reverse proxy) and the worker (no port), sharing /data.
+# Settings for the panel go in .env (see .env.example); the worker reads config.toml and the
+# secrets it names (*_env) from worker.env. Pin X.Y.Z-BUILD in production.
+# /data must be writable by uid 65532 for both (SQLite WAL).
 services:
   cve-watch:
-    image: registry.gutocarvalho.net/images/cve-watch:latest  # pin X.Y.Z-BUILD in production
-    container_name: cve-watch
+    image: registry.gutocarvalho.net/images/cve-watch:latest
     command: ["serve"]
     restart: unless-stopped
-    env_file: .env  # CVE_WATCH_AUTH, BASE_URL, SECRET...: see .env.example
+    env_file: .env
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -19,3 +16,15 @@ services:
       - /srv/cve-watch:/data
     ports:
       - "127.0.0.1:8080:8080"
+  worker:
+    image: registry.gutocarvalho.net/images/cve-watch:latest
+    command: ["worker", "-c", "/etc/cve-watch/config.toml"]
+    restart: unless-stopped
+    env_file: worker.env
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    volumes:
+      - /srv/cve-watch:/data
+      - ./config.toml:/etc/cve-watch/config.toml:ro

@@ -1,0 +1,111 @@
+{{template "head" .}}
+{{$T := .T}}{{$tz := .TZ}}{{$lang := .Lang}}{{$csrf := .CSRF}}{{with .Data}}
+<section class="hero">
+  <p class="kicker">{{$T.kicker}}</p>
+  <h1>{{$T.sched_a}} <em>{{$T.sched_b}}</em></h1>
+  <p class="lede">{{$T.sched_lede}}</p>
+  {{if .Alive}}<span class="stamp"><i></i>{{$T.worker_on}} · {{$T.next}} {{clock (index .Next 0) $tz $lang}}</span>
+  {{else}}<span class="stamp warn"><i></i>{{if .LastSeen.IsZero}}{{$T.worker_never}}{{else}}{{$T.worker_off}} {{clock .LastSeen $tz $lang}}{{end}}</span>{{end}}
+</section>
+
+<nav class="subtabs"><a class="toggle" href="/settings" aria-current="page">{{$T.tab_schedule}}</a></nav>
+
+{{if .Msg}}<div class="banner ok">{{t $T (printf "done_%s" .Msg)}}</div>{{end}}
+{{if .ErrKey}}<div class="banner warn">{{t $T .ErrKey}}</div>{{end}}
+{{if not .CanEdit}}<div class="banner">{{$T.sched_ro}}</div>{{end}}
+{{if .Muted}}<div class="banner warn">{{$T.muted_until}} {{clock .S.MuteUntil $tz $lang}}. {{$T.muted_note}}</div>{{end}}
+
+<div class="tiles">
+  <div class="tile hl"><div class="lab">{{$T.t_every}}</div><div class="val">{{.S.EveryHours}} h</div></div>
+  <div class="tile"><div class="lab">{{$T.t_next}}</div><div class="val">{{clock (index .Next 0) $tz $lang}}</div></div>
+  <div class="tile"><div class="lab">{{$T.t_summary}}</div><div class="val">{{if .S.Summary}}{{printf "%02d:00" .S.SummaryHour}}{{else}}—{{end}}</div></div>
+  <div class="tile"><div class="lab">{{$T.t_worker}}</div><div class="val">{{if .Alive}}{{$T.ok}}{{else}}{{$T.down}}{{end}}</div></div>
+</div>
+
+<form class="card form{{if not .CanEdit}} readonly{{end}}" method="post" action="/settings/save">
+  {{if .CanEdit}}{{$csrf}}{{end}}
+  <fieldset{{if not .CanEdit}} disabled{{end}}>
+  <div class="grid">
+    <div class="field full">
+      <label class="l">{{$T.f_every}}</label>
+      <div class="seg">{{range .Every}}<label><input type="radio" name="every" value="{{.}}"{{if eq . $.Data.S.EveryHours}} checked{{end}}> {{.}} h</label>{{end}}</div>
+      <div class="hint">{{$T.h_every}}</div>
+      {{if .KumaWarn}}<div class="hint warn-text">{{$T.h_kuma}}</div>{{end}}
+    </div>
+    <div class="field">
+      <label class="l" for="minute">{{$T.f_minute}}</label>
+      <select id="minute" name="minute">{{range .Minutes}}<option value="{{.}}"{{if eq . $.Data.S.Minute}} selected{{end}}>:{{printf "%02d" .}}</option>{{end}}</select>
+      <div class="hint">{{$T.h_minute}}</div>
+    </div>
+    <div class="field">
+      <label class="l">{{$T.f_next}}</label>
+      <div class="pv mono">{{range $i, $t := .Next}}{{if $i}} · {{end}}{{clock $t $tz $lang}}{{end}}</div>
+    </div>
+
+    <div class="field full sep">
+      <label class="l">{{$T.f_summary}}</label>
+      <div class="checks"><label><input type="checkbox" name="summary" value="1"{{if .S.Summary}} checked{{end}}> {{$T.h_summary_on}}</label></div>
+      <div class="hint">{{$T.h_summary}}</div>
+    </div>
+    <div class="field">
+      <label class="l" for="summary_hour">{{$T.f_summary_hour}}</label>
+      <select id="summary_hour" name="summary_hour">{{range .Hours}}<option value="{{.}}"{{if eq . $.Data.S.SummaryHour}} selected{{end}}>{{printf "%02d:00" .}}</option>{{end}}</select>
+    </div>
+    <div class="field">
+      <label class="l" for="tz">{{$T.f_tz}}</label>
+      <select id="tz" name="tz">{{range .TZs}}<option{{if eq . $.Data.S.TZ}} selected{{end}}>{{.}}</option>{{end}}</select>
+      <div class="hint">{{$T.h_tz}}</div>
+    </div>
+
+    <div class="field full sep">
+      <label class="l">{{$T.f_mute}}</label>
+      <div class="seg">
+        {{if .Muted}}<label><input type="radio" name="mute" value="keep" checked> {{$T.mute_keep}} {{clock .S.MuteUntil $tz $lang}}</label>{{end}}
+        <label><input type="radio" name="mute" value="none"{{if not .Muted}} checked{{end}}> {{$T.mute_none}}</label>
+        <label><input type="radio" name="mute" value="2h"> {{$T.mute_2h}}</label>
+        <label><input type="radio" name="mute" value="tomorrow"> {{$T.mute_tomorrow}} {{clock .Tomorrow08 $tz $lang}}</label>
+      </div>
+      <div class="hint">{{$T.h_mute}}</div>
+    </div>
+  </div>
+  </fieldset>
+  {{if .CanEdit}}<div class="actions"><button type="submit">{{$T.save_schedule}}</button></div>{{end}}
+</form>
+
+{{if .CanRun}}
+<form class="runnow" method="post" action="/settings/run">{{$csrf}}
+  <button type="submit" class="secondary">{{$T.check_now}}</button>
+  <span class="small">{{$T.check_now_note}}</span>
+</form>
+{{end}}
+
+<div class="cat"><h2>{{$T.jobs_title}}</h2><div class="rule"></div></div>
+<div class="card">
+{{if .Jobs}}
+<table>
+  <thead><tr><th>{{$T.col_when}}</th><th>{{$T.col_how}}</th><th>{{$T.col_state}}</th><th>{{$T.col_result}}</th></tr></thead>
+  <tbody>
+  {{range .Jobs}}
+    <tr>
+      <td class="v">{{if .FinishedAt.IsZero}}{{clock .RunAt $tz $lang}}{{else}}{{clock .FinishedAt $tz $lang}}{{end}}</td>
+      <td>{{if eq .Kind "summary"}}<span class="pill info">{{$T.how_summary}}</span>{{else if eq .CreatedBy "schedule"}}<span class="pill">{{$T.how_schedule}}</span>{{else}}<span class="pill accent">{{$T.how_manual}}</span><br><span class="small">{{.CreatedBy}}</span>{{end}}</td>
+      <td>{{if eq .State "done"}}<span class="pill ok">{{$T.st_done}}</span>{{else if eq .State "failed"}}<span class="pill danger">{{$T.st_failed}}</span>{{else if eq .State "running"}}<span class="pill warn">{{$T.st_running}}</span>{{else}}<span class="pill">{{$T.st_queued}}</span>{{end}}</td>
+      <td class="res">{{.Result}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}<p class="empty">{{$T.jobs_none}}</p>{{end}}
+</div>
+
+<div class="cat"><h2>{{$T.log_title}}</h2><div class="rule"></div></div>
+<div class="card">
+{{if .Log}}
+<table>
+  <thead><tr><th>{{$T.col_when}}</th><th>{{$T.col_who}}</th><th>{{$T.col_what}}</th></tr></thead>
+  <tbody>{{range .Log}}<tr><td class="v">{{clock .At $tz $lang}}</td><td>{{.By}}</td><td class="mono">{{.Change}}</td></tr>{{end}}</tbody>
+</table>
+{{else}}<p class="empty">{{$T.log_none}}</p>{{end}}
+</div>
+{{end}}
+{{template "foot" .}}

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{.T.title}}</title>
 <meta name="robots" content="noindex">
+{{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}}">{{end}}
 <link rel="stylesheet" href="/assets/style.css?v={{.Version}}">
 <link rel="stylesheet" href="/assets/cve-watch.css?v={{.Version}}">
 </head>
@@ -15,6 +16,7 @@
   <nav class="nav">
     <a class="toggle" href="/"{{if eq .Nav "panel"}} aria-current="page"{{end}}>{{.T.nav_panel}}</a>
     <a class="toggle" href="/products"{{if eq .Nav "products"}} aria-current="page"{{end}}>{{.T.nav_products}}</a>
+    <a class="toggle" href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>{{.T.nav_settings}}</a>
     <a class="toggle" href="/release-notes"{{if .Notes}} aria-current="page"{{end}}>{{.T.notes}}</a>
   </nav>
   <div class="who">

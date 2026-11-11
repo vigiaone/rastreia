@@ -32,6 +32,7 @@ type server struct {
 	tmpl     *template.Template
 	db       reader
 	products productStore
+	sched    scheduleStore
 	tester   tester
 	auth     *auth.Auth
 	now      func() time.Time
@@ -41,12 +42,13 @@ type server struct {
 type database interface {
 	reader
 	productStore
+	scheduleStore
 }
 
 // newServer builds the server and its sign-in (open/gcn/goweb). Every page but the
 // health check, assets and release notes needs a signed-in viewer.
 func newServer(cfg config, tmpl *template.Template, db database) (*server, error) {
-	s := &server{cfg: cfg, tmpl: tmpl, db: db, products: db, tester: liveTester{cfg.keys}, now: time.Now}
+	s := &server{cfg: cfg, tmpl: tmpl, db: db, products: db, sched: db, tester: liveTester{cfg.keys}, now: time.Now}
 	ac := cfg.auth
 	ac.App = "cve-watch"
 	ac.Title, ac.Family, ac.Version = "cve-watch", cfg.family, version
@@ -85,6 +87,9 @@ func (s *server) routes() http.Handler {
 	mux.Handle("GET /products", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handleProducts)))
 	mux.Handle("GET /products/form", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handleProductForm))) // read-only below editor
 	mux.Handle("POST /products/save", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleProductSave))))
+	mux.Handle("GET /settings", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handleSettings)))
+	mux.Handle("POST /settings/save", s.auth.Require(auth.Admin, s.auth.CSRF(http.HandlerFunc(s.handleSettingsSave))))
+	mux.Handle("POST /settings/run", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleSettingsRun))))
 	mux.Handle("POST /products/state", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleProductState))))
 	mux.HandleFunc("GET /release-notes", s.handleNotes)
 	mux.Handle("GET /release-notes.json", relnotes.JSONHandler("cve-watch", version, releases))
@@ -145,12 +150,16 @@ type page struct {
 	Local    bool           // local account: link to /account
 	Admin    bool           // local administrator: link to /admin/users
 	CSRF     template.HTML  // hidden field for the sign-out form
-	TZ       *time.Location // dates are shown in CVE_WATCH_TZ
+	TZ       *time.Location // dates are shown in the schedule's zone (else CVE_WATCH_TZ)
+	Refresh  int            // seconds; reload the page (while a job runs)
 }
 
 func (s *server) newPage(w http.ResponseWriter, r *http.Request) page {
 	lang := s.language(w, r)
 	p := page{Lang: lang, Family: s.cfg.family, T: translations[lang], Version: version, Path: r.URL.Path, TZ: s.cfg.tz}
+	if s.sched != nil {
+		p.TZ = s.loc()
+	}
 	if s.auth != nil {
 		if u, ok := s.auth.User(r); ok {
 			p.Account, p.Local = u.Name, u.Provider == "local"
@@ -248,9 +257,13 @@ type panelData struct {
 }
 
 func (s *server) since(days int) time.Time {
-	t := s.now().In(s.cfg.tz)
+	loc := s.cfg.tz
+	if s.sched != nil {
+		loc = s.loc()
+	}
+	t := s.now().In(loc)
 	if days == 1 {
-		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, s.cfg.tz)
+		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc)
 	}
 	return t.AddDate(0, 0, -days)
 }

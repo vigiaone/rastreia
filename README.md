@@ -151,12 +151,15 @@ notifier failed. If configured, the heartbeat then reports `down` with the reaso
 
 ### Scheduling
 
-Cron, every 6 hours, and the daily summary at 10:00 (cron runs in the system time zone):
+`cve-watch worker -c config.toml` runs all the time (its own container, no published port): it
+keeps the schedule in the database, queues the due checks and the daily summary, and runs them. The
+schedule is changed on the panel (Settings → Schedule): every 1, 3, 6, 12 or 24 hours at a given
+minute, the summary hour and time zone, holding alerts for maintenance, and "check now". The first
+start writes the default (every 6 h at minute 17, summary at 10:00). See
+[`docker-compose.yml`](docker-compose.yml) and decision [0004](docs/decisions/0004-worker-and-queue.md).
 
-```cron
-17 */6 * * * docker run --rm --env-file /etc/cve-watch/secrets.env -v /srv/cve-watch:/data registry.gutocarvalho.net/images/cve-watch:<X.Y.Z-BUILD> -c /data/config.toml >> /var/log/cve-watch.log 2>&1
-0 10 * * *   docker run --rm --env-file /etc/cve-watch/secrets.env -v /srv/cve-watch:/data registry.gutocarvalho.net/images/cve-watch:<X.Y.Z-BUILD> -c /data/config.toml --daily-summary >> /var/log/cve-watch.log 2>&1
-```
+The one-shot `cve-watch -c config.toml [--dry-run]` still works; with the worker up, use it only
+with `--dry-run` (two fetchers could send the same alert twice).
 
 ### Panel
 

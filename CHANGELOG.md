@@ -2,6 +2,21 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.7.0 — 2026-11-11
+
+### Added
+- `cve-watch worker`: runs the checks on a schedule kept in the database, with a job queue in the
+  same SQLite file, instead of cron. A slot runs once even across restarts; a worker that dies
+  mid-run has its job retried (up to 3 times).
+- Settings → Schedule: how often to check (1, 3, 6, 12 or 24 h) and at which minute, the daily
+  summary on/off, its hour and time zone, holding alerts for maintenance (2 h or until 08:00), and
+  "check now". Administrators change it, editors may check now, everyone sees the latest runs, the
+  schedule's change log and whether the worker is alive.
+- The panel shows times in the schedule's time zone.
+
+### Changed
+- The daily summary uses the schedule's time zone (the `[daily_summary]` one until a schedule is saved).
+
 ## 0.6.0 — 2026-11-11
 
 ### Added

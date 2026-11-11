@@ -1,12 +1,18 @@
 package main
 
 import (
+	"crypto/hmac"
+	"crypto/sha1" // #nosec G505 -- TOTP is defined over HMAC-SHA1
+	"encoding/base32"
+	"encoding/binary"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -78,8 +84,41 @@ func testServerAs(t *testing.T, family, level string) *httptest.Server {
 	if err != nil {
 		t.Fatal(err)
 	}
+	body, _ := io.ReadAll(res.Body)
 	res.Body.Close()
+	if level == "admin" { // administrators set up TOTP at the first sign-in, as a person would
+		m := regexp.MustCompile(`class="mono">([A-Z2-7 ]+)<`).FindSubmatch(body)
+		if m == nil {
+			t.Fatalf("no TOTP setup page for the admin:\n%s", body)
+		}
+		v := url.Values{"code": {totp(t, strings.ReplaceAll(string(m[1]), " ", ""), time.Now())}, "next": {"/"}}
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/login/totp", strings.NewReader(v.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		res, err := testClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+	}
 	return ts
+}
+
+// totp is RFC 6238 (HMAC-SHA1, 30 s, 6 digits), as an authenticator app computes it.
+func totp(t *testing.T, secret string, at time.Time) string {
+	t.Helper()
+	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var msg [8]byte
+	binary.BigEndian.PutUint64(msg[:], uint64(at.Unix()/30))
+	mac := hmac.New(sha1.New, key)
+	mac.Write(msg[:])
+	sum := mac.Sum(nil)
+	o := sum[len(sum)-1] & 0x0f
+	n := (binary.BigEndian.Uint32(sum[o:o+4]) & 0x7fffffff) % 1000000
+	return fmt.Sprintf("%06d", n)
 }
 
 // anon is a client with no session that does not follow redirects.
@@ -111,7 +150,7 @@ func getWith(t *testing.T, c *http.Client, url string, header ...string) (*http.
 // Every response carries the security headers, errors and assets included.
 func TestSecurityHeadersEverywhere(t *testing.T) {
 	ts := testServerAs(t, "gcn", "editor")
-	for _, path := range []string{"/", "/products", "/products/form", "/login", "/release-notes", "/release-notes.json", "/healthz", "/assets/style.css", "/nope"} {
+	for _, path := range []string{"/", "/products", "/products/form", "/settings", "/login", "/release-notes", "/release-notes.json", "/healthz", "/assets/style.css", "/nope"} {
 		res, _ := get(t, ts.URL+path)
 		h := res.Header
 		if h.Get("X-Content-Type-Options") != "nosniff" {
@@ -130,7 +169,7 @@ func TestSecurityHeadersEverywhere(t *testing.T) {
 // The strict CSP only works if no page has inline scripts, styles or event handlers.
 func TestPagesHaveNothingInline(t *testing.T) {
 	ts := testServerAs(t, "gcn", "editor")
-	for _, path := range []string{"/", "/products", "/products/form", "/release-notes", "/nope"} {
+	for _, path := range []string{"/", "/products", "/products/form", "/settings", "/release-notes", "/nope"} {
 		_, body := get(t, ts.URL+path)
 		for _, bad := range []string{"<script>", "<style", " style=", " onclick=", " onload="} {
 			if strings.Contains(body, bad) {
