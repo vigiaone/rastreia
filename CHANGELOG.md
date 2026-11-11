@@ -2,6 +2,18 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.10.0 — 2026-11-11
+
+### Changed
+- The schedule, job queue, sealed secrets, credentials and notification transports now come from
+  open/gcn/goweb 0.5 (`jobs`, `seal`, `creds`, `notify`, `sqlitekit`), shared with atualiza
+  (decision 0007). Nothing changes for whoever uses it: same pages, same database, same
+  messages (the requests sent are pinned by a golden test).
+
+### Security
+- A Mattermost webhook URL must be https, checked when saved and again when sent.
+- A stored schedule that does not validate leaves the worker on the default instead of stalling.
+
 ## 0.9.2 — 2026-11-11
 
 ### Added

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/sqlitekit"
 )
 
 // Products have two origins. "file" ones come from config.toml: the checker rewrites
@@ -17,41 +18,15 @@ import (
 
 // productColumns are the columns web products need, with the full statement that adds
 // each one to an older database (literal SQL, no string building).
-var productColumns = []struct{ name, add string }{
-	{"note", `ALTER TABLE products ADD COLUMN note TEXT NOT NULL DEFAULT ''`},
-	{"paused", `ALTER TABLE products ADD COLUMN paused INTEGER NOT NULL DEFAULT 0`},
+var productColumns = []sqlitekit.Column{
+	{Name: "note", Add: `ALTER TABLE products ADD COLUMN note TEXT NOT NULL DEFAULT ''`},
+	{Name: "paused", Add: `ALTER TABLE products ADD COLUMN paused INTEGER NOT NULL DEFAULT 0`},
 	// 0 = new web product: its first run records, does not alert
-	{"seeded", `ALTER TABLE products ADD COLUMN seeded INTEGER NOT NULL DEFAULT 1`},
-	{"created_by", `ALTER TABLE products ADD COLUMN created_by TEXT NOT NULL DEFAULT ''`},
-	{"created_at", `ALTER TABLE products ADD COLUMN created_at TEXT`},
-	{"updated_by", `ALTER TABLE products ADD COLUMN updated_by TEXT NOT NULL DEFAULT ''`},
-	{"updated_at", `ALTER TABLE products ADD COLUMN updated_at TEXT`},
-}
-
-// migrateProducts adds the columns web products need (older databases lack them).
-func migrateProducts(db *sql.DB) error {
-	have := map[string]bool{}
-	rows, err := db.Query(`SELECT name FROM pragma_table_info('products')`)
-	if err != nil {
-		return err
-	}
-	for rows.Next() {
-		var n string
-		if err := rows.Scan(&n); err != nil {
-			rows.Close()
-			return err
-		}
-		have[n] = true
-	}
-	rows.Close()
-	for _, c := range productColumns {
-		if !have[c.name] {
-			if _, err := db.Exec(c.add); err != nil {
-				return fmt.Errorf("products.%s: %v", c.name, err)
-			}
-		}
-	}
-	return nil
+	{Name: "seeded", Add: `ALTER TABLE products ADD COLUMN seeded INTEGER NOT NULL DEFAULT 1`},
+	{Name: "created_by", Add: `ALTER TABLE products ADD COLUMN created_by TEXT NOT NULL DEFAULT ''`},
+	{Name: "created_at", Add: `ALTER TABLE products ADD COLUMN created_at TEXT`},
+	{Name: "updated_by", Add: `ALTER TABLE products ADD COLUMN updated_by TEXT NOT NULL DEFAULT ''`},
+	{Name: "updated_at", Add: `ALTER TABLE products ADD COLUMN updated_at TEXT`},
 }
 
 // Product is one watched product as the panel shows it.

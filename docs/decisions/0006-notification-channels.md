@@ -11,7 +11,7 @@ signed webhook) should not mean new pages.
 
 ## Decision
 
-- A kind is data (`internal/watch/kinds.go`): name, label, a line about it and its fields, each
+- A kind is data (`internal/watch/kinds.go`; since 0.10 open/gcn/goweb `notify`, ADR 0007): name, label, a line about it and its fields, each
   with a type (text, url, secret, email, emails, int, bool, select), labels and help in pt and
   en, required, default, options, range. The panel's form and its checks are built from the
   fields; the worker builds the Notifier from the values. Secret fields are sealed for the worker

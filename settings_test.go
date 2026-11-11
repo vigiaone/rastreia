@@ -60,7 +60,7 @@ func TestSettingsAdminSaves(t *testing.T) {
 		t.Fatalf("save: %d", res.StatusCode)
 	}
 	sc, ok, _ := lastDB.Schedule()
-	if !ok || sc.EveryHours != 3 || sc.Minute != 5 || sc.SummaryHour != 9 || sc.TZ != "America/Sao_Paulo" || !sc.MuteUntil.IsZero() {
+	if !ok || sc.EveryHours != 3 || sc.Minute != 5 || sc.DailyHour != 9 || sc.TZ != "America/Sao_Paulo" || !sc.MuteUntil.IsZero() {
 		t.Fatalf("stored: %+v", sc)
 	}
 	log, _ := lastDB.ScheduleLog(5)

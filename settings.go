@@ -84,8 +84,8 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, status i
 	now := s.now()
 	d := settingsPage{S: sc, Saved: saved, Next: sc.NextSlots(now, 4), Muted: sc.Muted(now), Every: watch.EveryChoices,
 		ErrKey: errKey, KumaWarn: sc.EveryHours > 6}
-	if sc.Summary {
-		d.SummaryAt = sc.SummaryAt(now)
+	if sc.Daily {
+		d.SummaryAt = sc.DailyAt(now)
 		if !d.SummaryAt.After(now) {
 			d.SummaryAt = d.SummaryAt.AddDate(0, 0, 1)
 		}
@@ -151,8 +151,8 @@ func (s *server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		}
 		return n
 	}
-	sc := watch.Schedule{EveryHours: atoi("every"), Minute: atoi("minute"), Summary: r.PostFormValue("summary") == "1",
-		SummaryHour: atoi("summary_hour"), TZ: r.PostFormValue("tz"), MuteUntil: old.MuteUntil}
+	sc := watch.Schedule{EveryHours: atoi("every"), Minute: atoi("minute"), Daily: r.PostFormValue("summary") == "1",
+		DailyHour: atoi("summary_hour"), TZ: r.PostFormValue("tz"), MuteUntil: old.MuteUntil}
 	if sc.Validate() != nil || (!slices.Contains(tzChoices, sc.TZ) && sc.TZ != old.TZ) {
 		s.renderSettings(w, r, http.StatusUnprocessableEntity, "", "e_schedule")
 		return
@@ -174,7 +174,7 @@ func (s *server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	if sc.MuteUntil.Sub(now) > watch.MaxMute {
 		sc.MuteUntil = now.Add(watch.MaxMute).UTC()
 	}
-	if err := s.sched.SaveSchedule(sc, s.user(r).Name, sc.Describe(), now.UTC()); err != nil {
+	if err := s.sched.SaveSchedule(sc, s.user(r).Name, sc.Describe("summary"), now.UTC()); err != nil {
 		s.fail(w, r, "schedule save", err)
 		return
 	}

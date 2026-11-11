@@ -3,21 +3,19 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log"
 	"os"
-	"os/signal"
 	"slices"
-	"strings"
-	"syscall"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/seal"
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/creds"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/seal"
 )
 
 // The worker replaces cron: it reads the schedule from the database, queues what is due
@@ -77,182 +75,118 @@ func runWorker(args []string, errw io.Writer) int {
 	if *once {
 		return w.tick(context.Background())
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	log.Printf("cve-watch %s worker started", version)
-	t := time.NewTicker(workerTick)
-	defer t.Stop()
-	for {
-		w.tick(ctx)
-		select {
-		case <-ctx.Done():
-			log.Printf("worker stopping")
-			return 0
-		case <-t.C:
-		}
+	w.runner().Run(context.Background())
+	return 0
+}
+
+// runner is the goweb/jobs loop with cve-watch's jobs: say alive, recover dead jobs,
+// publish the key and what credentials are in use, queue what is due, run the queue.
+func (w *worker) runner() *jobs.Runner {
+	return &jobs.Runner{
+		Store:    w.st.JobStore,
+		Periodic: "check",
+		Daily:    "summary",
+		Default:  watch.DefaultSchedule(w.cfg), // the old cron's
+		LastRun: func() (time.Time, error) {
+			last, err := w.st.LastCheck()
+			return last.At, err
+		},
+		BeforeTick: func(time.Time) {
+			if w.key != nil {
+				if err := w.st.SetMeta("worker_pubkey", w.key.PublicHex()); err != nil {
+					log.Printf("worker key: %v", err)
+				}
+			}
+			w.credentials() // report what is in use, for the panel
+		},
+		Handlers: map[string]jobs.Handler{
+			"check":           w.job(w.check),
+			"summary":         w.job(w.summary),
+			"test_credential": w.job(func(j *store.Job, _ watch.Schedule, out io.Writer) int { return w.testCredential(j.Payload, out) }),
+			"test_channel": w.job(func(j *store.Job, _ watch.Schedule, out io.Writer) int {
+				return w.testChannel(j.Payload, j.CreatedBy, out)
+			}),
+			"import_channels": w.job(func(j *store.Job, _ watch.Schedule, out io.Writer) int { return w.importChannels(j.CreatedBy, out) }),
+		},
+		Now:       w.now,
+		Tick:      workerTick,
+		Lease:     workerLease,
+		MaxResult: resultMax,
 	}
 }
 
-// tick: say alive, recover dead jobs, queue what is due, run what is queued.
+// tick runs one tick: 0 when every job went well.
 func (w *worker) tick(ctx context.Context) int {
-	now := w.now().UTC()
-	if err := w.st.WorkerSeen(now); err != nil {
-		log.Printf("worker: %v", err)
-		return 1
+	if w.runner().TickOnce(ctx) {
+		return 0
 	}
-	if n, err := w.st.Requeue(now); err != nil {
-		log.Printf("requeue: %v", err)
-	} else if n > 0 {
-		log.Printf("requeued %d job(s) whose worker stopped", n)
+	return 1
+}
+
+// job adapts a job that writes its output and returns an exit code.
+func (w *worker) job(f func(j *store.Job, sc watch.Schedule, out io.Writer) int) jobs.Handler {
+	return func(_ context.Context, j *store.Job, sc watch.Schedule) (string, bool) {
+		var buf bytes.Buffer
+		code := f(j, sc, &buf)
+		return buf.String(), code == 0
 	}
-	if w.key != nil {
-		if err := w.st.SetMeta("worker_pubkey", w.key.PublicHex()); err != nil {
-			log.Printf("worker key: %v", err)
-		}
-	}
-	w.credentials() // report what is in use, for the panel
-	sc, err := w.schedule(now)
+}
+
+func (w *worker) check(_ *store.Job, sc watch.Schedule, buf io.Writer) int {
+	extra, err := w.st.WebProducts()
 	if err != nil {
-		log.Printf("schedule: %v", err)
+		fmt.Fprintf(buf, "web products: %v\n", err)
 		return 1
 	}
-	if err := w.queueDue(sc, now); err != nil {
-		log.Printf("queue: %v", err)
+	mute := sc.Muted(w.now())
+	cfg, _ := w.credentials()
+	ns, web := w.channelNotifiers("alerts")
+	if web && len(ns) == 0 {
+		// channels exist on the panel but none takes alerts: hold them (as when muted)
+		// instead of marking them sent to nobody
+		fmt.Fprintln(buf, "no channel is set to receive alerts: alerts held")
+		mute = true
 	}
-	code := 0
-	for ctx.Err() == nil {
-		j, err := w.st.Claim(w.now().UTC(), workerLease)
-		if err != nil {
-			log.Printf("claim: %v", err)
-			return 1
-		}
-		if j == nil {
-			break
-		}
-		if c := w.run(j, sc); c != 0 {
-			code = c
-		}
+	var out bytes.Buffer
+	code := watch.Check(cfg, w.st, watch.Options{Extra: extra, Mute: mute, Notifiers: ns}, &out, &out)
+	buf.Write(out.Bytes())
+	if code != 0 {
+		w.failureNotice(out.String(), w.now(), sc.Loc())
 	}
 	return code
 }
 
-// schedule reads the schedule, writing the default (the old cron's) the first time.
-func (w *worker) schedule(now time.Time) (watch.Schedule, error) {
-	sc, ok, err := w.st.Schedule()
-	if err != nil || ok {
-		return sc, err
+func (w *worker) summary(_ *store.Job, sc watch.Schedule, buf io.Writer) int {
+	ns, web := w.channelNotifiers("summary")
+	if web && len(ns) == 0 {
+		fmt.Fprintln(buf, "no channel is set to receive the summary")
+		return 0
 	}
-	sc = watch.DefaultSchedule(w.cfg)
-	return sc, w.st.SaveSchedule(sc, "install", sc.Describe(), now)
-}
-
-func (w *worker) queueDue(sc watch.Schedule, now time.Time) error {
-	last, err := w.st.LastCheck()
-	if err != nil {
-		return err
-	}
-	seenSummary, err := w.st.HasKind("summary")
-	if err != nil {
-		return err
-	}
-	due := sc.WhatIsDue(now, last.At, !seenSummary)
-	if !due.CheckSlot.IsZero() {
-		key := "check@" + due.CheckSlot.UTC().Format(time.RFC3339)
-		if err := w.st.Enqueue("check", key, "schedule", due.CheckSlot, now); err == nil {
-			log.Printf("queued check for %s", due.CheckSlot.In(sc.Loc()).Format("2006-01-02 15:04"))
-		} else if !errors.Is(err, store.ErrQueued) {
-			return err
-		}
-	}
-	if due.SummaryDate != "" {
-		if err := w.st.Enqueue("summary", "summary@"+due.SummaryDate, "schedule", now, now); err != nil && !errors.Is(err, store.ErrQueued) {
-			return err
-		}
-	} else if sc.Summary && !seenSummary && !now.Before(sc.SummaryAt(now)) {
-		// first start after today's summary hour: the old cron may have sent it; mark the day done
-		key := "summary@" + sc.SummaryAt(now).Format("2006-01-02")
-		if err := w.st.MarkDone("summary", key, "skipped: first start of the worker after the summary hour", now); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// run executes one job and records its result.
-func (w *worker) run(j *store.Job, sc watch.Schedule) int {
-	var buf bytes.Buffer
-	code := 0
-	switch j.Kind {
-	case "check":
-		extra, err := w.st.WebProducts()
-		if err != nil {
-			fmt.Fprintf(&buf, "web products: %v\n", err)
-			code = 1
-			break
-		}
-		mute := sc.Muted(w.now())
-		cfg, _ := w.credentials()
-		ns, web := w.channelNotifiers("alerts")
-		if web && len(ns) == 0 {
-			// channels exist on the panel but none takes alerts: hold them (as when muted)
-			// instead of marking them sent to nobody
-			fmt.Fprintln(&buf, "no channel is set to receive alerts: alerts held")
-			mute = true
-		}
-		code = watch.Check(cfg, w.st, watch.Options{Extra: extra, Mute: mute, Notifiers: ns}, &buf, &buf)
-		if code != 0 {
-			w.failureNotice(buf.String(), w.now(), sc.Loc())
-		}
-	case "test_credential":
-		code = w.testCredential(j.Payload, &buf)
-	case "test_channel":
-		code = w.testChannel(j.Payload, j.CreatedBy, &buf)
-	case "import_channels":
-		code = w.importChannels(j.CreatedBy, &buf)
-	case "summary":
-		ns, web := w.channelNotifiers("summary")
-		if web && len(ns) == 0 {
-			fmt.Fprintln(&buf, "no channel is set to receive the summary")
-			break
-		}
-		code = watch.DailySummary(w.cfg, w.st, false, sc.Loc(), ns, &buf, &buf)
-	default:
-		fmt.Fprintf(&buf, "unknown job kind %q\n", j.Kind)
-		code = 1
-	}
-	res := strings.TrimSpace(buf.String())
-	if len(res) > resultMax {
-		res = res[:resultMax] + "…"
-	}
-	log.Printf("job %d %s (%s): exit %d: %s", j.ID, j.Kind, j.CreatedBy, code, firstLines(res, 3))
-	if err := w.st.Finish(j.ID, code == 0, res, w.now().UTC()); err != nil {
-		log.Printf("finish job %d: %v", j.ID, err)
-		return 1
-	}
-	return code
+	return watch.DailySummary(w.cfg, w.st, false, sc.Loc(), ns, buf, buf)
 }
 
 // credentials opens the credentials saved on the panel and returns the config that uses
 // them; it also tells the panel, per service, what is in use (web, env, none).
 func (w *worker) credentials() (*watch.Config, map[string]string) {
-	creds := map[string]string{}
+	opened := map[string]string{}
 	if w.key != nil {
 		sealed, err := w.st.SealedCredentials()
 		if err != nil {
 			log.Printf("credentials: %v", err)
 		}
 		for svc, s := range sealed {
-			v, err := w.key.OpenBound(s, watch.CredentialBinding(svc))
+			v, err := w.key.OpenBound(s, creds.Binding(svc))
 			if err != nil {
 				log.Printf("credential %s: %v", svc, err)
 				continue
 			}
-			creds[svc] = v
+			opened[svc] = v
 		}
 	}
-	cfg, inUse := w.cfg.WithCredentials(creds)
+	cfg, inUse := w.cfg.WithCredentials(opened)
 	for svc, u := range inUse {
-		if err := w.st.SetMeta("cred_in_use_"+svc, u); err != nil {
+		if err := w.st.SetInUse(svc, u); err != nil {
 			log.Printf("credentials: %v", err)
 		}
 	}
@@ -274,7 +208,7 @@ func (w *worker) testCredential(service string, out io.Writer) int {
 		fmt.Fprintf(out, "no %s credential saved\n", service)
 		return 1
 	}
-	secret, err := w.key.OpenBound(sealed[service], watch.CredentialBinding(service))
+	secret, err := w.key.OpenBound(sealed[service], creds.Binding(service))
 	if err != nil {
 		fmt.Fprintf(out, "%s: %v\n", service, err)
 		return 1
@@ -291,12 +225,4 @@ func (w *worker) testCredential(service string, out io.Writer) int {
 		return 1
 	}
 	return 0
-}
-
-func firstLines(s string, n int) string {
-	ls := strings.SplitN(s, "\n", n+1)
-	if len(ls) > n {
-		ls = ls[:n]
-	}
-	return strings.Join(ls, " | ")
 }

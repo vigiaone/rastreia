@@ -1,18 +1,26 @@
 package watch
 
 import (
-	"crypto/tls"
+	"context"
 	"fmt"
-	"mime"
-	"net"
-	"net/smtp"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
 )
 
-// Notifier sends alerts to one channel, configured in [notifiers.<name>].
+// Channel kinds, their fields and transports are goweb/notify's; what cve-watch adds is
+// the text: how findings and summaries read on each kind. A new kind is a Kind in goweb
+// plus a case in Channel.Send below.
+
+func init() {
+	notify.SetDefault("mattermost", "username", "cve-watch")
+	notify.SetDefault("email", "subject_prefix", "[cve-watch]")
+}
+
+// Notifier sends alerts to one channel.
 type Notifier interface {
 	Name() string
 	Send(findings []*Finding) error
@@ -20,100 +28,179 @@ type Notifier interface {
 	SendText(subject, text, key string) error
 }
 
-var notifierKinds = map[string]func(Table) Notifier{
-	"mastodon":   func(c Table) Notifier { return &Mastodon{c} },
-	"mattermost": func(c Table) Notifier { return &Mattermost{c} },
-	"email":      func(c Table) Notifier { return &Email{c} },
+// Channel formats cve-watch's messages for one channel and hands them to its transport.
+type Channel struct {
+	kind string
+	v    notify.Values
+	t    notify.Transport
+	err  error // a channel that could not be built fails every send with this
 }
 
-// Notifiers builds the enabled notifiers, in a stable order.
+// NewChannel makes the notifier of a channel from its values (secrets already opened).
+func NewChannel(kind string, v notify.Values) (Notifier, error) {
+	k, ok := notify.KindByName(kind)
+	if !ok {
+		return nil, fmt.Errorf("no notifier for kind %q", kind)
+	}
+	notify.UserAgent = userAgent() // Version is set by main before any channel is built
+	return &Channel{kind: kind, v: v, t: k.New(v)}, nil
+}
+
+// BuildNotifiers builds the enabled notifiers of config.toml, in a stable order. One whose
+// secret is missing fails when it sends, as before.
 func (c *Config) BuildNotifiers() []Notifier {
 	var out []Notifier
 	for _, name := range []string{"mastodon", "mattermost", "email"} {
-		if t, ok := c.Notifiers[name]; ok && t.Enabled() {
-			out = append(out, notifierKinds[name](t))
+		t, ok := c.Notifiers[name]
+		if !ok || !t.Enabled() {
+			continue
 		}
+		v, err := FromConfig(name, t)
+		if err != nil {
+			out = append(out, &Channel{kind: name, err: err})
+			continue
+		}
+		n, err := NewChannel(name, v)
+		if err != nil {
+			out = append(out, &Channel{kind: name, err: err})
+			continue
+		}
+		out = append(out, n)
 	}
 	return out
 }
 
-// ---------------------------------------------------------------- Mastodon
-
-// Mastodon posts one status per finding (a direct message by default).
-type Mastodon struct{ cfg Table }
-
-func (m *Mastodon) Name() string { return "mastodon" }
-
-func cut(s string, n int) string {
-	r := []rune(s)
-	if len(r) > n {
-		return string(r[:n])
+// FromConfig reads a [notifiers.<kind>] table of config.toml as channel values, with its
+// *_env secrets read from the environment: what the legacy notifiers and "import from
+// config.toml" use.
+func FromConfig(kind string, t Table) (notify.Values, error) {
+	k, ok := notify.KindByName(kind)
+	if !ok {
+		return nil, fmt.Errorf("unknown notifier %q", kind)
 	}
-	return s
-}
-
-func (m *Mastodon) Send(findings []*Finding) error {
-	instance := strings.TrimRight(m.cfg.Str("instance", ""), "/")
-	token, err := m.cfg.Secret("token")
-	if err != nil {
-		return err
-	}
-	mention := m.cfg.Str("mention", "")
-	limit := m.cfg.Int("max_chars", 500)
-	markdown := m.cfg.Bool("markdown", false)
-	for i, f := range findings {
-		var text string
-		if markdown {
-			head := ""
-			if mention != "" {
-				head = mention + "\n\n"
+	values := notify.Values{}
+	for _, f := range k.Fields {
+		switch f.Type {
+		case notify.FSecret:
+			if t.Str(f.Key+"_env", "") == "" {
+				continue
 			}
-			text = head + FormatMarkdown(f, limit-runeLen(head))
-		} else {
-			head := Headline(f) + "\n\n"
-			if mention != "" {
-				head = mention + " " + head
+			v, err := t.Secret(f.Key)
+			if err != nil {
+				return nil, err
 			}
-			text = head + FormatItem(f, limit, limit-runeLen(head))
-		}
-		data := map[string]string{"status": cut(text, limit), "visibility": m.cfg.Str("visibility", "direct"), "language": "en"}
-		if markdown {
-			data["content_type"] = "text/markdown"
-		}
-		if _, _, err := do(instance+"/api/v1/statuses", req{method: "POST", data: data,
-			headers: map[string]string{"Authorization": "Bearer " + token, "Idempotency-Key": "cve-watch-" + f.ID}}); err != nil {
-			return err
-		}
-		if i < len(findings)-1 {
-			sleep(time.Second)
+			values[f.Key] = v
+		case notify.FBool:
+			if t.Bool(f.Key, false) {
+				values[f.Key] = "1"
+			}
+		case notify.FInt:
+			if _, ok := t[f.Key]; ok {
+				values[f.Key] = strconv.Itoa(t.Int(f.Key, 0))
+			}
+		case notify.FEmails:
+			values[f.Key] = strings.Join(t.Strings(f.Key, nil), "\n")
+		default:
+			if v := t.Str(f.Key, ""); v != "" {
+				values[f.Key] = v
+			}
 		}
 	}
-	return nil
+	if kind == "email" {
+		if _, set := values["subject_prefix"]; !set {
+			values["subject_prefix"] = "[cve-watch]"
+		}
+		if !t.Bool("starttls", true) { // not a panel field; config.toml could turn it off
+			values["starttls"] = "0"
+		}
+	}
+	return values, nil
 }
 
-func (m *Mastodon) SendText(subject, text, key string) error {
-	instance := strings.TrimRight(m.cfg.Str("instance", ""), "/")
-	token, err := m.cfg.Secret("token")
-	if err != nil {
-		return err
+// Name is the kind.
+func (c *Channel) Name() string { return c.kind }
+
+// Send sends alerts: one post per finding on Mastodon, one message per run elsewhere.
+func (c *Channel) Send(findings []*Finding) error {
+	if c.err != nil {
+		return c.err
 	}
-	status := text
-	if mention := m.cfg.Str("mention", ""); mention != "" {
-		status = mention + " " + text
+	ctx := context.Background()
+	switch c.kind {
+	case "mastodon":
+		mention := c.v.Str("mention", "")
+		limit := c.v.Int("max_chars", 500)
+		markdown := c.v.Bool("markdown")
+		for i, f := range findings {
+			var text string
+			if markdown {
+				head := ""
+				if mention != "" {
+					head = mention + "\n\n"
+				}
+				text = head + FormatMarkdown(f, limit-runeLen(head))
+			} else {
+				head := Headline(f) + "\n\n"
+				if mention != "" {
+					head = mention + " " + head
+				}
+				text = head + FormatItem(f, limit, limit-runeLen(head))
+			}
+			if err := c.t.Send(ctx, notify.Message{Subject: f.ID, Text: text, Markdown: markdown, Language: "en", Key: "cve-watch-" + f.ID}); err != nil {
+				return err
+			}
+			if i < len(findings)-1 {
+				sleep(time.Second)
+			}
+		}
+		return nil
+	case "mattermost":
+		items := make([]string, len(findings))
+		for i, f := range findings {
+			items[i] = MMEscape(FormatItem(f, 500, 0))
+		}
+		noun := "vulnerabilities"
+		if len(findings) == 1 {
+			noun = "vulnerability"
+		}
+		text := fmt.Sprintf("#### :rotating_light: %d critical %s\n\n%s", len(findings), noun, strings.Join(items, "\n\n"))
+		return c.t.Send(ctx, notify.Message{Subject: "alerts", Text: text})
+	case "email":
+		var ids []string
+		for _, f := range findings[:min(3, len(findings))] {
+			ids = append(ids, f.ID)
+		}
+		more := ""
+		if len(findings) > 3 {
+			more = " …"
+		}
+		items := make([]string, len(findings))
+		for i, f := range findings {
+			items[i] = FormatItem(f, 1000, 0)
+		}
+		return c.t.Send(ctx, notify.Message{Subject: fmt.Sprintf("%d critical: %s%s", len(findings), strings.Join(ids, ", "), more), Text: strings.Join(items, "\n\n") + "\n"})
 	}
-	_, _, err = do(instance+"/api/v1/statuses", req{method: "POST",
-		data:    map[string]string{"status": cut(status, m.cfg.Int("max_chars", 500)), "visibility": m.cfg.Str("visibility", "direct")},
-		headers: map[string]string{"Authorization": "Bearer " + token, "Idempotency-Key": "cve-watch-" + key}})
-	return err
+	return fmt.Errorf("%s: alerts have no format for this kind yet", c.kind)
 }
 
-// ---------------------------------------------------------------- Mattermost
+// SendText sends a plain message (summary, failure notice, test).
+func (c *Channel) SendText(subject, text, key string) error {
+	if c.err != nil {
+		return c.err
+	}
+	m := notify.Message{Subject: subject, Text: text, Key: "cve-watch-" + key}
+	switch c.kind {
+	case "mastodon":
+		if mention := c.v.Str("mention", ""); mention != "" {
+			m.Text = mention + " " + text
+		}
+	case "email":
+		m.Text = text + "\n"
+	}
+	return c.t.Send(context.Background(), m)
+}
 
-// Mattermost (or a Slack-compatible incoming webhook) gets one message per run.
-type Mattermost struct{ cfg Table }
-
-func (m *Mattermost) Name() string { return "mattermost" }
-
+// mmSpecial and bareURL: see MMEscape.
 var mmSpecial = regexp.MustCompile("([\\\\`*_{}\\[\\]()#+!|>~-])")
 
 // bareURL is a line that is only a link with no markdown in it. A line from a source
@@ -132,161 +219,11 @@ func MMEscape(text string) string {
 	return strings.Join(lines, "\n")
 }
 
-func (m *Mattermost) payload(text string) map[string]string {
-	p := map[string]string{"text": text}
-	for _, k := range []string{"channel", "username", "icon_url"} {
-		if v := m.cfg.Str(k, ""); v != "" {
-			p[k] = v
-		}
+// cut keeps the first n runes.
+func cut(s string, n int) string {
+	r := []rune(s)
+	if len(r) > n {
+		return string(r[:n])
 	}
-	return p
-}
-
-func (m *Mattermost) Send(findings []*Finding) error {
-	hook, err := m.cfg.Secret("webhook_url")
-	if err != nil {
-		return err
-	}
-	items := make([]string, len(findings))
-	for i, f := range findings {
-		items[i] = MMEscape(FormatItem(f, 500, 0))
-	}
-	noun := "vulnerabilities"
-	if len(findings) == 1 {
-		noun = "vulnerability"
-	}
-	text := fmt.Sprintf("#### :rotating_light: %d critical %s\n\n%s", len(findings), noun, strings.Join(items, "\n\n"))
-	_, _, err = do(hook, req{method: "POST", data: m.payload(text)})
-	return err
-}
-
-func (m *Mattermost) SendText(subject, text, key string) error {
-	hook, err := m.cfg.Secret("webhook_url")
-	if err != nil {
-		return err
-	}
-	_, _, err = do(hook, req{method: "POST", data: m.payload(text)})
-	return err
-}
-
-// ---------------------------------------------------------------- e-mail
-
-// Email sends one message per run over SMTP (STARTTLS on 587, implicit TLS on 465).
-type Email struct{ cfg Table }
-
-func (e *Email) Name() string { return "email" }
-
-func (e *Email) Send(findings []*Finding) error {
-	var ids []string
-	for _, f := range findings[:min(3, len(findings))] {
-		ids = append(ids, f.ID)
-	}
-	more := ""
-	if len(findings) > 3 {
-		more = " …"
-	}
-	items := make([]string, len(findings))
-	for i, f := range findings {
-		items[i] = FormatItem(f, 1000, 0)
-	}
-	return e.send(fmt.Sprintf("%d critical: %s%s", len(findings), strings.Join(ids, ", "), more), strings.Join(items, "\n\n")+"\n")
-}
-
-func (e *Email) SendText(subject, text, key string) error { return e.send(subject, text+"\n") }
-
-// headerSafe drops CR/LF so config or finding text can never add a header.
-func headerSafe(s string) string { return strings.NewReplacer("\r", "", "\n", " ").Replace(s) }
-
-func (e *Email) send(subject, body string) error {
-	c := e.cfg
-	host := c.Str("host", "")
-	port := c.Int("port", 587)
-	from := c.Str("from", "")
-	to := c.Strings("to", nil)
-	if host == "" || from == "" || len(to) == 0 {
-		return fmt.Errorf("email: host, from and to are required")
-	}
-	fromAddr, err := mailAddr(from)
-	if err != nil {
-		return err
-	}
-	var rcpts []string
-	for _, t := range to {
-		a, err := mailAddr(t)
-		if err != nil {
-			return err
-		}
-		rcpts = append(rcpts, a)
-	}
-	msg := "From: " + headerSafe(from) + "\r\n" +
-		"To: " + headerSafe(strings.Join(to, ", ")) + "\r\n" +
-		"Subject: " + mime.QEncoding.Encode("utf-8", headerSafe(c.Str("subject_prefix", "[cve-watch]")+" "+subject)) + "\r\n" +
-		"Date: " + time.Now().Format(time.RFC1123Z) + "\r\n" +
-		"MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" +
-		strings.ReplaceAll(body, "\n", "\r\n")
-
-	addr := net.JoinHostPort(host, strconv.Itoa(port))
-	tlsCfg := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
-	var conn net.Conn
-	dialer := &net.Dialer{Timeout: 30 * time.Second}
-	if port == 465 {
-		conn, err = tls.DialWithDialer(dialer, "tcp", addr, tlsCfg)
-	} else {
-		conn, err = dialer.Dial("tcp", addr)
-	}
-	if err != nil {
-		return fmt.Errorf("email: %v", err)
-	}
-	_ = conn.SetDeadline(time.Now().Add(60 * time.Second))
-	cl, err := smtp.NewClient(conn, host)
-	if err != nil {
-		conn.Close()
-		return fmt.Errorf("email: %v", err)
-	}
-	defer cl.Close()
-	if port != 465 && c.Bool("starttls", true) {
-		if err := cl.StartTLS(tlsCfg); err != nil {
-			return fmt.Errorf("email: starttls: %v", err)
-		}
-	}
-	if user := c.Str("username", ""); user != "" {
-		pass, err := c.Secret("password")
-		if err != nil {
-			return err
-		}
-		if err := cl.Auth(smtp.PlainAuth("", user, pass, host)); err != nil {
-			return fmt.Errorf("email: auth: %v", err)
-		}
-	}
-	if err := cl.Mail(fromAddr); err != nil {
-		return fmt.Errorf("email: %v", err)
-	}
-	for _, r := range rcpts {
-		if err := cl.Rcpt(r); err != nil {
-			return fmt.Errorf("email: %v", err)
-		}
-	}
-	w, err := cl.Data()
-	if err != nil {
-		return fmt.Errorf("email: %v", err)
-	}
-	if _, err := w.Write([]byte(msg)); err != nil {
-		return fmt.Errorf("email: %v", err)
-	}
-	if err := w.Close(); err != nil {
-		return fmt.Errorf("email: %v", err)
-	}
-	return cl.Quit()
-}
-
-// mailAddr takes the bare address out of "Name <addr>".
-func mailAddr(s string) (string, error) {
-	if i, j := strings.LastIndex(s, "<"), strings.LastIndex(s, ">"); i >= 0 && j > i {
-		s = s[i+1 : j]
-	}
-	s = strings.TrimSpace(s)
-	if !strings.Contains(s, "@") || strings.ContainsAny(s, "\r\n <>") {
-		return "", fmt.Errorf("email: bad address %q", s)
-	}
-	return s, nil
+	return s
 }

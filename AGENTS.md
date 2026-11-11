@@ -38,19 +38,24 @@ the same thing.
 | `notifications.go` | Settings → Notifications: channels list, form built from the kind's fields, test/on/off/delete, import, deliveries |
 | `channels_worker.go` | the worker's side: which channels get what, delivery log, test and import jobs, failure notices |
 | `credentials.go` | Settings → Credentials: seal and store (admins), test, delete; the state only, never a value |
-| `internal/seal/` | sealed box with the worker's key: the panel seals, only the worker opens |
-| `worker.go` | `cve-watch worker`: 30 s tick, queue what is due, run jobs (check, summary) |
+| `worker.go` | `cve-watch worker`: goweb's `jobs.Runner` with cve-watch's jobs (check, summary, tests, import) |
 | `products.go` | the products pages: list, form (validation, CPE search, Test), pause/delete of web products |
 | `server.go` | routes, sign-in (goweb: provider from CVE_WATCH_AUTH, events to the log), security headers, panic recovery, the panel and products pages, filters in the query string |
 | `i18n.go` | every page text in pt and en |
 | `version.go` | version `X.Y.Z-BUILD` from `VERSION` + CI build number; releases from `CHANGELOG.md` |
-| `internal/watch/` | the checker: `config.go` (config.toml, checked at load), `model.go` (`Product`, `Finding`), `sources.go` (NVD, KEV, GHSA), `enrich.go` (NVD details, Debian), `notify.go` (Mastodon, Mattermost, e-mail), `format.go` (alert text), `run.go` (`Check`, `Why`, heartbeat), `summary.go` (daily summary), `http.go` (the one HTTP helper) |
-| `internal/store/` | SQLite: schema, `Record` (one transaction per run), the Python `state.json` import, the panel's queries, web products (`products.go`) |
+| `internal/watch/` | the checker: `config.go` (config.toml, checked at load), `model.go` (`Product`, `Finding`), `sources.go` (NVD, KEV, GHSA), `enrich.go` (NVD details, Debian), `notify.go` (the text of alerts and summaries per channel kind; sending is goweb/notify's), `format.go` (alert text), `run.go` (`Check`, `Why`, heartbeat), `summary.go` (daily summary), `http.go` (the one HTTP helper) |
+| `internal/store/` | SQLite (opened with goweb/sqlitekit, with goweb's jobs, creds and notify tables embedded): schema, `Record` (one transaction per run), the Python `state.json` import, the panel's queries, web products (`products.go`) |
 | `internal/relnotes/` | copy of open/gcn/relnotes (update with its `sync.sh`, never by hand) |
 | `templates/`, `assets/` | pages; `assets/style.css` is a copy from open/gcn/ui (never edited here), `assets/cve-watch.css` is ours |
 | `config.example.toml` | example products, sources and notifiers |
-| `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels) |
+| `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb) |
 | `cve_watch/`, `tests/`, `pyproject.toml`, `contrib/` | the Python version, until it is retired |
+
+The schedule, job queue, sealed secrets, credentials store and notification transports are
+open/gcn/goweb packages (`jobs`, `seal`, `creds`, `notify`, `sqlitekit`), shared with atualiza.
+Fix or extend them there, release goweb, then `go get` it here; never copy them back. What
+messages say (`format.go`, `notify.go`) stays here. `testdata/notifier-requests.golden` pins
+the requests the notifiers send: it must not change unless the message is meant to.
 
 ## Rules a change must keep
 
@@ -63,7 +68,7 @@ the same thing.
 3. **`--dry-run` sends nothing and writes nothing** (the database is opened read-only, or in
    memory before the first real run).
 4. **Adding a product is configuration, not code.** Unknown keys and bad regexes fail at load,
-   naming the product. A new source or notifier is registered in `sources` / `notifierKinds`.
+   naming the product. A new source is registered in `sources`; a new notifier kind, see rule 10.
 5. **Lengths are characters, not bytes** (`runeLen`): Mastodon counts characters, and the alert
    must always keep its date, fix and link lines.
 6. **Third-party text is data.** Alerts defang `@` and escape markdown; pages escape everything
@@ -74,8 +79,9 @@ the same thing.
 9. **Scheduling lives in the database, never in cron.** The worker queues and runs jobs; the
    panel only writes the schedule and queues "check now", and never runs sources or notifiers
    itself (it does not hold their secrets). Job keys keep a slot from running twice (ADR 0004).
-10. **Notification kinds are declared** (`internal/watch/kinds.go`, ADR 0006): a new kind is a `Kind`
-    + its Notifier + a sample in `kindSamples`; `TestKindsContract` must pass for it. Never a page
+10. **Notification kinds are declared** in open/gcn/goweb `notify` (ADR 0006, 0007): a new kind is a
+    `Kind` + transport there, then here a case in `Channel.Send` (`internal/watch/notify.go`) and a
+    sample in `kindSamples`; `TestKindsContract` must pass for it. Never a page
     per kind. While no channel exists, config.toml's notifiers are used.
 11. **Secrets are sealed for the worker** (ADR 0005). The panel stores only sealed text and never
     shows a secret back; secrets never go in job payloads, results, logs or pages

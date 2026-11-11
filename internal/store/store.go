@@ -1,5 +1,6 @@
-// Package store keeps findings and runs in one SQLite file. The checker (cron) writes,
-// the web server only reads; WAL mode lets both use the file at once.
+// Package store keeps findings, runs and products in one SQLite file, next to goweb's
+// worker tables. The worker writes; the web server reads, and writes only what the panel
+// edits. WAL mode lets both use the file at once.
 package store
 
 import (
@@ -7,13 +8,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"strings"
 	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
-	_ "modernc.org/sqlite" // pure Go: the binary stays static (CGO_ENABLED=0)
+	"gitlab.gutocarvalho.net/open/gcn/goweb/creds"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/sqlitekit"
 )
 
 // ts is how every time is stored: UTC, second precision, so text order is time order.
@@ -80,47 +83,36 @@ CREATE TABLE IF NOT EXISTS products (
 );
 `
 
+// The worker's tables come from goweb: the schedule and job queue (jobs), sealed
+// credentials (creds), notification channels and deliveries (notify). Embedded under
+// their own names so their methods are the store's.
+type (
+	JobStore     = jobs.Store
+	CredStore    = creds.Store
+	ChannelStore = notify.Store
+)
+
 // Store is the SQLite file.
-type Store struct{ db *sql.DB }
+type Store struct {
+	db *sql.DB
+	*JobStore
+	*CredStore
+	*ChannelStore
+}
 
 // Open opens (and, unless readOnly, creates and migrates) the database.
 func Open(path string, readOnly bool) (*Store, error) {
-	q := url.Values{}
-	q.Add("_pragma", "busy_timeout(10000)")
-	if readOnly {
-		q.Set("mode", "ro")
-	} else {
-		q.Add("_pragma", "journal_mode(WAL)")
-		q.Add("_pragma", "synchronous(NORMAL)")
-	}
-	db, err := sql.Open("sqlite", "file:"+path+"?"+q.Encode())
+	db, err := sqlitekit.Open(path, readOnly, schema, jobs.Schema, creds.Schema, notify.Schema)
 	if err != nil {
 		return nil, err
 	}
-	if readOnly {
-		db.SetMaxOpenConns(4)
-	} else {
-		db.SetMaxOpenConns(1)
-		if _, err := db.Exec(schema); err != nil {
-			db.Close()
-			return nil, fmt.Errorf("%s: %v", path, err)
-		}
-		for _, q := range []string{scheduleSchema, credentialsSchema, channelsSchema} { // constant schema text
-			if _, err := db.Exec(q); err != nil {
-				db.Close()
-				return nil, fmt.Errorf("%s: %v", path, err)
-			}
-		}
-		if err := migrateProducts(db); err != nil {
+	if !readOnly {
+		if err := sqlitekit.AddColumns(db, "products", productColumns); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("%s: %v", path, err)
 		}
 	}
-	if err := db.Ping(); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("%s: %v", path, err)
-	}
-	return &Store{db}, nil
+	return &Store{db: db, JobStore: &jobs.Store{DB: db}, CredStore: &creds.Store{DB: db}, ChannelStore: &notify.Store{DB: db}}, nil
 }
 
 // Close closes the database.

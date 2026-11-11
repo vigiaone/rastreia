@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
 )
 
 // TestNotifierRequestsGolden pins exactly what the notifiers send (body and the headers that
@@ -16,12 +18,16 @@ import (
 // testdata/notifier-requests.golden; later runs must match it byte for byte.
 func TestNotifierRequestsGolden(t *testing.T) {
 	sleep = func(time.Duration) {}
+	notify.Sleep = func(time.Duration) {}
 	var got []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		var v map[string]any
 		_ = json.Unmarshal(b, &v)
 		norm, _ := json.Marshal(v) // keys sorted
+		if ua := r.Header.Get("User-Agent"); ua != userAgent() {
+			t.Errorf("User-Agent %q", ua)
+		}
 		got = append(got, r.Method+" "+r.URL.Path+" auth="+r.Header.Get("Authorization")+" idem="+r.Header.Get("Idempotency-Key")+" ctype="+r.Header.Get("Content-Type")+"\n"+string(norm))
 		w.Write([]byte(`{}`))
 	}))
@@ -37,7 +43,7 @@ func TestNotifierRequestsGolden(t *testing.T) {
 		{ID: "GHSA-x", Product: "Rancher", Summary: "short [x](y)", Severity: "critical", URLs: []string{"https://github.com/a"}, Reason: "critical"},
 	}
 	for _, md := range []bool{true, false} {
-		m := &Mastodon{Table{"instance": srv.URL, "token_env": "G_TOKEN", "mention": "@guto", "visibility": "direct", "max_chars": int64(500), "markdown": md}}
+		m := legacy(t, "mastodon", Table{"instance": srv.URL, "token_env": "G_TOKEN", "mention": "@guto", "visibility": "direct", "max_chars": int64(500), "markdown": md})
 		if err := m.Send(fs); err != nil {
 			t.Fatal(err)
 		}
@@ -45,7 +51,7 @@ func TestNotifierRequestsGolden(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mm := &Mattermost{Table{"webhook_url_env": "G_HOOK", "username": "cve-watch", "channel": "town"}}
+	mm := legacy(t, "mattermost", Table{"webhook_url_env": "G_HOOK", "username": "cve-watch", "channel": "town"})
 	if err := mm.Send(fs); err != nil {
 		t.Fatal(err)
 	}
@@ -65,4 +71,15 @@ func TestNotifierRequestsGolden(t *testing.T) {
 	if string(want) != out {
 		t.Fatalf("notifier requests changed:\n%s", out)
 	}
+}
+
+// legacy builds a config.toml notifier the way a run does.
+func legacy(t *testing.T, kind string, tab Table) Notifier {
+	t.Helper()
+	c := &Config{Notifiers: map[string]Table{kind: tab}}
+	ns := c.BuildNotifiers()
+	if len(ns) != 1 {
+		t.Fatalf("%s: %d notifiers", kind, len(ns))
+	}
+	return ns[0]
 }

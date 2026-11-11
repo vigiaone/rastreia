@@ -9,9 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/seal"
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/seal"
 )
 
 // The worker's side of notification channels. While no channel exists on the panel, the
@@ -84,7 +85,7 @@ func (w *worker) channelNotifiers(what string) (ns []watch.Notifier, web bool) {
 
 // buildChannel opens a channel's secrets and makes its notifier (wrapped to log sends).
 func (w *worker) buildChannel(c store.Channel) (watch.Notifier, error) {
-	kind, ok := watch.KindByName(c.Kind)
+	kind, ok := notify.KindByName(c.Kind)
 	if !ok {
 		return nil, fmt.Errorf("unknown kind %q", c.Kind)
 	}
@@ -103,7 +104,7 @@ func (w *worker) buildChannel(c store.Channel) (watch.Notifier, error) {
 		}
 		values[k] = v
 	}
-	n, err := kind.Build(values)
+	n, err := watch.NewChannel(kind.Name, values)
 	if err != nil {
 		return nil, err
 	}
@@ -155,11 +156,11 @@ func (w *worker) importChannels(by string, out io.Writer) int {
 		if !ok {
 			continue
 		}
-		kind, ok := watch.KindByName(name)
+		kind, ok := notify.KindByName(name)
 		if !ok {
 			continue
 		}
-		values, err := kind.FromConfig(t)
+		values, err := watch.FromConfig(name, t)
 		if err != nil {
 			fmt.Fprintf(out, "%s: %v (skipped)\n", name, err)
 			continue
@@ -167,7 +168,7 @@ func (w *worker) importChannels(by string, out io.Writer) int {
 		c := store.Channel{Kind: name, Name: importName(kind, values), Enabled: t.Enabled(),
 			Settings: map[string]string{}, Sealed: map[string]string{}, Receives: []string{"alerts", "summary"}}
 		for _, f := range kind.Fields {
-			if v, ok := values[f.Key]; ok && f.Type != watch.FSecret {
+			if v, ok := values[f.Key]; ok && f.Type != notify.FSecret {
 				c.Settings[f.Key] = v
 			}
 		}
@@ -176,7 +177,7 @@ func (w *worker) importChannels(by string, out io.Writer) int {
 			if !ok {
 				continue
 			}
-			if f.Type == watch.FSecret {
+			if f.Type == notify.FSecret {
 				if c.Sealed[f.Key], err = seal.SealBound(w.key.PublicHex(), v, kind.Binding(f.Key, c.Settings)); err != nil {
 					fmt.Fprintf(out, "%s: %v\n", name, err)
 					return 1
@@ -209,7 +210,7 @@ func sealedKeys(m map[string]string) map[string]bool {
 	return out
 }
 
-func importName(k watch.Kind, v map[string]string) string {
+func importName(k notify.Kind, v map[string]string) string {
 	switch k.Name {
 	case "mastodon":
 		host := v["instance"]

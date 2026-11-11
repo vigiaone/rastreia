@@ -8,35 +8,27 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
 )
 
 // minimal values that pass each kind's checks (the contract test fills secrets with this)
-var kindSamples = map[string]map[string]string{
+var kindSamples = map[string]notify.Values{
 	"mastodon":   {"instance": "https://bolha.example", "token": "SECRET-TOKEN-1"},
 	"mattermost": {"webhook_url": "https://chat.example/hooks/SECRET-TOKEN-1"},
 	"email":      {"host": "smtp.example", "from": "cve-watch <a@example.org>", "to": "b@example.org", "password": "SECRET-TOKEN-1", "username": "a"},
 }
 
-// Every kind keeps the same promises: texts in both languages, its sample passes, it
-// builds, secrets travel under "_" keys only, and an error never carries a secret.
+// Every usable kind (goweb/notify) has cve-watch's text: its sample passes, it builds, it
+// formats alerts, and an error never carries a secret.
 func TestKindsContract(t *testing.T) {
 	sleep = func(time.Duration) {}
+	notify.Sleep = func(time.Duration) {}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "no", 500) }))
 	defer srv.Close()
-	for _, k := range Kinds {
+	for _, k := range notify.Kinds {
 		if k.Soon {
 			continue
-		}
-		if k.About["pt"] == "" || k.About["en"] == "" {
-			t.Errorf("%s: About in both languages", k.Name)
-		}
-		for _, f := range k.Fields {
-			if f.Label["pt"] == "" || f.Label["en"] == "" {
-				t.Errorf("%s.%s: label in both languages", k.Name, f.Key)
-			}
-			if f.Type == FSelect && f.Default != "" && !strings.Contains(strings.Join(f.Options, ","), f.Default) {
-				t.Errorf("%s.%s: default not an option", k.Name, f.Key)
-			}
 		}
 		sample, ok := kindSamples[k.Name]
 		if !ok {
@@ -46,16 +38,8 @@ func TestKindsContract(t *testing.T) {
 		if len(errs) > 0 {
 			t.Fatalf("%s: sample fails: %v", k.Name, errs)
 		}
-		tab := k.Table(clean)
-		for _, f := range k.Fields {
-			if f.Type == FSecret {
-				if _, plain := tab[f.Key]; plain {
-					t.Errorf("%s.%s: secret under a plain key", k.Name, f.Key)
-				}
-			}
-		}
 		// point it at a failing server; the error must not carry the secret
-		if v, ok := clean["instance"]; ok && v != "" {
+		if _, ok := clean["instance"]; ok {
 			clean["instance"] = srv.URL
 		}
 		if _, ok := clean["webhook_url"]; ok {
@@ -64,42 +48,42 @@ func TestKindsContract(t *testing.T) {
 		if _, ok := clean["host"]; ok {
 			clean["host"], clean["port"] = "127.0.0.1", "1"
 		}
-		n, err := k.Build(clean)
+		n, err := NewChannel(k.Name, clean)
 		if err != nil {
 			t.Fatalf("%s: build: %v", k.Name, err)
 		}
-		err = n.SendText("test", "hello", "k")
-		if err == nil || strings.Contains(err.Error(), "SECRET-TOKEN-1") {
-			t.Errorf("%s: error must exist and not carry the secret: %v", k.Name, err)
+		for _, send := range []func() error{
+			func() error { return n.SendText("test", "hello", "k") },
+			func() error { return n.Send([]*Finding{{ID: "CVE-1", Product: "x", Score: 9.8}}) },
+		} {
+			if err := send(); err == nil || strings.Contains(err.Error(), "SECRET-TOKEN-1") || strings.Contains(err.Error(), "no format") {
+				t.Errorf("%s: error must exist and not carry the secret: %v", k.Name, err)
+			}
 		}
 	}
 }
 
-func TestKindChecks(t *testing.T) {
-	m, _ := KindByName("mastodon")
-	for _, bad := range []map[string]string{
-		{"instance": "http://evil.example", "token": "t"},
-		{"instance": "https://x.example", "token": "t", "max_chars": "5"},
-		{"instance": "https://x.example", "token": "t", "visibility": "everyone"},
-		{"instance": "https://x.example"},
-	} {
-		if _, errs := m.Check(bad, nil); len(errs) == 0 {
-			t.Errorf("accepted %v", bad)
-		}
+// cve-watch's own defaults on the shared kinds.
+func TestKindDefaults(t *testing.T) {
+	mm, _ := notify.KindByName("mattermost")
+	if c, _ := mm.Check(notify.Values{"webhook_url": "https://x.example/hooks/y"}, nil); c["username"] != "cve-watch" {
+		t.Errorf("mattermost username: %v", c)
 	}
-	if _, errs := m.Check(map[string]string{"instance": "https://x.example"}, map[string]bool{"token": true}); len(errs) != 0 {
-		t.Errorf("a saved secret counts as present: %v", errs)
+	e, _ := notify.KindByName("email")
+	if c, _ := e.Check(notify.Values{"host": "h", "from": "a@b.c", "to": "d@e.f"}, nil); c["subject_prefix"] != "[cve-watch]" {
+		t.Errorf("email prefix: %v", c)
 	}
-	clean, _ := m.Check(map[string]string{"instance": "https://x.example", "token": "t"}, nil)
-	if clean["visibility"] != "direct" || clean["max_chars"] != "500" {
-		t.Errorf("defaults: %v", clean)
+	v, err := FromConfig("email", Table{"host": "h", "from": "a@b.c", "to": []any{"d@e.f"}, "starttls": false})
+	if err != nil || v["subject_prefix"] != "[cve-watch]" || v["starttls"] != "0" || v["to"] != "d@e.f" {
+		t.Errorf("email from config: %v %v", v, err)
 	}
-	e, _ := KindByName("email")
-	if _, errs := e.Check(map[string]string{"host": "h", "from": "a@b.c", "to": "ok@x.y\nnot an address"}, nil); len(errs) == 0 {
-		t.Error("bad address in the list")
+	if _, err := FromConfig("mastodon", Table{"instance": "https://x", "token_env": "CVE_WATCH_UNSET_FOR_TEST"}); err == nil {
+		t.Error("a named secret that is not set fails")
 	}
-	if _, ok := KindByName("slack"); ok {
-		t.Error("a kind marked soon is not usable yet")
+	c := &Config{Notifiers: map[string]Table{"mastodon": {"instance": "https://x", "token_env": "CVE_WATCH_UNSET_FOR_TEST"}}}
+	ns := c.BuildNotifiers()
+	if len(ns) != 1 || ns[0].SendText("s", "t", "k") == nil {
+		t.Error("a notifier missing its secret is kept and fails when it sends")
 	}
 }
 

@@ -2,6 +2,7 @@ package watch
 
 import (
 	"fmt"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
 	"os"
 	"slices"
 	"strings"
@@ -141,7 +142,7 @@ func LoadConfig(path string) (*Config, error) {
 		}
 	}
 	for name, t := range c.Notifiers {
-		if _, ok := notifierKinds[name]; !ok {
+		if _, ok := notify.KindByName(name); !ok {
 			return nil, fmt.Errorf("unknown notifier [notifiers.%s]", name)
 		}
 		for k := range t {

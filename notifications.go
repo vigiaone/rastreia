@@ -9,14 +9,14 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/seal"
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/seal"
 )
 
 // Settings → Notifications: the channels alerts, summaries and failure notices go to.
-// The form of each kind is built from its declared fields (watch.Kinds); secrets are
+// The form of each kind is built from its declared fields (notify.Kinds); secrets are
 // sealed for the worker and never shown back. Administrators change channels; everyone
 // signed in sees them and the latest deliveries.
 
@@ -38,7 +38,7 @@ type channelView struct {
 }
 
 type fieldView struct {
-	watch.Field
+	notify.Field
 	Value  string
 	Saved  bool // a secret is stored
 	ErrKey string
@@ -46,7 +46,7 @@ type fieldView struct {
 
 type notificationsPage struct {
 	Channels   []channelView
-	Kinds      []watch.Kind
+	Kinds      []notify.Kind
 	Deliveries []store.Delivery
 	CanEdit    bool
 	WorkerKey  bool
@@ -57,7 +57,7 @@ type notificationsPage struct {
 }
 
 type channelFormPage struct {
-	Kind     watch.Kind
+	Kind     notify.Kind
 	ID       int64
 	Name     string
 	Enabled  bool
@@ -70,7 +70,7 @@ type channelFormPage struct {
 func (s *server) handleNotifications(w http.ResponseWriter, r *http.Request) {
 	p := s.newPage(w, r)
 	p.Nav = "settings"
-	d := notificationsPage{Kinds: watch.Kinds, CanEdit: s.user(r).Level >= auth.Admin}
+	d := notificationsPage{Kinds: notify.Kinds, CanEdit: s.user(r).Level >= auth.Admin}
 	chans, err := s.chans.Channels()
 	if err != nil {
 		s.fail(w, r, "channels", err)
@@ -110,11 +110,11 @@ func (s *server) handleNotifications(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) viewOf(c store.Channel) channelView {
 	v := channelView{Channel: c, KindLabel: c.Kind}
-	if k, ok := watch.KindByName(c.Kind); ok {
+	if k, ok := notify.KindByName(c.Kind); ok {
 		v.KindLabel = k.Label
 		for _, f := range k.Fields {
 			fv := fieldView{Field: f, Value: c.Settings[f.Key]}
-			if f.Type == watch.FSecret {
+			if f.Type == notify.FSecret {
 				fv.Value, fv.Saved = "", c.Sealed[f.Key] != ""
 			}
 			v.Fields = append(v.Fields, fv)
@@ -132,7 +132,7 @@ func (s *server) handleChannelForm(w http.ResponseWriter, r *http.Request) {
 			s.renderError(w, r, http.StatusNotFound)
 			return
 		}
-		k, ok := watch.KindByName(c.Kind)
+		k, ok := notify.KindByName(c.Kind)
 		if !ok {
 			s.renderError(w, r, http.StatusNotFound)
 			return
@@ -142,7 +142,7 @@ func (s *server) handleChannelForm(w http.ResponseWriter, r *http.Request) {
 			Receives: c.Receives, Fields: cv.Fields})
 		return
 	}
-	k, ok := watch.KindByName(q.Get("kind"))
+	k, ok := notify.KindByName(q.Get("kind"))
 	if !ok {
 		s.renderError(w, r, http.StatusNotFound)
 		return
@@ -182,7 +182,7 @@ func (s *server) handleChannelSave(w http.ResponseWriter, r *http.Request) {
 		}
 		kindName = old.Kind // the kind of a channel does not change
 	}
-	kind, ok := watch.KindByName(kindName)
+	kind, ok := notify.KindByName(kindName)
 	if !ok {
 		s.renderError(w, r, http.StatusBadRequest)
 		return
@@ -199,9 +199,9 @@ func (s *server) handleChannelSave(w http.ResponseWriter, r *http.Request) {
 	// a kept secret is bound to the destination it was saved for: if that changed, it must
 	// be typed again (else the panel could send a stored secret somewhere else)
 	for _, f := range kind.Fields {
-		if f.Type == watch.FSecret && keep[f.Key] && strings.TrimSpace(values[f.Key]) == "" &&
+		if f.Type == notify.FSecret && keep[f.Key] && strings.TrimSpace(values[f.Key]) == "" &&
 			kind.Binding(f.Key, clean) != kind.Binding(f.Key, old.Settings) {
-			errs = append(errs, watch.FieldError{Key: f.Key, Msg: "e_reenter"})
+			errs = append(errs, notify.FieldError{Key: f.Key, Msg: "e_reenter"})
 		}
 	}
 	name := strings.TrimSpace(r.PostFormValue("name"))
@@ -217,7 +217,7 @@ func (s *server) handleChannelSave(w http.ResponseWriter, r *http.Request) {
 		d := channelFormPage{Kind: kind, ID: id, Name: name, Enabled: r.PostFormValue("enabled") == "1", Receives: receives, ErrKey: formErr}
 		for _, f := range kind.Fields {
 			fv := fieldView{Field: f, Value: values[f.Key], Saved: keep[f.Key]}
-			if f.Type == watch.FSecret {
+			if f.Type == notify.FSecret {
 				fv.Value = "" // never echo a secret back
 			}
 			for _, e := range errs {
@@ -241,7 +241,7 @@ func (s *server) handleChannelSave(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			continue
 		}
-		if f.Type != watch.FSecret {
+		if f.Type != notify.FSecret {
 			c.Settings[f.Key] = v
 			continue
 		}

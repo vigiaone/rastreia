@@ -221,9 +221,9 @@ func TestScheduleStore(t *testing.T) {
 	if _, ok, err := s.Schedule(); ok || err != nil {
 		t.Fatal("no schedule yet")
 	}
-	sc := watch.Schedule{EveryHours: 3, Minute: 5, Summary: true, SummaryHour: 9, TZ: "UTC"}
+	sc := watch.Schedule{EveryHours: 3, Minute: 5, Daily: true, DailyHour: 9, TZ: "UTC"}
 	at := time.Date(2026, 11, 11, 1, 0, 0, 0, time.UTC)
-	if err := s.SaveSchedule(sc, "guto", sc.Describe(), at); err != nil {
+	if err := s.SaveSchedule(sc, "guto", sc.Describe("summary"), at); err != nil {
 		t.Fatal(err)
 	}
 	got, ok, _ := s.Schedule()

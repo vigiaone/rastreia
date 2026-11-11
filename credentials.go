@@ -7,10 +7,11 @@ import (
 	"time"
 	"unicode"
 
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/seal"
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/creds"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/seal"
 )
 
 // Settings → Credentials: the sources' API keys. The panel seals what is typed with the
@@ -106,7 +107,7 @@ func (s *server) handleCredentialSave(w http.ResponseWriter, r *http.Request) {
 			s.renderCredentials(w, r, http.StatusConflict, "", "e_no_worker_key")
 			return
 		}
-		sealed, err := seal.SealBound(pub, value, watch.CredentialBinding(svc))
+		sealed, err := seal.SealBound(pub, value, creds.Binding(svc))
 		if err != nil {
 			s.fail(w, r, "seal", err)
 			return

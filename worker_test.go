@@ -117,7 +117,7 @@ func TestWorkerManualCheck(t *testing.T) {
 
 // A fresh database whose worker starts after the summary hour: today's summary is marked
 // sent (the old cron may have sent it) and the due check still runs.
-func TestWorkerFirstStartAfterSummaryHour(t *testing.T) {
+func TestWorkerFirstStartAfterDailyHour(t *testing.T) {
 	w, _ := testWorker(t)
 	loc, _ := time.LoadLocation("America/Campo_Grande")
 	l := time.Now().In(loc)

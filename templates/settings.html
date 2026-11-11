@@ -18,7 +18,7 @@
 <div class="tiles">
   <div class="tile hl"><div class="lab">{{$T.t_every}}</div><div class="val">{{.S.EveryHours}} h</div></div>
   <div class="tile"><div class="lab">{{$T.t_next}}</div><div class="val">{{clock (index .Next 0) $tz $lang}}</div></div>
-  <div class="tile"><div class="lab">{{$T.t_summary}}</div><div class="val">{{if .S.Summary}}{{printf "%02d:00" .S.SummaryHour}}{{else}}—{{end}}</div></div>
+  <div class="tile"><div class="lab">{{$T.t_summary}}</div><div class="val">{{if .S.Daily}}{{printf "%02d:00" .S.DailyHour}}{{else}}—{{end}}</div></div>
   <div class="tile"><div class="lab">{{$T.t_worker}}</div><div class="val">{{if .Alive}}{{$T.ok}}{{else}}{{$T.down}}{{end}}</div></div>
 </div>
 
@@ -44,12 +44,12 @@
 
     <div class="field full sep">
       <label class="l">{{$T.f_summary}}</label>
-      <div class="checks"><label><input type="checkbox" name="summary" value="1"{{if .S.Summary}} checked{{end}}> {{$T.h_summary_on}}</label></div>
+      <div class="checks"><label><input type="checkbox" name="summary" value="1"{{if .S.Daily}} checked{{end}}> {{$T.h_summary_on}}</label></div>
       <div class="hint">{{$T.h_summary}}</div>
     </div>
     <div class="field">
       <label class="l" for="summary_hour">{{$T.f_summary_hour}}</label>
-      <select id="summary_hour" name="summary_hour">{{range .Hours}}<option value="{{.}}"{{if eq . $.Data.S.SummaryHour}} selected{{end}}>{{printf "%02d:00" .}}</option>{{end}}</select>
+      <select id="summary_hour" name="summary_hour">{{range .Hours}}<option value="{{.}}"{{if eq . $.Data.S.DailyHour}} selected{{end}}>{{printf "%02d:00" .}}</option>{{end}}</select>
     </div>
     <div class="field">
       <label class="l" for="tz">{{$T.f_tz}}</label>
