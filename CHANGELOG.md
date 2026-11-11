@@ -2,6 +2,12 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.10.1 — 2026-11-11
+
+### Changed
+- Products: where each one comes from reads at a glance, in filled tags of their own colour
+  (file grey, web violet, as in atualiza), apart from the outlined state tags.
+
 ## 0.10.0 — 2026-11-11
 
 ### Changed

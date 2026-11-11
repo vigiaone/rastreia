@@ -20,7 +20,7 @@
       <td><a class="pname" href="/products/form?name={{.Name | urlquery}}"><b>{{.Name}}</b></a>{{if .Note}}<br><span class="small">{{.Note}}</span>{{end}}</td>
       <td class="src">{{sources .Product.Product $T.src_kw}}</td>
       <td><a href="/?days=365&amp;product={{.Name | urlquery}}">{{.Count}}</a></td>
-      <td>{{if .Web}}<span class="pill accent">web</span>{{if .Paused}} <span class="pill warn">{{$T.paused}}</span>{{else if not .Seeded}} <span class="pill info">{{$T.first_run}}</span>{{end}}<br><span class="small">{{.UpdatedBy}} · {{day .UpdatedAt $tz $lang}}</span>{{else}}<span class="pill info">{{$T.origin_file}}</span>{{end}}</td>
+      <td>{{if .Web}}<span class="pill src src-web">web</span>{{if .Paused}} <span class="pill warn">{{$T.paused}}</span>{{else if not .Seeded}} <span class="pill info">{{$T.first_run}}</span>{{end}}<br><span class="small">{{.UpdatedBy}} · {{day .UpdatedAt $tz $lang}}</span>{{else}}<span class="pill src src-file">{{$T.origin_file}}</span>{{end}}</td>
       <td class="rowact">{{if and .Web $.Data.Editor}}
         <a href="/products/form?name={{.Name | urlquery}}">{{$T.edit}}</a>
         <form method="post" action="/products/state" class="inline">{{$csrf}}<input type="hidden" name="name" value="{{.Name}}">{{if .Paused}}<button name="op" value="resume" class="link">{{$T.resume}}</button>{{else}}<button name="op" value="pause" class="link">{{$T.pause}}</button>{{end}}</form>
@@ -35,8 +35,8 @@
 
 <div class="cat"><h2>{{$T.lg_title}}</h2><div class="rule"></div></div>
 <dl class="legend">
-  <div><dt><span class="pill info">{{$T.origin_file}}</span></dt><dd>{{$T.lg_file}}</dd></div>
-  <div><dt><span class="pill accent">web</span></dt><dd>{{$T.lg_web}}</dd></div>
+  <div><dt><span class="pill src src-file">{{$T.origin_file}}</span></dt><dd>{{$T.lg_file}}</dd></div>
+  <div><dt><span class="pill src src-web">web</span></dt><dd>{{$T.lg_web}}</dd></div>
   <div><dt><span class="pill info">{{$T.first_run}}</span></dt><dd>{{$T.lg_first_run}}</dd></div>
   <div><dt><span class="pill warn">{{$T.paused}}</span></dt><dd>{{$T.lg_paused}}</dd></div>
 </dl>
