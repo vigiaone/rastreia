@@ -233,3 +233,27 @@ func TestProductsViewAndTemplate(t *testing.T) {
 		}
 	}
 }
+
+// The CPE search uses the product's name when the search box is empty, and "use" adds a
+// found CPE to the list without searching again.
+func TestProductsCPEUse(t *testing.T) {
+	ts := testServerAs(t, "gcn", "editor")
+	v := url.Values{"action": {"cpe"}, "name": {"netbox"}}
+	_, body := post(t, ts.URL+"/products/save", v)
+	if !strings.Contains(body, `name="add_cpe" value="cpe:2.3:a:netbox:netbox"`) || !strings.Contains(body, `value="netbox"`) {
+		t.Fatal("empty search box: search by the name, offer a use button")
+	}
+	v = url.Values{"name": {"netbox"}, "cpes": {"cpe:2.3:a:x:y"}, "add_cpe": {"cpe:2.3:a:netbox:netbox"},
+		"hit_prefix": {"cpe:2.3:a:netbox:netbox"}, "hit_title": {"NetBox"}, "hit_versions": {"40"}}
+	_, body = post(t, ts.URL+"/products/save", v)
+	if !strings.Contains(body, "cpe:2.3:a:x:y\ncpe:2.3:a:netbox:netbox</textarea>") || !strings.Contains(body, ">added<") {
+		t.Fatalf("use: the CPE goes into the list and the hit shows as added:\n%s", body)
+	}
+	v.Set("add_cpe", "not a cpe")
+	if _, body = post(t, ts.URL+"/products/save", v); strings.Contains(body, "not a cpe</textarea>") {
+		t.Fatal("only well-formed CPEs are added")
+	}
+	if ps, _ := lastDB.WebProducts(); len(ps) != 0 {
+		t.Fatal("use must not save")
+	}
+}

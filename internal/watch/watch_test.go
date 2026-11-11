@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -569,5 +570,24 @@ func TestWebProductsSharedFindingAndBrokenRepo(t *testing.T) {
 	}
 	if strings.Join(r.Seeded, ",") != "Gate too" {
 		t.Fatalf("only the product whose searches answered is seeded: %v", r.Seeded)
+	}
+}
+
+func TestSearchCPERanksExactName(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var items []string
+		for i := 0; i < 5; i++ {
+			items = append(items, `{"cpe":{"cpeName":"cpe:2.3:a:acme:forgejo_helper:`+strconv.Itoa(i)+`:*:*:*:*:*:*:*","titles":[{"title":"Helper","lang":"en"}]}}`)
+		}
+		items = append(items, `{"cpe":{"cpeName":"cpe:2.3:a:forgejo:forgejo:1.0:*:*:*:*:*:*:*","titles":[{"title":"Forgejo 1.0","lang":"en"}]}}`)
+		w.Write([]byte(`{"products":[` + strings.Join(items, ",") + `]}`))
+	}))
+	defer srv.Close()
+	old := nvdCPEAPI
+	nvdCPEAPI = srv.URL
+	defer func() { nvdCPEAPI = old }()
+	hits, err := SearchCPE(context.Background(), "Forgejo", "")
+	if err != nil || len(hits) != 2 || hits[0].Prefix != "cpe:2.3:a:forgejo:forgejo" || hits[0].Title != "Forgejo" || hits[1].Versions != 5 {
+		t.Fatalf("%v %+v", err, hits)
 	}
 }

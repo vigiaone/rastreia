@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -289,9 +290,27 @@ func (s *server) handleProductSave(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), testBudget)
 	defer cancel()
+	// "use" on a CPE found by the search: add it to the list, keep the results on the page
+	if add := strings.TrimSpace(r.PostFormValue("add_cpe")); add != "" {
+		d.CPEHits = readHits(r)
+		if cpeRe.MatchString(add) && !slices.Contains(lines(d.F.CPEs), add) && len(lines(d.F.CPEs)) < maxItems {
+			d.F.CPEs = strings.TrimRight(d.F.CPEs, "\n ")
+			if d.F.CPEs != "" {
+				d.F.CPEs += "\n"
+			}
+			d.F.CPEs += add
+		}
+		s.renderForm(w, r, http.StatusOK, d)
+		return
+	}
 	switch r.PostFormValue("action") {
 	case "cpe":
-		hits, err := s.tester.SearchCPE(ctx, f.CPEQuery)
+		q := f.CPEQuery
+		if q == "" { // no search text: look the product's name up
+			q = f.Name
+			d.F.CPEQuery = q
+		}
+		hits, err := s.tester.SearchCPE(ctx, q)
 		if err != nil {
 			log.Printf("cpe search: %v", err)
 			d.ErrKey = "e_upstream"
@@ -357,6 +376,21 @@ func (s *server) handleProductSave(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("product: %s %q by %q", op, pr.Name, u.Name)
 	http.Redirect(w, r, "/products?done="+op, http.StatusSeeOther)
+}
+
+// readHits brings back the CPE search results the page carried in hidden fields, so
+// "use" does not search again. Only well-formed CPEs come back.
+func readHits(r *http.Request) []watch.CPEHit {
+	ps, ts, vs := r.PostForm["hit_prefix"], r.PostForm["hit_title"], r.PostForm["hit_versions"]
+	var out []watch.CPEHit
+	for i := 0; i < len(ps) && i < len(ts) && i < len(vs) && len(out) < 8; i++ {
+		n, err := strconv.Atoi(vs[i])
+		if err != nil || !cpeRe.MatchString(ps[i]) || utf8.RuneCountInString(ts[i]) > maxItemLen || !printable(ts[i]) {
+			continue
+		}
+		out = append(out, watch.CPEHit{Prefix: ps[i], Title: ts[i], Versions: n})
+	}
+	return out
 }
 
 // nameFree: names are unique across config.toml and the web.

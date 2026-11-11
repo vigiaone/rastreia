@@ -31,8 +31,10 @@
         <input id="cpe_query" name="cpe_query" value="{{.F.CPEQuery}}" maxlength="60" placeholder="{{$T.h_cpe_query_ph}}">
         <button type="submit" name="action" value="cpe" class="secondary" formnovalidate>{{$T.find_cpe}}</button>
       </div>
-      {{if .CPEHits}}<div class="cpehit"><span class="small">{{$T.cpe_found}}</span>
-        {{range .CPEHits}}<div><code>{{.Prefix}}</code> <span class="small">{{.Title}} · {{.Versions}} {{$T.versions}}</span></div>{{end}}</div>
+      {{if .CPEHits}}{{$cpes := .F.CPEs}}<div class="cpehit"><span class="small">{{$T.cpe_found}}</span>
+        {{range .CPEHits}}<div class="hitrow">{{if inList $cpes .Prefix}}<span class="pill ok">{{$T.cpe_added}}</span>{{else}}<button type="submit" name="add_cpe" value="{{.Prefix}}" class="secondary small-btn" formnovalidate>{{$T.cpe_use}}</button>{{end}}
+          <code>{{.Prefix}}</code> <span class="small">{{.Title}} · {{.Versions}} {{$T.versions}}</span>
+          <input type="hidden" name="hit_prefix" value="{{.Prefix}}"><input type="hidden" name="hit_title" value="{{.Title}}"><input type="hidden" name="hit_versions" value="{{.Versions}}"></div>{{end}}</div>
       {{else if .CPEEmpty}}<div class="hint">{{$T.cpe_none}}</div>{{end}}
     </div>{{end}}
 

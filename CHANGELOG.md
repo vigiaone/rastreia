@@ -2,6 +2,13 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.6.0 — 2026-11-11
+
+### Added
+- CPE search: a "use" button on each result adds that CPE to the product's list (no copying),
+  results already in the list show as added, and an empty search box searches by the product's
+  name. The product whose name matches the search comes first.
+
 ## 0.5.0 — 2026-11-11
 
 ### Added

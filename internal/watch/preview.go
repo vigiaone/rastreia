@@ -219,7 +219,18 @@ func SearchCPE(ctx context.Context, keyword, nvdKey string) ([]CPEHit, error) {
 	for _, k := range order {
 		out = append(out, *hits[k])
 	}
-	slices.SortStableFunc(out, func(a, b CPEHit) int { return b.Versions - a.Versions })
+	// the product whose name is what was asked for first, then the most versions
+	want := strings.ReplaceAll(strings.ToLower(keyword), " ", "_")
+	exact := func(h CPEHit) bool { return strings.HasSuffix(h.Prefix, ":"+want) }
+	slices.SortStableFunc(out, func(a, b CPEHit) int {
+		if ea, eb := exact(a), exact(b); ea != eb {
+			if ea {
+				return -1
+			}
+			return 1
+		}
+		return b.Versions - a.Versions
+	})
 	return out[:min(8, len(out))], nil
 }
 

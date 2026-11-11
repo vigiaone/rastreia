@@ -451,4 +451,6 @@ var funcs = template.FuncMap{
 	},
 	"t":       func(T map[string]string, key string) string { return T[key] },
 	"sources": sourcesLine,
+	// inList: is this CPE already one of the lines of the CPEs field?
+	"inList": func(text, v string) bool { return slices.Contains(lines(text), v) },
 }
