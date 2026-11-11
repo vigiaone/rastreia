@@ -2,6 +2,11 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.9.2 — 2026-11-11
+
+### Added
+- Two-step sign-in setup shows a QR code to scan, beside the key (open/gcn/goweb 0.4.0).
+
 ## 0.9.1 — 2026-11-11
 
 ### Security
