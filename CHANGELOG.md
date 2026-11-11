@@ -2,6 +2,13 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.10.2 — 2026-11-11
+
+### Changed
+- Header as in VISUAL.md: everything on the right as pills, the account and accounts too (they
+  were underlined links); the kicker says gutocarvalho.net.
+- Product origin tags use the tokens instead of fixed colours.
+
 ## 0.10.1 — 2026-11-11
 
 ### Changed
