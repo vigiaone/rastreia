@@ -199,6 +199,10 @@ func TestConfig(t *testing.T) {
 // TestFamily: the look follows CVE_WATCH_FAMILY (VISUAL.md): the accent and the "part of" link.
 func TestFamily(t *testing.T) {
 	t.Setenv("CVE_WATCH_AUTH", "none")
+	t.Setenv("CVE_WATCH_FAMILY", "")
+	if c, err := loadConfig(); err != nil || c.family != "gcn" {
+		t.Fatalf("cve-watch is a gcn app: the default look must be gcn (red), got %q %v", c.family, err)
+	}
 	tmpl, err := parseTemplates()
 	if err != nil {
 		t.Fatal(err)
