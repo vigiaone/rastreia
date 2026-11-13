@@ -26,6 +26,23 @@ sends each finding **once** to Mastodon, Mattermost and/or e-mail.
 > Until 0.2 cve-watch was Python (`cve_watch/`, still in the repository). 0.3 is the Go rewrite with the same
 > command line and `config.toml`; the first run imports the old `state.json`, so nothing is sent twice.
 
+## Contents
+
+- [Screenshots](#screenshots)
+- [Sources](#sources)
+- [Notifiers](#notifiers)
+- [Install](#install)
+- [Secrets](#secrets)
+- [Heartbeat (optional, recommended)](#heartbeat-optional-recommended)
+- [Daily summary (optional)](#daily-summary-optional)
+- [Usage](#usage)
+- [Configuring products](#configuring-products)
+- [Adding a notifier](#adding-a-notifier)
+- [State](#state)
+- [Limitations](#limitations)
+- [Testing and security](#testing-and-security)
+- [License](#license)
+
 ## Screenshots
 
 | | |
