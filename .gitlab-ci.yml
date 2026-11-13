@@ -1,4 +1,4 @@
-# Shared security stage (gitleaks, govulncheck and trivy block; the rest is informative), then
+# Shared security stage (betterleaks, govulncheck and trivy block; the rest is informative), then
 # vet, gofmt, the tests and govulncheck. On the default branch the image is published to
 # registry.gutocarvalho.net/images/cve-watch with tags X.Y.Z-BUILD (immutable, pin this one), X.Y.Z and latest.
 # The Python version (cve_watch/) keeps its tests until the Go checker replaces it in production.
