@@ -53,6 +53,23 @@ type errHTTP struct {
 
 func (e *errHTTP) Error() string { return fmt.Sprintf("HTTP %d from %s", e.code, e.at) }
 
+// errUnreachable is the network giving up (timeout, refused, DNS) after every retry.
+type errUnreachable struct{ msg string }
+
+func (e *errUnreachable) Error() string { return e.msg }
+
+// Unavailable says err is the other side being down for now (timeout, network, HTTP 429
+// or 5xx after every retry), not a mistake of ours (a bad token, a repo that does not
+// exist): the check goes on, says so, and re-scans the same window next time.
+func Unavailable(err error) bool {
+	var u *errUnreachable
+	if errors.As(err, &u) {
+		return true
+	}
+	var h *errHTTP
+	return errors.As(err, &h) && (h.code == 429 || h.code >= 500)
+}
+
 // do sends one request with the same retry rules as the Python version: a status in
 // retryOn waits 6 s × attempt and tries again; a network error waits 3 s × attempt.
 func do(rawURL string, o req) (int, []byte, error) {
@@ -129,7 +146,7 @@ func do(rawURL string, o req) (int, []byte, error) {
 		}
 		return resp.StatusCode, data, nil
 	}
-	return 0, nil, fmt.Errorf("%s: %v", Where(rawURL), redact(last, rawURL))
+	return 0, nil, &errUnreachable{fmt.Sprintf("%s: %v", Where(rawURL), redact(last, rawURL))}
 }
 
 // redact keeps a secret-bearing URL out of a network error message.
@@ -160,4 +177,12 @@ func parseTime(s string) (time.Time, error) {
 		}
 	}
 	return time.Time{}, fmt.Errorf("unknown date format %q", s)
+}
+
+// NoRetryWaits turns off the waits between retries until the returned func is called
+// (tests in other packages, which cannot reach sleep).
+func NoRetryWaits() (restore func()) {
+	old := sleep
+	sleep = func(time.Duration) {}
+	return func() { sleep = old }
 }

@@ -2,6 +2,18 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.11.0 — 2026-11-14
+
+### Changed
+- A source that is down for now (a timeout, a network error, HTTP 429 or 5xx after every retry)
+  no longer fails the check: the run ends well, the Uptime Kuma heartbeat stays up (its message
+  names the source), and the same window is searched again next time, so nothing is missed.
+  The outage still counts in the panel's source health. A mistake of ours (a bad token, a 404)
+  fails the check as before.
+- The worker sends a "source unavailable" notice when that happens, so someone looks at the
+  source: to the channels that get failure notices or, with no channel on the panel, through
+  config.toml's notifiers. The Python checker classifies outages the same way.
+
 ## 0.10.3 — 2026-11-11
 
 ### Changed

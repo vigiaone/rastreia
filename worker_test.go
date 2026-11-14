@@ -140,3 +140,32 @@ func TestWorkerFirstStartAfterDailyHour(t *testing.T) {
 		t.Fatalf("today's summary is marked, not sent: %+v", jobs)
 	}
 }
+
+// A source down for now (503): the check job ends well and a notice goes out (through
+// config.toml's notifiers, as there is no channel on the panel) so someone looks at it.
+func TestWorkerSourceUnavailableNotice(t *testing.T) {
+	w, posts := testWorker(t)
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(down.Close)
+	w.cfg.Sources["kev"]["url"] = down.URL
+	t.Cleanup(watch.NoRetryWaits())
+	w.tick(context.Background())
+	jobs, _ := w.st.Jobs(10)
+	var check *store.Job
+	for i := range jobs {
+		if jobs[i].Kind == "check" {
+			check = &jobs[i]
+		}
+	}
+	if check == nil || check.State != "done" || !strings.Contains(check.Result, "source kev unavailable") {
+		t.Fatalf("check job: %+v", jobs)
+	}
+	if *posts != 1 {
+		t.Fatalf("one notice sent, got %d posts", *posts)
+	}
+	if last, _ := w.st.LastCheck(); !last.OK {
+		t.Fatal("the run is recorded as ok")
+	}
+}

@@ -86,6 +86,7 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 	merged := map[string]*Finding{}
 	var order []string
 	var errs []string
+	var unavailable []string // sources down for now (timeout, 5xx): reported, not failed
 	sourceFailed := false
 	products := append([]*Product{}, cfg.Products...) // file products, then the web ones that run
 	var web []*Product
@@ -113,7 +114,17 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 	webFailed := map[string]bool{}
 	for _, name := range srcs {
 		found, err := sources[name](cfg.Products, since, cfg.Source(name))
-		if err != nil { // one source down must not hide the others
+		down := false
+		switch {
+		case err != nil && Unavailable(err):
+			// the source is down for now: not our failure, so the run still ends well
+			// (and says so); the window is re-scanned next time, nothing is lost
+			down = true
+			unavailable = append(unavailable, fmt.Sprintf("%s: %v", name, err))
+			sourceFailed = true
+			fmt.Fprintf(log, "source %s unavailable (re-scanned next run): %v\n", name, err)
+			found = nil
+		case err != nil: // one source down must not hide the others
 			errs = append(errs, fmt.Sprintf("%s: %v", name, err))
 			sourceFailed = true
 			fmt.Fprintf(log, "source %s failed: %v\n", name, err)
@@ -122,7 +133,18 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 		// web products one by one: a broken one (a repo that does not exist, say) fails
 		// alone, without failing the source for every product
 		for _, p := range web {
+			if down { // the source is down: do not ask it again per product
+				webFailed[p.Name] = true
+				continue
+			}
 			wf, err := sources[name]([]*Product{p}, since, cfg.Source(name))
+			if err != nil && Unavailable(err) {
+				webFailed[p.Name] = true // not seeded: its first run is not over
+				sourceFailed = true      // hold the window: re-scanned next run
+				unavailable = append(unavailable, fmt.Sprintf("web product %q: %s: %v", p.Name, name, err))
+				fmt.Fprintf(log, "web product %q: source %s unavailable (re-scanned next run): %v\n", p.Name, name, err)
+				continue
+			}
 			if err != nil {
 				webFailed[p.Name] = true
 				errs = append(errs, fmt.Sprintf("web product %q: %s: %v", p.Name, name, err))
@@ -225,8 +247,11 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 		}
 		sentOK = failures < len(notifiers) || len(notifiers) == 0
 	}
+	// the run log keeps the outages too (the panel counts them per source), but they do
+	// not make the run fail
 	res := &RunResult{At: t, Critical: critical, Silent: opt.Init, SetLastRun: !sourceFailed,
-		OK: len(errs) == 0, Errors: errs, Sources: srcs, Matched: len(merged), Products: cfg.Products}
+		OK: len(errs) == 0, Errors: append(slices.Clone(errs), unavailable...), Sources: srcs,
+		Matched: len(merged), Products: cfg.Products}
 	if sentOK && !opt.Mute { // if every notifier failed (or alerts are held), keep them unsent: the next run sends them
 		res.Marked = fresh
 	} else {
@@ -244,6 +269,9 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 	msg := strings.Join(errs, "; ")
 	if msg == "" {
 		msg = fmt.Sprintf("ok: %d new", len(fresh))
+		if len(unavailable) > 0 {
+			msg += "; unavailable, re-scanned next run: " + strings.Join(unavailable, "; ")
+		}
 	}
 	Heartbeat(HeartbeatURL(cfg, log), len(errs) == 0, msg, log)
 	return exit(errs)

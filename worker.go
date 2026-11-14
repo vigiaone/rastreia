@@ -154,6 +154,7 @@ func (w *worker) check(_ *store.Job, sc watch.Schedule, buf io.Writer) int {
 	if code != 0 {
 		w.failureNotice(out.String(), w.now(), sc.Loc())
 	}
+	w.unavailableNotice(cfg, out.String(), w.now(), sc.Loc())
 	return code
 }
 

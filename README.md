@@ -140,7 +140,10 @@ That is all: one `config.toml` and, optionally, one `env` file.
 ## Heartbeat (optional, recommended)
 
 A security watcher that dies quietly can be read as "nothing critical". With a heartbeat configured, every
-real run pings a URL: `up` on success, or `down` with the reason when a source or a notifier fails. Create a
+real run pings a URL: `up` on success, or `down` with the reason when a source or a notifier fails. A source
+that is only down for now (a timeout, a network error, HTTP 429 or 5xx after every retry) is not a failure:
+the run reports `up`, names the source in the message, and searches the same window again next time; the
+worker also sends a "source unavailable" notice. Create a
 **push monitor** in Uptime Kuma with an interval a bit longer than your schedule (e.g. 7 h for a 6 h cron),
 and export its URL. Without a `[heartbeat]` section, cve-watch runs without one.
 
@@ -172,7 +175,7 @@ cve-watch serve                                  # the panel (settings from CVE_
 
 Without `--since`, a run looks back from the previous run, with two days of overlap because NVD scores arrive
 late. The first run looks back `first_run_days`. The exit code is `0` on success and `1` when a source or a
-notifier failed. If configured, the heartbeat then reports `down` with the reason.
+notifier failed (a source that is only unavailable for now does not count: see Heartbeat). If configured, the heartbeat then reports `down` with the reason.
 
 ### Scheduling
 

@@ -252,3 +252,33 @@ func (w *worker) failureNotice(result string, at time.Time, loc *time.Location) 
 		}
 	}
 }
+
+// unavailableNotice tells the channels that a source was down (timeout, 5xx) during a
+// check that otherwise went well, so someone looks at it. Without channels on the panel
+// it goes through config.toml's notifiers, as the alerts do.
+func (w *worker) unavailableNotice(cfg *watch.Config, result string, at time.Time, loc *time.Location) {
+	var lines []string
+	for _, l := range strings.Split(result, "\n") {
+		if strings.Contains(l, " unavailable (re-scanned next run): ") {
+			lines = append(lines, "- "+l)
+		}
+	}
+	if len(lines) == 0 {
+		return
+	}
+	if len(lines) > 8 {
+		lines = append(lines[:8], "- …")
+	}
+	ns, web := w.channelNotifiers("failures")
+	if !web {
+		ns = cfg.BuildNotifiers()
+	}
+	text := fmt.Sprintf("⚠️ cve-watch: a source did not answer in the check of %s. The check finished anyway and "+
+		"will search the same period again next time; check the source if it keeps happening:\n%s",
+		at.In(loc).Format("2006-01-02 15:04"), strings.Join(lines, "\n"))
+	for _, n := range ns {
+		if err := n.SendText("source unavailable", text, fmt.Sprintf("unavailable-%d", at.Unix())); err != nil {
+			log.Printf("unavailable notice: %v", err)
+		}
+	}
+}

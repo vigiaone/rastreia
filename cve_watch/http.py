@@ -18,6 +18,15 @@ def where(url: str) -> str:
     return f"{u.scheme}://{u.netloc}"
 
 
+class SourceUnavailable(RuntimeError):
+    """The other side is down for now (timeout, network, HTTP 429/5xx after every retry),
+    not a mistake of ours: the check goes on, says so, and re-scans the window next time."""
+
+
+def unavailable(code: int) -> bool:
+    return code == 429 or code >= 500
+
+
 def request(url: str, *, data: dict | None = None, headers: dict | None = None,
             method: str | None = None, timeout: int = 30, retries: int = 3,
             retry_on: tuple[int, ...] = (403, 429, 500, 502, 503, 504)) -> tuple[int, bytes]:
@@ -37,11 +46,12 @@ def request(url: str, *, data: dict | None = None, headers: dict | None = None,
                 last = e
                 time.sleep(6 * (attempt + 1))
                 continue
-            raise RuntimeError(f"HTTP {e.code} from {where(url)}") from None
+            err = SourceUnavailable if unavailable(e.code) else RuntimeError
+            raise err(f"HTTP {e.code} from {where(url)}") from None
         except (urllib.error.URLError, TimeoutError) as e:
             last = getattr(e, "reason", e)
             time.sleep(3 * (attempt + 1))
-    raise RuntimeError(f"{where(url)}: {last}")
+    raise SourceUnavailable(f"{where(url)}: {last}")
 
 
 def get_json(url: str, **kw):

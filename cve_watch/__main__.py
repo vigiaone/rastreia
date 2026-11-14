@@ -16,7 +16,7 @@ from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from . import __version__, enrich
-from .http import request
+from .http import SourceUnavailable, request
 from .model import Finding, Product
 from .notifiers import NOTIFIERS
 from .sources import SOURCES
@@ -184,6 +184,7 @@ def main() -> int:
 
     merged: dict[str, Finding] = {}
     errors: list[str] = []
+    unavailable: list[str] = []  # sources down for now (timeout, 5xx): reported, not failed
     source_failed = False
     for name, src_cfg in cfg.get("sources", {}).items():
         if not src_cfg.get("enabled", True):
@@ -192,6 +193,10 @@ def main() -> int:
             for f in SOURCES[name](products, since, src_cfg):
                 key = next((k for k in [f.id, *f.aliases] if k in merged), f.id)
                 merged[key].merge(f) if key in merged else merged.setdefault(key, f)
+        except SourceUnavailable as e:  # down for now: not a failure, re-scanned next run
+            unavailable.append(f"{name}: {e}")
+            source_failed = True
+            print(f"source {name} unavailable (re-scanned next run): {e}", file=sys.stderr)
         except Exception as e:  # noqa: BLE001 - one source down must not hide the others
             errors.append(f"{name}: {e}")
             source_failed = True
@@ -234,7 +239,10 @@ def main() -> int:
     record_run(state, now, not errors)
     save_state(state_path, state)
 
-    heartbeat(hb, not errors, "; ".join(errors) or f"ok: {len(fresh)} new")
+    msg = f"ok: {len(fresh)} new"
+    if unavailable:
+        msg += "; unavailable, re-scanned next run: " + "; ".join(unavailable)
+    heartbeat(hb, not errors, "; ".join(errors) or msg)
     return 1 if errors else 0
 
 

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -624,5 +625,113 @@ func TestMuteHoldsThenSends(t *testing.T) {
 	Check(cfg, st, Options{}, &out, &log)
 	if posts != 1 || len(st.seen) != 1 {
 		t.Fatalf("after the mute: posts %d", posts)
+	}
+}
+
+// A source that is down for now (5xx, timeout) does not fail the run: the heartbeat says
+// up, the outage is logged and kept in the run log, and the window is re-scanned next
+// time. A mistake of ours (a 404) still fails it.
+func TestCheckSourceUnavailableIsNotAFailure(t *testing.T) {
+	sleep = func(time.Duration) {}
+	status, beats := http.StatusServiceUnavailable, []string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/kev":
+			http.Error(w, "down", status)
+		case "/push":
+			beats = append(beats, r.URL.Query().Get("status")+" "+r.URL.Query().Get("msg"))
+		}
+	}))
+	defer srv.Close()
+	oldKEV := kevFeed
+	kevFeed = srv.URL + "/kev"
+	defer func() { kevFeed = oldKEV }()
+	t.Setenv("TEST_PUSH_URL", srv.URL+"/push")
+	cfg := &Config{FirstRunDays: 30, Sources: map[string]Table{"kev": {}, "nvd": {"enabled": false}},
+		Enrich:    map[string]Table{"debian": {"enabled": false}},
+		Heartbeat: Table{"url_env": "TEST_PUSH_URL"},
+		Products:  []*Product{mustProduct(t, &Product{Name: "Linux kernel", KEV: []string{"^Linux Kernel"}})}}
+	st := &memState{seen: map[string]Seen{}}
+	var out, log bytes.Buffer
+
+	if code := Check(cfg, st, Options{}, &out, &log); code != 0 {
+		t.Fatalf("503 must not fail the run: code %d, log %s", code, log.String())
+	}
+	r := st.runs[0]
+	if !r.OK || r.SetLastRun || len(r.Errors) != 1 || !strings.HasPrefix(r.Errors[0], "kev: HTTP 503") {
+		t.Fatalf("run: ok %v, set last run %v, errors %v", r.OK, r.SetLastRun, r.Errors)
+	}
+	if !strings.Contains(log.String(), "source kev unavailable (re-scanned next run): HTTP 503") {
+		t.Fatal(log.String())
+	}
+	if len(beats) != 1 || !strings.HasPrefix(beats[0], "up ok: 0 new; unavailable") {
+		t.Fatalf("heartbeat: %v", beats)
+	}
+
+	status = http.StatusNotFound
+	log.Reset()
+	if code := Check(cfg, st, Options{}, &out, &log); code != 1 || st.runs[1].OK {
+		t.Fatalf("404 is ours to fix and fails the run: code %d", code)
+	}
+	if !strings.Contains(log.String(), "source kev failed: HTTP 404") || !strings.HasPrefix(beats[1], "down ") {
+		t.Fatalf("log %s, beats %v", log.String(), beats)
+	}
+}
+
+func TestUnavailable(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{&errHTTP{503, "x"}, true}, {&errHTTP{500, "x"}, true}, {&errHTTP{429, "x"}, true},
+		{&errHTTP{401, "x"}, false}, {&errHTTP{404, "x"}, false},
+		{&errUnreachable{"x: timeout"}, true}, {errors.New("bad JSON"), false},
+	} {
+		if got := Unavailable(c.err); got != c.want {
+			t.Errorf("Unavailable(%v) = %v", c.err, got)
+		}
+	}
+	// the network giving up after the retries is an outage too
+	sleep = func(time.Duration) {}
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	addr := srv.URL
+	srv.Close()
+	if _, _, err := do(addr, req{retries: 1}); !Unavailable(err) {
+		t.Fatalf("refused connection: %v", err)
+	}
+}
+
+// The source answers for the file products and is down when asked for a web product:
+// the run still ends well, but the window is held and the web product is not seeded.
+func TestCheckWebProductUnavailableHoldsTheWindow(t *testing.T) {
+	sleep = func(time.Duration) {}
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls > 1 {
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
+		w.Write([]byte(`{"vulnerabilities":[]}`))
+	}))
+	defer srv.Close()
+	oldKEV := kevFeed
+	kevFeed = srv.URL + "/kev"
+	defer func() { kevFeed = oldKEV }()
+	cfg := &Config{FirstRunDays: 30, Sources: map[string]Table{"kev": {}, "nvd": {"enabled": false}},
+		Enrich:   map[string]Table{"debian": {"enabled": false}},
+		Products: []*Product{mustProduct(t, &Product{Name: "Rancher", KEV: []string{"Rancher"}})}}
+	st := &memState{seen: map[string]Seen{}}
+	var out, log bytes.Buffer
+	web := &Product{Name: "Forgejo", KEV: []string{"Forgejo"}, Silent: true}
+	if code := Check(cfg, st, Options{Extra: []*Product{web}}, &out, &log); code != 0 {
+		t.Fatalf("code %d: %s", code, log.String())
+	}
+	r := st.runs[0]
+	if !r.OK || r.SetLastRun || len(r.Seeded) != 0 {
+		t.Fatalf("ok %v, set last run %v, seeded %v", r.OK, r.SetLastRun, r.Seeded)
+	}
+	if !strings.Contains(log.String(), `web product "Forgejo": source kev unavailable (re-scanned next run)`) {
+		t.Fatal(log.String())
 	}
 }

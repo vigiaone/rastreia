@@ -206,3 +206,37 @@ class NvdTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnavailableTest(unittest.TestCase):
+    """A source down for now (429/5xx, network) is SourceUnavailable; our own mistakes are not."""
+
+    def _serve(self, code):
+        import http.server
+        import threading
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                self.send_response(code)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        return f"http://127.0.0.1:{srv.server_port}/"
+
+    def test_classes(self):
+        from unittest import mock
+
+        from cve_watch import http as h
+        with mock.patch.object(h.time, "sleep"):
+            with self.assertRaises(h.SourceUnavailable):
+                h.request(self._serve(503))
+            with self.assertRaises(RuntimeError) as cm:
+                h.request(self._serve(404))
+            self.assertNotIsInstance(cm.exception, h.SourceUnavailable)
+            with self.assertRaises(h.SourceUnavailable):  # nothing listens there
+                h.request("http://127.0.0.1:9/", retries=1)
