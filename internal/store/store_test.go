@@ -286,9 +286,9 @@ func TestPendingLifecycle(t *testing.T) {
 	if at, _ := s.PendingRun(); !at.Equal(now) {
 		t.Fatal("a run that did not read them keeps the cursor")
 	}
-	// the daily summary counts them on the day they were first listed
+	// the daily summary counts them per product on the day they were first listed
 	rep, err := s.DayReport(now.Add(-time.Hour), now.Add(time.Hour))
-	if err != nil || rep.Pending != 2 {
+	if err != nil || rep.Pending["nginx"] != 2 || rep.Pending["Docker"] != 1 || len(rep.Pending) != 2 {
 		t.Fatalf("day report: %v %+v", err, rep.Pending)
 	}
 	// too old: gone

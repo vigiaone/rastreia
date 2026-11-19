@@ -3,6 +3,7 @@ package watch
 import (
 	"fmt"
 	"io"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -10,8 +11,11 @@ import (
 )
 
 // DayReport is what happened in one day: alerts sent, checks run, and how many CVEs NVD
-// has not analysed yet were first listed that day.
-type DayReport struct{ Alerts, Runs, Failed, Pending int }
+// has not analysed yet were first listed that day, per product.
+type DayReport struct {
+	Alerts, Runs, Failed int
+	Pending              map[string]int
+}
 
 var dailyDefaults = map[string]string{
 	"timezone": "UTC",
@@ -20,7 +24,7 @@ var dailyDefaults = map[string]string{
 	"incomplete": "⚠️ cve-watch could not confirm {date}: {failed} of {runs} checks failed. " +
 		"Critical problems may have been missed.",
 	"no_runs": "⚠️ cve-watch did not run on {date}. Critical problems may have been missed.",
-	"pending": "🔎 On {date} we found {count} CVEs about the watched products that NVD has not analysed yet. " +
+	"pending": "🔎 On {date} we found CVEs that NVD has not analysed yet:\n{list}\n\n" +
 		"Check on the panel whether they matter: {url}",
 	"panel_url": "", // the panel's address, for the link; empty = no link
 }
@@ -41,10 +45,32 @@ func fill(tmpl, date string, r DayReport) string {
 		"{runs}", strconv.Itoa(r.Runs), "{failed}", strconv.Itoa(r.Failed)).Replace(tmpl)
 }
 
+// pendingList is "- product: count", one per line, most first (the counts only: the panel
+// lists the CVEs).
+func pendingList(counts map[string]int) string {
+	names := make([]string, 0, len(counts))
+	for n, c := range counts {
+		if c > 0 {
+			names = append(names, n)
+		}
+	}
+	sort.Slice(names, func(i, j int) bool {
+		if counts[names[i]] != counts[names[j]] {
+			return counts[names[i]] > counts[names[j]]
+		}
+		return strings.ToLower(names[i]) < strings.ToLower(names[j])
+	})
+	lines := make([]string, len(names))
+	for i, n := range names {
+		lines[i] = "- " + n + ": " + strconv.Itoa(counts[n])
+	}
+	return strings.Join(lines, "\n")
+}
+
 // SummaryText is the daily message: how the checks went (left out when alerts were sent
-// that day: they already said it), then, when there were any, one line with how many CVEs
-// NVD has not analysed yet were first listed that day and a link to them on the panel
-// (the count only: the panel lists them). "" = nothing to say.
+// that day: they already said it), then, when there were any, how many CVEs NVD has not
+// analysed yet were first listed that day per product, and a link to the panel (counts
+// only: the panel lists them). "" = nothing to say.
 func SummaryText(r DayReport, date string, dcfg map[string]string) string {
 	var parts []string
 	if r.Alerts == 0 {
@@ -57,13 +83,13 @@ func SummaryText(r DayReport, date string, dcfg map[string]string) string {
 		}
 		parts = append(parts, fill(dcfg[key], date, r))
 	}
-	if r.Pending > 0 {
+	if list := pendingList(r.Pending); list != "" {
 		link := ""
 		if base := strings.TrimRight(dcfg["panel_url"], "/"); base != "" {
 			link = base + "/#pending"
 		}
-		line := strings.NewReplacer("{date}", date, "{count}", strconv.Itoa(r.Pending), "{url}", link).Replace(dcfg["pending"])
-		parts = append(parts, strings.TrimRight(line, " :")) // no panel_url: no dangling ": "
+		text := strings.NewReplacer("{date}", date, "{list}", list, "{url}", link).Replace(dcfg["pending"])
+		parts = append(parts, strings.TrimRight(text, " :")) // no panel_url: no dangling ": "
 	}
 	return strings.Join(parts, "\n\n")
 }

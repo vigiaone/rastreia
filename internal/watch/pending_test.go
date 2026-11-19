@@ -142,22 +142,23 @@ func TestMentioned(t *testing.T) {
 	}
 }
 
-// The daily summary adds one line with how many CVEs NVD has not analysed yet were first
-// listed that day and a link to the panel: the count only, even on a day with alerts.
-func TestSummaryPendingLine(t *testing.T) {
+// The daily summary says, per product, how many CVEs NVD has not analysed yet were first
+// listed that day, and links to the panel: counts only, even on a day with alerts.
+func TestSummaryPendingCounts(t *testing.T) {
 	d := dailyConfig(map[string]string{"panel_url": "https://cve.example/"})
-	parts := strings.Split(SummaryText(DayReport{Runs: 4, Pending: 410}, "18/11/2026", d), "\n\n")
-	if len(parts) != 2 || !strings.Contains(parts[0], "No critical") ||
-		parts[1] != "🔎 On 18/11/2026 we found 410 CVEs about the watched products that NVD has not analysed yet. Check on the panel whether they matter: https://cve.example/#pending" {
-		t.Fatalf("%q", parts)
+	s := SummaryText(DayReport{Runs: 4, Pending: map[string]int{"nginx": 16, "Linux kernel": 291, "PHP": 20, "NetBox": 0}}, "18/11/2026", d)
+	want := "🔎 On 18/11/2026 we found CVEs that NVD has not analysed yet:\n- Linux kernel: 291\n- PHP: 20\n- nginx: 16\n\n" +
+		"Check on the panel whether they matter: https://cve.example/#pending"
+	if parts := strings.SplitN(s, "\n\n", 2); len(parts) != 2 || !strings.Contains(parts[0], "No critical") || parts[1] != want {
+		t.Fatalf("%q", s)
 	}
-	if s := SummaryText(DayReport{Alerts: 1, Runs: 1, Pending: 2}, "x", d); !strings.HasPrefix(s, "🔎") {
+	if s := SummaryText(DayReport{Alerts: 1, Runs: 1, Pending: map[string]int{"Go": 2}}, "x", d); !strings.HasPrefix(s, "🔎") {
 		t.Fatalf("a day with alerts still says it: %q", s)
 	}
 	if s := SummaryText(DayReport{Alerts: 1, Runs: 1}, "x", d); s != "" {
 		t.Fatal("alerts and nothing pending: no summary")
 	}
-	if s := SummaryText(DayReport{Alerts: 1, Pending: 1}, "x", dailyConfig(nil)); strings.Contains(s, "http") || strings.HasSuffix(s, ":") {
+	if s := SummaryText(DayReport{Alerts: 1, Pending: map[string]int{"Go": 1}}, "x", dailyConfig(nil)); strings.Contains(s, "http") || strings.HasSuffix(s, ":") {
 		t.Fatalf("no panel_url: %q", s)
 	}
 }
