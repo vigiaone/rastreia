@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -103,5 +104,47 @@ func TestHealthCountsFailures(t *testing.T) {
 	}
 	if _, ok := got["ghsa"]; ok {
 		t.Fatal("a source that never ran is not shown")
+	}
+}
+
+// The "not analysed by NVD yet" block: listed with NVD links, 25 a page, escaped, and
+// following the product filter (which goes back to page 1).
+func TestPanelPendingBlock(t *testing.T) {
+	ts := testServer(t)
+	now := time.Now().UTC()
+	var list []*watch.Pending
+	for i := 1; i <= 30; i++ {
+		p := &watch.Pending{ID: fmt.Sprintf("CVE-2026-9%04d", i), Products: []string{"nginx"}, Summary: "flaw",
+			Score: float64(i%10) + 0.2, Status: "Received", Published: now}
+		if i == 30 {
+			p.Products, p.Summary, p.Status = []string{"Rancher"}, `<script>alert(1)</script>`, "Awaiting Analysis"
+		}
+		list = append(list, p)
+	}
+	if err := lastDB.Record(&watch.RunResult{At: now, PendingAt: now, Pending: list}); err != nil {
+		t.Fatal(err)
+	}
+	_, body := get(t, ts.URL+"/")
+	for _, want := range []string{`id="pending"`, `href="https://nvd.nist.gov/vuln/detail/CVE-2026-90009"`, `href="/?page=2#pending"`, "9.2"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page 1: missing %q", want)
+		}
+	}
+	if strings.Count(body, "nvd.nist.gov/vuln/detail/CVE-2026-9") != 25 || strings.Contains(body, "<script>alert(1)") {
+		t.Errorf("page 1 lists 25, escaped")
+	}
+	_, body = get(t, ts.URL+"/?page=2")
+	if strings.Count(body, "nvd.nist.gov/vuln/detail/CVE-2026-9") != 5 || !strings.Contains(body, `href="/#pending"`) || strings.Contains(body, "page=3") {
+		t.Errorf("page 2: the last 5, a link back, none forward")
+	}
+	if _, body = get(t, ts.URL+"/?page=999"); strings.Count(body, "nvd.nist.gov/vuln/detail/CVE-2026-9") != 5 {
+		t.Error("a page past the end shows the last one")
+	}
+	_, body = get(t, ts.URL+"/?page=2&product=Rancher")
+	if strings.Count(body, "nvd.nist.gov/vuln/detail/CVE-2026-9") != 1 || !strings.Contains(body, "CVE-2026-90030") {
+		t.Error("product filter")
+	}
+	if strings.Contains(body, `product=Rancher&amp;page`) || strings.Contains(body, `page=2&amp;product`) {
+		t.Error("product links must go back to page 1")
 	}
 }

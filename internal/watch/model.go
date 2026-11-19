@@ -27,7 +27,7 @@ type Product struct {
 	// findings as seen instead of alerting, so adding a product sends no burst of old CVEs.
 	Silent bool `toml:"-"`
 
-	kev, include, exclude []*regexp.Regexp
+	kev, include, exclude, mention []*regexp.Regexp
 }
 
 // Compile checks the product (a name, valid regexes) and prepares it for a run.
@@ -46,8 +46,42 @@ func (p *Product) compile() error {
 	if p.include, err = compileAll(p.Name, "include", p.Include); err != nil {
 		return err
 	}
-	p.exclude, err = compileAll(p.Name, "exclude", p.Exclude)
-	return err
+	if p.exclude, err = compileAll(p.Name, "exclude", p.Exclude); err != nil {
+		return err
+	}
+	p.mention = mentions(p)
+	return nil
+}
+
+// mentions are the words that tie a CVE NVD has not analysed yet (no CPE to match) to
+// the product: its keywords and its name, or each part of a name like "QEMU / KVM".
+// Whole words only, and not after a hyphen: "nginx" matches "nginx-module" but not
+// "nginxWebUI" or "ingress-nginx".
+func mentions(p *Product) []*regexp.Regexp {
+	terms := append([]string{}, p.Keywords...)
+	for _, part := range strings.Split(p.Name, "/") {
+		terms = append(terms, part)
+	}
+	var out []*regexp.Regexp
+	seen := map[string]bool{}
+	for _, t := range terms {
+		t = strings.TrimSpace(t)
+		if t == "" || seen[strings.ToLower(t)] {
+			continue
+		}
+		seen[strings.ToLower(t)] = true
+		out = append(out, regexp.MustCompile(`(?i)(?:^|[^\w-])`+regexp.QuoteMeta(t)+`(?:$|[^\w])`))
+	}
+	return out
+}
+
+// Mentioned says whether a description names the product (see mentions) and passes
+// its include/exclude rules.
+func (p *Product) Mentioned(text string) bool {
+	if !slices.ContainsFunc(p.mention, func(re *regexp.Regexp) bool { return re.MatchString(text) }) {
+		return false
+	}
+	return p.Accepts(text)
 }
 
 func compileAll(name, field string, pats []string) ([]*regexp.Regexp, error) {
@@ -94,6 +128,26 @@ type Finding struct {
 	Updated   time.Time       // last change upstream
 	Reason    string          // why it is being sent: "new", "kev" or "critical"
 	Matched   map[string]bool // every product that found it (Product is the first)
+}
+
+// Pending is a CVE for a watched product that NVD has not analysed yet: no CPE, so the
+// alert searches cannot see it. It is only listed on the panel, never sent.
+type Pending struct {
+	ID        string
+	Products  []string // every product whose name it mentions
+	Summary   string
+	Score     float64 // the publisher's (CNA) score, when it gave one; 0 = none
+	Severity  string
+	Status    string // NVD's vulnStatus: Received, Awaiting Analysis, Undergoing Analysis
+	Published time.Time
+	Updated   time.Time
+}
+
+// Reviewed is a CVE NVD has analysed (or deferred) since: it leaves the pending list,
+// unless it scores 9 or more, which the alert searches may still miss.
+type Reviewed struct {
+	ID, Status string
+	Score      float64
 }
 
 // Critical is the alert threshold: CVSS 9+, vendor CRITICAL, or exploited in the wild.

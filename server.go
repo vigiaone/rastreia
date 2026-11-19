@@ -25,6 +25,7 @@ type reader interface {
 	Products(since time.Time) ([]store.ProductCount, error)
 	Runs(since time.Time) ([]store.Run, error)
 	LastCheck() (store.Run, error)
+	PendingCVEs(product, query string, limit, offset int) ([]store.PendingRow, int, error)
 }
 
 type server struct {
@@ -190,13 +191,20 @@ type filters struct {
 	Query   string
 	KEV     bool
 	Open    bool
+	Page    int // page of the "not analysed yet" list; 0 and 1 are the first
 }
+
+// pendingPerPage is how many CVEs not analysed yet one page lists.
+const pendingPerPage = 25
 
 func readFilters(r *http.Request) filters {
 	q := r.URL.Query()
 	f := filters{Days: 30, Product: q.Get("product"), Query: strings.TrimSpace(q.Get("q")), KEV: q.Get("kev") == "1", Open: q.Get("open") == "1"}
 	if d, err := strconv.Atoi(q.Get("days")); err == nil && slices.Contains(periods, d) {
 		f.Days = d
+	}
+	if n, err := strconv.Atoi(q.Get("page")); err == nil && n > 1 && n <= 10000 {
+		f.Page = n
 	}
 	if len([]rune(f.Query)) > 100 {
 		f.Query = string([]rune(f.Query)[:100])
@@ -207,9 +215,11 @@ func readFilters(r *http.Request) filters {
 	return f
 }
 
-// link is the panel URL with one thing changed.
+// link is the panel URL with one thing changed. Any change but the page itself goes back
+// to the first page of the "not analysed yet" list.
 func (f filters) link(change func(*filters)) string {
 	c := f
+	c.Page = 0
 	change(&c)
 	v := url.Values{}
 	if c.Days != 30 {
@@ -226,6 +236,9 @@ func (f filters) link(change func(*filters)) string {
 	}
 	if c.Open {
 		v.Set("open", "1")
+	}
+	if c.Page > 1 {
+		v.Set("page", strconv.Itoa(c.Page))
 	}
 	if len(v) == 0 {
 		return "/"
@@ -264,6 +277,13 @@ type panelData struct {
 	Last      store.Run
 	ClearURL  string
 	HasFilter bool
+	// CVEs NVD has not analysed yet: one page, the total, and the page links
+	Pending      []store.PendingRow
+	PendingTotal int
+	PendingPage  int
+	PendingPages int
+	PendingPrev  string
+	PendingNext  string
 }
 
 func (s *server) since(days int) time.Time {
@@ -338,10 +358,40 @@ func (s *server) handlePanel(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "runs", err)
 		return
 	}
+	if err := s.pendingPage(&d, f); err != nil {
+		s.fail(w, r, "pending", err)
+		return
+	}
 	d.HasFilter = f.Product != "" || f.Query != "" || f.KEV || f.Open
 	d.ClearURL = f.link(func(c *filters) { *c = filters{Days: c.Days} })
 	p.Data = d
 	s.render(w, http.StatusOK, "panel.html", p)
+}
+
+// pendingPage fills the "not analysed yet" block: the page asked for (the last one if it
+// is past the end), following the product and search filters.
+func (s *server) pendingPage(d *panelData, f filters) error {
+	page := max(f.Page, 1)
+	rows, total, err := s.db.PendingCVEs(f.Product, f.Query, pendingPerPage, (page-1)*pendingPerPage)
+	if err != nil {
+		return err
+	}
+	pages := max((total+pendingPerPage-1)/pendingPerPage, 1)
+	if page > pages {
+		page = pages
+		if rows, total, err = s.db.PendingCVEs(f.Product, f.Query, pendingPerPage, (page-1)*pendingPerPage); err != nil {
+			return err
+		}
+	}
+	d.Pending, d.PendingTotal, d.PendingPage, d.PendingPages = rows, total, page, pages
+	at := func(n int) string { return f.link(func(c *filters) { c.Page = n }) + "#pending" }
+	if page > 1 {
+		d.PendingPrev = at(page - 1)
+	}
+	if page < pages {
+		d.PendingNext = at(page + 1)
+	}
+	return nil
 }
 
 // health counts runs and failures per source (and per notifier) from the run log.

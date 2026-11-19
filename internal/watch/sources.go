@@ -25,6 +25,7 @@ type nvdCVE struct {
 	ID           string  `json:"id"`
 	Published    string  `json:"published"`
 	LastModified string  `json:"lastModified"`
+	VulnStatus   string  `json:"vulnStatus"`
 	CISAExploit  *string `json:"cisaExploitAdd"`
 	Descriptions []struct {
 		Lang  string `json:"lang"`
@@ -215,6 +216,68 @@ func fetchNVD(products []*Product, since time.Time, cfg Table) ([]*Finding, erro
 		}
 	}
 	return findings, nil
+}
+
+// pendingStatus are NVD's states before analysis. "Deferred" is left out: NVD will not
+// analyse those, and they are almost all old or third-party.
+var pendingStatus = map[string]bool{"Received": true, "Awaiting Analysis": true, "Undergoing Analysis": true}
+
+var cveID = regexp.MustCompile(`^CVE-\d{4}-\d{4,}$`)
+
+// FetchPending reads every CVE NVD changed since a time, with no product filter, and
+// keeps the ones it has not analysed yet (no CPE) whose description names a watched
+// product, whatever their score. The CPE and severity searches cannot see these (NVD
+// filters on its own analysis), so a CVE its publisher already rates 9.2 can wait days
+// unseen. It also returns the ones analysed since, so the panel can drop them. These
+// are never alerted: the panel lists them.
+func FetchPending(products []*Product, since time.Time, cfg Table) ([]*Pending, []Reviewed, error) {
+	apiKey := nvdKey(cfg)
+	t := now()
+	oldest := t.AddDate(0, 0, -cfg.Int("max_age_days", 90))
+	var pending []*Pending
+	var reviewed []Reviewed
+	for frm := since; frm.Before(t); {
+		to := frm.Add(nvdMaxWindow)
+		if to.After(t) {
+			to = t
+		}
+		params := url.Values{"lastModStartDate": {frm.UTC().Format(nvdTime)}, "lastModEndDate": {to.UTC().Format(nvdTime)}}
+		cves, err := nvdQuery(cfg.Str("url", nvdAPI), params, apiKey)
+		if err != nil {
+			return nil, nil, err
+		}
+		for i := range cves {
+			c := &cves[i]
+			if !cveID.MatchString(c.ID) || c.VulnStatus == "Rejected" {
+				continue
+			}
+			score, sev := c.score()
+			if len(c.Configurations) > 0 || !pendingStatus[c.VulnStatus] {
+				reviewed = append(reviewed, Reviewed{ID: c.ID, Status: c.VulnStatus, Score: score})
+				continue
+			}
+			published, err := parseTime(c.Published)
+			if err != nil || published.Before(oldest) {
+				continue
+			}
+			desc := c.desc()
+			var names []string
+			for _, p := range products {
+				if p.Mentioned(desc) {
+					names = append(names, p.Name)
+				}
+			}
+			if len(names) == 0 {
+				continue
+			}
+			pd := &Pending{ID: c.ID, Products: names, Summary: desc, Score: score, Severity: sev,
+				Status: c.VulnStatus, Published: published}
+			pd.Updated, _ = parseTime(c.LastModified)
+			pending = append(pending, pd)
+		}
+		frm = to
+	}
+	return pending, reviewed, nil
 }
 
 // nvdLookup fetches one CVE by id (to fill score and date for KEV-only findings).

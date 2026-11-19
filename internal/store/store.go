@@ -75,6 +75,19 @@ CREATE TABLE IF NOT EXISTS runs (
   new INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS runs_at ON runs (at);
+-- CVEs NVD has not analysed yet that name a watched product: listed on the panel, never sent
+CREATE TABLE IF NOT EXISTS pending (
+  id TEXT PRIMARY KEY,
+  products TEXT NOT NULL DEFAULT '[]',
+  summary TEXT NOT NULL DEFAULT '',
+  score REAL NOT NULL DEFAULT 0,
+  severity TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '',
+  published TEXT,
+  updated TEXT,
+  first_seen TEXT NOT NULL,
+  last_seen TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS products (
   name TEXT PRIMARY KEY,
   position INTEGER NOT NULL,
@@ -134,6 +147,60 @@ func (s *Store) LastRun() (time.Time, error) {
 		return time.Time{}, err
 	}
 	return time.Parse(ts, v)
+}
+
+// PendingRun is when CVEs NVD has not analysed yet were last read (zero = never).
+func (s *Store) PendingRun() (time.Time, error) {
+	v, err := s.meta("pending_run")
+	if err != nil || v == "" {
+		return time.Time{}, err
+	}
+	return time.Parse(ts, v)
+}
+
+// pendingKeepDays: a CVE NVD never gets to leaves the list after this.
+const pendingKeepDays = 120
+
+// recordPending stores the CVEs NVD has not analysed yet and drops the ones it has, unless
+// they score 9 or more: those stay until an alert covers them (the alert searches filter on
+// NVD's CVSS v3 severity, so a CVSS v4-only 9.2 can still be missed).
+func recordPending(tx *sql.Tx, r *watch.RunResult, at any) error {
+	for _, p := range r.Pending {
+		if _, err := tx.Exec(`
+INSERT INTO pending (id, products, summary, score, severity, status, published, updated, first_seen, last_seen)
+VALUES (?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(id) DO UPDATE SET
+  products  = excluded.products,
+  summary   = CASE WHEN excluded.summary <> '' THEN excluded.summary ELSE summary END,
+  score     = excluded.score,
+  severity  = excluded.severity,
+  status    = excluded.status,
+  published = coalesce(published, excluded.published),
+  updated   = coalesce(excluded.updated, updated),
+  last_seen = excluded.last_seen`,
+			p.ID, js(p.Products), p.Summary, p.Score, p.Severity, p.Status, fmtTime(p.Published), fmtTime(p.Updated), at, at); err != nil {
+			return fmt.Errorf("pending %s: %v", p.ID, err)
+		}
+	}
+	for _, v := range r.Reviewed {
+		q, args := `DELETE FROM pending WHERE id = ?`, []any{v.ID}
+		if v.Score >= 9.0 {
+			q, args = `UPDATE pending SET status = ?, score = max(score, ?), last_seen = ? WHERE id = ?`, []any{v.Status, v.Score, at, v.ID}
+		}
+		if _, err := tx.Exec(q, args...); err != nil {
+			return fmt.Errorf("pending %s: %v", v.ID, err)
+		}
+	}
+	if _, err := tx.Exec(`DELETE FROM pending WHERE id IN (SELECT id FROM findings)
+  OR coalesce(published, first_seen) < ?`, fmtTime(r.At.AddDate(0, 0, -pendingKeepDays))); err != nil {
+		return err
+	}
+	if r.PendingAt.IsZero() {
+		return nil
+	}
+	_, err := tx.Exec(`INSERT INTO meta (key, value) VALUES ('pending_run', ?)
+  ON CONFLICT(key) DO UPDATE SET value = excluded.value`, fmtTime(r.PendingAt))
+	return err
 }
 
 // Seen is the state of every finding when it was last sent.
@@ -219,6 +286,9 @@ ON CONFLICT(id) DO UPDATE SET
 			at, at, f.KEV, f.Critical(), reason, f.ID); err != nil {
 			return fmt.Errorf("mark %s: %v", f.ID, err)
 		}
+	}
+	if err := recordPending(tx, r, at); err != nil {
+		return err
 	}
 	if r.SetLastRun {
 		if _, err := tx.Exec(`INSERT INTO meta (key, value) VALUES ('last_run', ?)

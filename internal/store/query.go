@@ -167,3 +167,58 @@ func (s *Store) LastCheck() (Run, error) {
 	}
 	return r, runs.Err()
 }
+
+// PendingRow is one CVE NVD has not analysed yet, as the panel lists it.
+type PendingRow struct {
+	ID, Summary, Severity, Status string
+	Products                      []string
+	Score                         float64
+	Published, FirstSeen          time.Time
+}
+
+// URL is the CVE's NVD page (the id is checked when it is read: CVE-YYYY-NNNN).
+func (r PendingRow) URL() string { return "https://nvd.nist.gov/vuln/detail/" + r.ID }
+
+// StatusKey is the page text key for NVD's status.
+func (r PendingRow) StatusKey() string {
+	return "nvd_" + strings.ReplaceAll(strings.ToLower(r.Status), " ", "_")
+}
+
+// PendingCVEs lists one page of the CVEs NVD has not analysed yet, highest score first, and
+// how many there are in all. product and query narrow it like the main list.
+func (s *Store) PendingCVEs(product, query string, limit, offset int) ([]PendingRow, int, error) {
+	where, args := ` WHERE 1 = 1`, []any{}
+	if product != "" {
+		name, _ := json.Marshal(product)
+		where += ` AND instr(products, ?) > 0`
+		args = append(args, string(name))
+	}
+	if query != "" {
+		where += ` AND (instr(lower(id), lower(?)) > 0 OR instr(lower(summary), lower(?)) > 0 OR instr(lower(products), lower(?)) > 0)`
+		args = append(args, query, query, query)
+	}
+	var total int
+	if err := s.db.QueryRow(`SELECT count(*) FROM pending`+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	// where is only constant fragments; every value is a bound argument
+	rows, err := s.db.Query(`SELECT id, summary, severity, status, products, score, published, first_seen FROM pending`+where+ // #nosec G202
+		` ORDER BY score DESC, coalesce(published, first_seen) DESC, id LIMIT ? OFFSET ?`, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []PendingRow
+	for rows.Next() {
+		var r PendingRow
+		var prods string
+		var pub, first sql.NullString
+		if err := rows.Scan(&r.ID, &r.Summary, &r.Severity, &r.Status, &prods, &r.Score, &pub, &first); err != nil {
+			return nil, 0, err
+		}
+		_ = json.Unmarshal([]byte(prods), &r.Products)
+		r.Published, r.FirstSeen = parse(pub), parse(first)
+		out = append(out, r)
+	}
+	return out, total, rows.Err()
+}

@@ -241,3 +241,56 @@ func TestScheduleStore(t *testing.T) {
 		t.Fatal(seen)
 	}
 }
+
+// CVEs NVD has not analysed yet: stored, dropped once analysed below 9 or once an alert
+// covers them, kept when analysed at 9+ (the alert searches may still miss those), paged.
+func TestPendingLifecycle(t *testing.T) {
+	s, _ := open(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	pd := func(id string, score float64, products ...string) *watch.Pending {
+		return &watch.Pending{ID: id, Products: products, Summary: "s " + id, Score: score, Status: "Received", Published: now}
+	}
+	r := &watch.RunResult{At: now, PendingAt: now, Pending: []*watch.Pending{
+		pd("CVE-2026-1", 9.2, "nginx"), pd("CVE-2026-2", 5.3, "nginx"), pd("CVE-2026-3", 0, "Linux kernel"), pd("CVE-2026-4", 7.0, "nginx", "Docker")}}
+	if err := s.Record(r); err != nil {
+		t.Fatal(err)
+	}
+	if at, _ := s.PendingRun(); !at.Equal(now) {
+		t.Fatalf("cursor %v", at)
+	}
+	rows, total, err := s.PendingCVEs("", "", 2, 0)
+	if err != nil || total != 4 || len(rows) != 2 || rows[0].ID != "CVE-2026-1" || rows[1].ID != "CVE-2026-4" {
+		t.Fatalf("page 1 (highest score first): %v %d %+v", err, total, rows)
+	}
+	if rows, _, _ = s.PendingCVEs("", "", 2, 2); len(rows) != 2 || rows[1].ID != "CVE-2026-3" {
+		t.Fatalf("page 2: %+v", rows)
+	}
+	if rows, total, _ = s.PendingCVEs("Docker", "", 25, 0); total != 1 || rows[0].ID != "CVE-2026-4" || len(rows[0].Products) != 2 {
+		t.Fatalf("product filter: %+v", rows)
+	}
+	if _, total, _ = s.PendingCVEs("", "s cve-2026-3", 25, 0); total != 1 {
+		t.Fatal("search")
+	}
+	// next run: 1 analysed at 9.2 (stays), 2 analysed at 5.3 (goes), 3 alerted (goes); a
+	// failed read leaves the cursor alone
+	later := now.Add(6 * time.Hour)
+	r = &watch.RunResult{At: later, Critical: []*watch.Finding{{ID: "CVE-2026-3", Product: "Linux kernel", Score: 9.8}},
+		Reviewed: []watch.Reviewed{{ID: "CVE-2026-1", Status: "Analyzed", Score: 9.2}, {ID: "CVE-2026-2", Status: "Analyzed", Score: 5.3}}}
+	if err := s.Record(r); err != nil {
+		t.Fatal(err)
+	}
+	rows, total, _ = s.PendingCVEs("", "", 25, 0)
+	if total != 2 || rows[0].ID != "CVE-2026-1" || rows[0].Status != "Analyzed" || rows[1].ID != "CVE-2026-4" {
+		t.Fatalf("after review: %d %+v", total, rows)
+	}
+	if at, _ := s.PendingRun(); !at.Equal(now) {
+		t.Fatal("a run that did not read them keeps the cursor")
+	}
+	// too old: gone
+	if err := s.Record(&watch.RunResult{At: now.AddDate(0, 0, pendingKeepDays+1)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, total, _ = s.PendingCVEs("", "", 25, 0); total != 0 {
+		t.Fatalf("kept past %d days: %d", pendingKeepDays, total)
+	}
+}

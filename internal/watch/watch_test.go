@@ -389,6 +389,7 @@ type memState struct {
 }
 
 func (m *memState) LastRun() (time.Time, error)                 { return m.last, nil }
+func (m *memState) PendingRun() (time.Time, error)              { return time.Time{}, nil }
 func (m *memState) Seen() (map[string]Seen, error)              { return m.seen, nil }
 func (m *memState) DayReport(a, b time.Time) (DayReport, error) { return DayReport{}, nil }
 func (m *memState) Record(r *RunResult) error {

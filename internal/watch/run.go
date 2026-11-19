@@ -12,6 +12,10 @@ import (
 
 const overlap = 2 * 24 * time.Hour // re-scan a bit before the last run: NVD scores land late
 
+// pendingFirstDays is how far back the first look for CVEs NVD has not analysed goes
+// (about 1,100 changed CVEs a day, all read).
+const pendingFirstDays = 7
+
 // Seen is what was recorded the last time a finding was sent (or marked by --init).
 type Seen struct{ KEV, Critical bool }
 
@@ -28,6 +32,12 @@ type RunResult struct {
 	Sources    []string
 	Matched    int
 	Products   []*Product
+	// CVEs NVD has not analysed yet, for the panel only (never sent), and the ones it
+	// analysed since. PendingAt is when they were read; zero = the read failed, keep
+	// the cursor and try again next run.
+	Pending   []*Pending
+	Reviewed  []Reviewed
+	PendingAt time.Time
 }
 
 // State is where runs are recorded (the SQLite store).
@@ -36,6 +46,7 @@ type State interface {
 	Seen() (map[string]Seen, error)
 	Record(r *RunResult) error
 	DayReport(start, end time.Time) (DayReport, error)
+	PendingRun() (time.Time, error) // when CVEs not analysed yet were last read (zero = never)
 }
 
 // Why says why f should be sent: a "new" id, already sent but now in "kev", or now
@@ -208,12 +219,17 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 			EnrichDebian(fresh, products, cfg.Enrich["debian"], log)
 		}
 	}
+	pending, reviewed, pendingAt := readPending(cfg, st, products, t, log)
 	fmt.Fprintf(out, "since %sZ: %d matched, %d critical, %d new\n", since.UTC().Format("2006-01-02 15:04"),
 		len(merged), len(critical), len(fresh))
 
 	if opt.DryRun {
 		for _, f := range fresh {
 			fmt.Fprintf(out, "\n%s\n%s\n  sources=%s\n", Headline(f), FormatItem(f, 280, 0), strings.Join(f.SortedSources(), ","))
+		}
+		// on log, not out: out must stay what the Python version prints
+		for _, p := range pending {
+			fmt.Fprintf(log, "not analysed by NVD yet: %s %.1f %s [%s]\n", p.ID, p.Score, p.Status, strings.Join(p.Products, ", "))
 		}
 		return exit(errs)
 	}
@@ -251,7 +267,7 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 	// not make the run fail
 	res := &RunResult{At: t, Critical: critical, Silent: opt.Init, SetLastRun: !sourceFailed,
 		OK: len(errs) == 0, Errors: append(slices.Clone(errs), unavailable...), Sources: srcs,
-		Matched: len(merged), Products: cfg.Products}
+		Matched: len(merged), Products: cfg.Products, Pending: pending, Reviewed: reviewed, PendingAt: pendingAt}
 	if sentOK && !opt.Mute { // if every notifier failed (or alerts are held), keep them unsent: the next run sends them
 		res.Marked = fresh
 	} else {
@@ -275,6 +291,31 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 	}
 	Heartbeat(HeartbeatURL(cfg, log), len(errs) == 0, msg, log)
 	return exit(errs)
+}
+
+// readPending reads the CVEs NVD has not analysed yet (FetchPending). It never fails the
+// run: these are for the panel, and a failure only means the same window is read again
+// next time.
+func readPending(cfg *Config, st State, products []*Product, t time.Time, log io.Writer) ([]*Pending, []Reviewed, time.Time) {
+	if nvd, ok := cfg.Sources["nvd"]; ok && !nvd.Enabled() {
+		return nil, nil, time.Time{}
+	}
+	from, err := st.PendingRun()
+	if err != nil {
+		fmt.Fprintf(log, "state: %v\n", err)
+		return nil, nil, time.Time{}
+	}
+	if from.IsZero() {
+		from = t.AddDate(0, 0, -pendingFirstDays)
+	} else {
+		from = from.Add(-overlap)
+	}
+	pending, reviewed, err := FetchPending(products, from, cfg.Source("nvd"))
+	if err != nil {
+		fmt.Fprintf(log, "CVEs not analysed by NVD yet (panel only): read again next run: %v\n", err)
+		return nil, nil, time.Time{}
+	}
+	return pending, reviewed, t
 }
 
 // allSilent: every product that matched the finding is a new web product on its first

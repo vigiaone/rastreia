@@ -64,6 +64,33 @@
 {{end}}</div>
 {{end}}
 
+<div class="cat" id="pending"><h2>{{$T.pending}}</h2><div class="rule"></div></div>
+<p class="small hint">{{$T.pending_hint}}</p>
+<div class="card">
+{{if .Pending}}
+<table>
+  <thead><tr><th>{{$T.col_cve}}</th><th>{{$T.col_products}}</th><th>{{$T.col_score}}</th><th>{{$T.col_nvd}}</th><th>{{$T.col_published}}</th></tr></thead>
+  <tbody>
+  {{range .Pending}}
+    <tr>
+      <td>{{$u := safeURL .URL}}{{if $u}}<a class="cve" href="{{$u}}" rel="noopener noreferrer">{{.ID}}</a>{{else}}<span class="cve">{{.ID}}</span>{{end}}
+        <div class="sum"{{if .Summary}} title="{{.Summary}}"{{end}}>{{.Summary}}</div></td>
+      <td>{{join .Products ", "}}</td>
+      <td>{{if .Score}}<span class="score{{if lt .Score 9.0}} high{{end}}{{if lt .Score 7.0}} low{{end}}">{{score .Score}}</span>{{else}}<span class="small">{{$T.no_score}}</span>{{end}}</td>
+      <td>{{$st := .Status}}{{with t $T .StatusKey}}{{.}}{{else}}{{$st}}{{end}}</td>
+      <td class="v">{{day .Published $tz $lang}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+<nav class="pager" aria-label="{{$T.pending}}">
+  {{if .PendingPrev}}<a href="{{.PendingPrev}}">{{$T.page_prev}}</a>{{else}}<span></span>{{end}}
+  <span class="small">{{printf $T.page_of .PendingPage .PendingPages .PendingTotal}}</span>
+  {{if .PendingNext}}<a href="{{.PendingNext}}">{{$T.page_next}}</a>{{else}}<span></span>{{end}}
+</nav>
+{{else}}<p class="empty">{{$T.pending_none}}</p>{{end}}
+</div>
+
 <div class="cat"><h2>{{$T.lg_title}}</h2><div class="rule"></div></div>
 <dl class="legend">
   <div><dt><span class="score">9.8</span></dt><dd>{{$T.lg_score}}</dd></div>

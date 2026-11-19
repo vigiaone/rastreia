@@ -2,6 +2,23 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.12.0 — 2026-11-19
+
+### Added
+- Panel: a "Not analysed by NVD yet" block at the end, with every CVE that names a watched
+  product and that NVD has not analysed (Received, Awaiting or Undergoing Analysis, so no CPE),
+  whatever its score, highest publisher score first, 25 a page, each linked to NVD. It follows
+  the product filter and the search. These send no alert. Until NVD analyses them the alert
+  searches cannot see them: on 18/11/2026 F5 published nginx HTTP/2 and HTTP/3 CVEs rated 9.2
+  (CVSS v4) that no search returned.
+- The checker reads them once per run (every CVE NVD changed since the last read, no product
+  filter; the first read goes back 7 days) and matches the product's name, or each part of a name
+  like "QEMU / KVM", and its keywords as whole words in the description, with its include and
+  exclude rules. A CVE leaves the block when NVD analyses it below 9, when an alert covers it, or
+  after 120 days. Analysed at 9 or more, it stays. A failed read only logs and is retried next
+  run: it never fails the check nor holds the alert window. `--dry-run` lists them on stderr; its
+  stdout is unchanged (same as the Python version, which has no panel and does not read them).
+
 ## 0.11.0 — 2026-11-14
 
 ### Changed

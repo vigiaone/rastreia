@@ -43,8 +43,8 @@ the same thing.
 | `server.go` | routes, sign-in (goweb: provider from CVE_WATCH_AUTH, events to the log), security headers, panic recovery, the panel and products pages, filters in the query string |
 | `i18n.go` | every page text in pt and en |
 | `version.go` | version `X.Y.Z-BUILD` from `VERSION` + CI build number; releases from `CHANGELOG.md` |
-| `internal/watch/` | the checker: `config.go` (config.toml, checked at load), `model.go` (`Product`, `Finding`), `sources.go` (NVD, KEV, GHSA), `enrich.go` (NVD details, Debian), `notify.go` (the text of alerts and summaries per channel kind; sending is goweb/notify's), `format.go` (alert text), `run.go` (`Check`, `Why`, heartbeat), `summary.go` (daily summary), `http.go` (the one HTTP helper) |
-| `internal/store/` | SQLite (opened with goweb/sqlitekit, with goweb's jobs, creds and notify tables embedded): schema, `Record` (one transaction per run), the Python `state.json` import, the panel's queries, web products (`products.go`) |
+| `internal/watch/` | the checker: `config.go` (config.toml, checked at load), `model.go` (`Product`, `Finding`), `sources.go` (NVD, KEV, GHSA; `FetchPending`: CVEs NVD has not analysed yet, panel only), `enrich.go` (NVD details, Debian), `notify.go` (the text of alerts and summaries per channel kind; sending is goweb/notify's), `format.go` (alert text), `run.go` (`Check`, `Why`, heartbeat), `summary.go` (daily summary), `http.go` (the one HTTP helper) |
+| `internal/store/` | SQLite (opened with goweb/sqlitekit, with goweb's jobs, creds and notify tables embedded): schema, `Record` (one transaction per run), the Python `state.json` import, the `pending` table (CVEs not analysed yet), the panel's queries, web products (`products.go`) |
 | `internal/relnotes/` | copy of open/gcn/relnotes (update with its `sync.sh`, never by hand) |
 | `templates/`, `assets/` | pages; `assets/style.css` is a copy from open/gcn/ui (never edited here), `assets/cve-watch.css` is ours |
 | `config.example.toml` | example products, sources and notifiers |

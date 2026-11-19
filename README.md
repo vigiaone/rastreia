@@ -65,6 +65,13 @@ Two filters keep NVD results relevant. A CVE only counts for a CPE when that pro
 (default 90) are skipped, because NVD re-analyses old entries all the time. That cap is NVD-only: an older
 CVE still alerts when it enters CISA KEV or when its GitHub advisory is updated.
 
+**CVEs NVD has not analysed yet.** A new CVE can sit for days as *Received* or *Awaiting Analysis*: no
+CPE, and NVD's severity filter skips it, so the alert searches cannot see it even when its publisher rates
+it 9+. Each run also reads every CVE NVD changed since the last read and keeps those whose description
+names a watched product (its name, each part of a name like "QEMU / KVM", its keywords; whole words; its
+include/exclude rules apply). They are listed at the end of the panel, never alerted, and leave it when NVD
+analyses them below 9, when an alert covers them, or after 120 days.
+
 Each alert starts with why it fires now, so an old CVE does not read like a stale alert:
 
 - `critical vulnerability`: first time seen;
@@ -211,8 +218,8 @@ Use a GitHub token with no scopes: one with any scope fails the test. Decision
 ### Panel
 
 `cve-watch serve` reads the same SQLite file and serves a read-only panel in Portuguese and English: findings
-by period (today, 7 and 30 days, 6 months, 1 year), per product, with KEV, fix and Debian status and the health
-of each source. Settings are in [`.env.example`](.env.example) and a compose file in
+by period (today, 7 and 30 days, 6 months, 1 year), per product, with KEV, fix and Debian status, the health
+of each source and, at the end, the CVEs NVD has not analysed yet (25 a page). Settings are in [`.env.example`](.env.example) and a compose file in
 [`docker-compose.yml`](docker-compose.yml).
 
 **Products on the web.** Editors and administrators add products on `/products` instead of editing
@@ -277,7 +284,9 @@ on a new file to record what exists today without alerting.
 - Vendor kernels such as Proxmox's (based on Ubuntu's) are not in the Debian tracker, so the Debian line only
   applies to stock Debian systems.
 - Coverage is as good as the sources: very new CVEs may not have a CPE or a score yet. GitHub advisories and
-  KEV usually fill that gap.
+  KEV usually fill that gap, and the panel lists the ones NVD has not analysed (matched by name, so it has
+  some noise: "Docker" also catches tools that ship a Docker image).
+- Alerts use NVD's CVSS v3 severity filter: a CVE rated critical only in CVSS v4 does not alert.
 
 ## Testing and security
 
