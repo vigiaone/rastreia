@@ -3,23 +3,15 @@ package watch
 import (
 	"fmt"
 	"io"
-	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata" // the container has no zoneinfo; without this the summary falls back to UTC
 )
 
-// DayReport is what happened in one day: alerts sent, checks run, and the CVEs NVD has
-// not analysed yet first listed that day, per product.
-type DayReport struct {
-	Alerts, Runs, Failed int
-	Pending              map[string]int
-}
-
-// pendingLines is how many products the summary names; the rest go in one line.
-const pendingLines = 8
+// DayReport is what happened in one day: alerts sent, checks run, and how many CVEs NVD
+// has not analysed yet were first listed that day.
+type DayReport struct{ Alerts, Runs, Failed, Pending int }
 
 var dailyDefaults = map[string]string{
 	"timezone": "UTC",
@@ -28,10 +20,9 @@ var dailyDefaults = map[string]string{
 	"incomplete": "⚠️ cve-watch could not confirm {date}: {failed} of {runs} checks failed. " +
 		"Critical problems may have been missed.",
 	"no_runs": "⚠️ cve-watch did not run on {date}. Critical problems may have been missed.",
-	"pending": "🔎 On {date} we found {count} CVEs about {product} that NVD has not analysed yet. " +
+	"pending": "🔎 On {date} we found {count} CVEs about the watched products that NVD has not analysed yet. " +
 		"Check on the panel whether they matter: {url}",
-	"pending_more": "🔎 And CVEs not analysed yet about {count} more products: {url}",
-	"panel_url":    "", // the panel's address, for the links; empty = no link
+	"panel_url": "", // the panel's address, for the link; empty = no link
 }
 
 func dailyConfig(cfg map[string]string) map[string]string {
@@ -51,8 +42,9 @@ func fill(tmpl, date string, r DayReport) string {
 }
 
 // SummaryText is the daily message: how the checks went (left out when alerts were sent
-// that day: they already said it), then one line per product with CVEs NVD has not
-// analysed yet, first listed that day, linked to the panel. "" = nothing to say.
+// that day: they already said it), then, when there were any, one line with how many CVEs
+// NVD has not analysed yet were first listed that day and a link to them on the panel
+// (the count only: the panel lists them). "" = nothing to say.
 func SummaryText(r DayReport, date string, dcfg map[string]string) string {
 	var parts []string
 	if r.Alerts == 0 {
@@ -65,47 +57,15 @@ func SummaryText(r DayReport, date string, dcfg map[string]string) string {
 		}
 		parts = append(parts, fill(dcfg[key], date, r))
 	}
-	return strings.Join(append(parts, pendingText(r.Pending, date, dcfg)...), "\n\n")
-}
-
-// pendingText is one line per product, most CVEs first, the first pendingLines of them.
-func pendingText(counts map[string]int, date string, dcfg map[string]string) []string {
-	names := make([]string, 0, len(counts))
-	for n, c := range counts {
-		if c > 0 {
-			names = append(names, n)
+	if r.Pending > 0 {
+		link := ""
+		if base := strings.TrimRight(dcfg["panel_url"], "/"); base != "" {
+			link = base + "/#pending"
 		}
+		line := strings.NewReplacer("{date}", date, "{count}", strconv.Itoa(r.Pending), "{url}", link).Replace(dcfg["pending"])
+		parts = append(parts, strings.TrimRight(line, " :")) // no panel_url: no dangling ": "
 	}
-	slices.SortFunc(names, func(a, b string) int {
-		if counts[a] != counts[b] {
-			return counts[b] - counts[a]
-		}
-		return strings.Compare(strings.ToLower(a), strings.ToLower(b))
-	})
-	base := strings.TrimRight(dcfg["panel_url"], "/")
-	link := func(product string) string {
-		if base == "" {
-			return ""
-		}
-		if product == "" {
-			return base + "/#pending"
-		}
-		return base + "/?" + url.Values{"product": {product}}.Encode() + "#pending"
-	}
-	line := func(tmpl, product string, count int) string {
-		s := strings.NewReplacer("{date}", date, "{product}", product, "{count}", strconv.Itoa(count),
-			"{url}", link(product)).Replace(tmpl)
-		return strings.TrimRight(s, " :") // no panel_url: no dangling ": "
-	}
-	var out []string
-	for i, n := range names {
-		if i == pendingLines {
-			out = append(out, line(dcfg["pending_more"], "", len(names)-pendingLines))
-			break
-		}
-		out = append(out, line(dcfg["pending"], n, counts[n]))
-	}
-	return out
+	return strings.Join(parts, "\n\n")
 }
 
 // strftime understands the few directives a date format needs.

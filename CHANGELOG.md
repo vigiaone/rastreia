@@ -2,6 +2,14 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.14.1 — 2026-11-19
+
+### Changed
+- The daily summary says only how many CVEs NVD has not analysed yet were first listed the
+  day before, with one link to them on the panel, instead of one line per product: the panel
+  lists them. `[daily_summary]` keeps `pending` (now `{date}`, `{count}`, `{url}`) and
+  `panel_url`; `pending_more` is gone.
+
 ## 0.14.0 — 2026-11-19
 
 ### Changed

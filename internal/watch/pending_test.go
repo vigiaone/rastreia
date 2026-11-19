@@ -142,34 +142,22 @@ func TestMentioned(t *testing.T) {
 	}
 }
 
-// The daily summary adds one line per product with CVEs NVD has not analysed yet, most
-// first, linked to the panel filtered by the product; even on a day with alerts.
-func TestSummaryPendingLines(t *testing.T) {
+// The daily summary adds one line with how many CVEs NVD has not analysed yet were first
+// listed that day and a link to the panel: the count only, even on a day with alerts.
+func TestSummaryPendingLine(t *testing.T) {
 	d := dailyConfig(map[string]string{"panel_url": "https://cve.example/"})
-	r := DayReport{Runs: 4, Pending: map[string]int{"nginx": 6, "Linux kernel": 9, "NetBox": 0}}
-	s := SummaryText(r, "18/11/2026", d)
-	parts := strings.Split(s, "\n\n")
-	if len(parts) != 3 || !strings.Contains(parts[0], "No critical") ||
-		parts[1] != "🔎 On 18/11/2026 we found 9 CVEs about Linux kernel that NVD has not analysed yet. Check on the panel whether they matter: https://cve.example/?product=Linux+kernel#pending" ||
-		!strings.Contains(parts[2], "6 CVEs about nginx") || strings.Contains(s, "NetBox") {
-		t.Fatalf("%q", s)
+	parts := strings.Split(SummaryText(DayReport{Runs: 4, Pending: 410}, "18/11/2026", d), "\n\n")
+	if len(parts) != 2 || !strings.Contains(parts[0], "No critical") ||
+		parts[1] != "🔎 On 18/11/2026 we found 410 CVEs about the watched products that NVD has not analysed yet. Check on the panel whether they matter: https://cve.example/#pending" {
+		t.Fatalf("%q", parts)
 	}
-	if s := SummaryText(DayReport{Alerts: 1, Runs: 1, Pending: map[string]int{"nginx": 2}}, "x", d); !strings.HasPrefix(s, "🔎") {
-		t.Fatalf("a day with alerts still lists them: %q", s)
+	if s := SummaryText(DayReport{Alerts: 1, Runs: 1, Pending: 2}, "x", d); !strings.HasPrefix(s, "🔎") {
+		t.Fatalf("a day with alerts still says it: %q", s)
 	}
 	if s := SummaryText(DayReport{Alerts: 1, Runs: 1}, "x", d); s != "" {
 		t.Fatal("alerts and nothing pending: no summary")
 	}
-	many := map[string]int{}
-	for i := 0; i < pendingLines+3; i++ {
-		many[fmt.Sprintf("p%02d", i)] = 1
-	}
-	lines := strings.Split(SummaryText(DayReport{Alerts: 1, Pending: many}, "x", d), "\n\n")
-	if len(lines) != pendingLines+1 || lines[pendingLines] != "🔎 And CVEs not analysed yet about 3 more products: https://cve.example/#pending" {
-		t.Fatalf("cap: %q", lines)
-	}
-	nolink := SummaryText(DayReport{Alerts: 1, Pending: map[string]int{"nginx": 1}}, "x", dailyConfig(nil))
-	if strings.Contains(nolink, "http") || strings.HasSuffix(nolink, ":") {
-		t.Fatalf("no panel_url: %q", nolink)
+	if s := SummaryText(DayReport{Alerts: 1, Pending: 1}, "x", dailyConfig(nil)); strings.Contains(s, "http") || strings.HasSuffix(s, ":") {
+		t.Fatalf("no panel_url: %q", s)
 	}
 }

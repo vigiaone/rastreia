@@ -335,26 +335,8 @@ func (s *Store) DayReport(start, end time.Time) (watch.DayReport, error) {
 	if err := s.db.QueryRow(`SELECT count(*), coalesce(sum(1 - ok), 0) FROM runs WHERE at >= ? AND at < ?`, a, b).Scan(&r.Runs, &r.Failed); err != nil {
 		return r, err
 	}
-	rows, err := s.db.Query(`SELECT products FROM pending WHERE first_seen >= ? AND first_seen < ?`, a, b)
-	if err != nil {
-		return r, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			return r, err
-		}
-		var names []string
-		_ = json.Unmarshal([]byte(raw), &names)
-		for _, n := range names {
-			if r.Pending == nil {
-				r.Pending = map[string]int{}
-			}
-			r.Pending[n]++
-		}
-	}
-	return r, rows.Err()
+	err := s.db.QueryRow(`SELECT count(*) FROM pending WHERE first_seen >= ? AND first_seen < ?`, a, b).Scan(&r.Pending)
+	return r, err
 }
 
 // ImportPythonState loads the Python version's state.json once: the sent ids (with
