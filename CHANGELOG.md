@@ -2,6 +2,14 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.14.3 — 2026-11-19
+
+### Changed
+- Panel: the "Not analysed by NVD yet" block is a list of products, one per line (count,
+  "N scored 9+", top score), each opening and closing on click to its 10 highest and "see
+  all". No script: native `<details>`, with a CSS animation where the browser supports it
+  (none with reduced motion). With the product filter on, that product comes open.
+
 ## 0.14.2 — 2026-11-19
 
 ### Changed

@@ -126,8 +126,8 @@ func TestPanelPendingBlock(t *testing.T) {
 	}
 	count := func(body string) int { return strings.Count(body, "nvd.nist.gov/vuln/detail/CVE-2026-9") }
 	_, body := get(t, ts.URL+"/")
-	for _, want := range []string{`id="pending"`, `class="pgroup">nginx <span class="n">29</span>`, `href="https://nvd.nist.gov/vuln/detail/CVE-2026-90009"`,
-		`href="/?product=nginx#pending"`, "9.2", `class="pgroup">Rancher`} {
+	for _, want := range []string{`id="pending"`, `<span class="pname">nginx</span><span class="n">29</span>`, `href="https://nvd.nist.gov/vuln/detail/CVE-2026-90009"`,
+		`href="/?product=nginx#pending"`, "9.2", `<span class="pname">Rancher</span>`, "<details>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("groups: missing %q", want)
 		}
@@ -135,11 +135,14 @@ func TestPanelPendingBlock(t *testing.T) {
 	if count(body) != 11 || strings.Contains(body, "<script>alert(1)") || strings.Contains(body, `class="pager"`) {
 		t.Errorf("groups: 10 of nginx + 1 of Rancher, escaped, no pager (got %d)", count(body))
 	}
-	if strings.Index(body, `class="pgroup">nginx`) > strings.Index(body, `class="pgroup">Rancher`) {
+	if strings.Contains(body, "<details open>") {
+		t.Error("without a product filter every group starts closed")
+	}
+	if strings.Index(body, `"pname">nginx`) > strings.Index(body, `"pname">Rancher`) {
 		t.Error("nginx (9.2) before Rancher (0.2)")
 	}
 	_, body = get(t, ts.URL+"/?product=nginx")
-	if count(body) != 25 || !strings.Contains(body, `href="/?page=2&amp;product=nginx#pending"`) {
+	if count(body) != 25 || !strings.Contains(body, `href="/?page=2&amp;product=nginx#pending"`) || !strings.Contains(body, "<details open>") {
 		t.Errorf("one product, page 1: %d", count(body))
 	}
 	if _, body = get(t, ts.URL+"/?product=nginx&page=2"); count(body) != 4 || !strings.Contains(body, `href="/?product=nginx#pending"`) {

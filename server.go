@@ -378,6 +378,7 @@ type pendingGroup struct {
 	High    int // scored 9 or more
 	Rows    []store.PendingRow
 	MoreURL string
+	Open    bool // shown open (the product filter is on it)
 }
 
 // pendingPerGroup is how many CVEs each product shows before "see all".
@@ -462,7 +463,7 @@ func (s *server) pendingPage(d *panelData, f filters) error {
 	}
 	d.PendingTotal, d.PendingPage, d.PendingPages = total, page, pages
 	if len(rows) > 0 {
-		d.Pending = []pendingGroup{{Name: f.Product, Total: total, Rows: rows}}
+		d.Pending = []pendingGroup{{Name: f.Product, Total: total, Rows: rows, Open: true}}
 	}
 	at := func(n int) string { return f.link(func(c *filters) { c.Page = n }) + "#pending" }
 	if page > 1 {
