@@ -27,6 +27,7 @@ type reader interface {
 	LastCheck() (store.Run, error)
 	PendingCVEs(product, query string, limit, offset int) ([]store.PendingRow, int, error)
 	PendingRun() (time.Time, error)
+	PendingGroups(query string, top int) ([]store.PendingGroup, error)
 }
 
 type server struct {
@@ -39,6 +40,7 @@ type server struct {
 	chans    channelStore
 	tester   tester
 	auth     *auth.Auth
+	tokens   *auth.Tokens // the API's (cve-watch token ...)
 	now      func() time.Time
 }
 
@@ -54,7 +56,8 @@ type database interface {
 // newServer builds the server and its sign-in (open/gcn/goweb). Every page but the
 // health check, assets and release notes needs a signed-in viewer.
 func newServer(cfg config, tmpl *template.Template, db database) (*server, error) {
-	s := &server{cfg: cfg, tmpl: tmpl, db: db, products: db, sched: db, creds: db, chans: db, tester: liveTester{cfg.keys}, now: time.Now}
+	s := &server{cfg: cfg, tmpl: tmpl, db: db, products: db, sched: db, creds: db, chans: db, tester: liveTester{cfg.keys}, now: time.Now,
+		tokens: cfg.tokens}
 	ac := cfg.auth
 	ac.App = "cve-watch"
 	ac.Title, ac.Family, ac.Version = "cve-watch", cfg.family, version
@@ -105,6 +108,7 @@ func (s *server) routes() http.Handler {
 	mux.Handle("POST /products/state", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleProductState))))
 	mux.HandleFunc("GET /release-notes", s.handleNotes)
 	mux.Handle("GET /release-notes.json", relnotes.JSONHandler("cve-watch", version, releases))
+	s.apiRoutes(mux)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusNotFound)
 	})
@@ -384,40 +388,27 @@ type pendingGroup struct {
 // pendingPerGroup is how many CVEs each product shows before "see all".
 const pendingPerGroup = 10
 
-// groupPending splits the rows by product (a CVE naming two products is in both), each
-// group by score as the rows come, the groups by their highest score, then size, then name.
-func groupPending(rows []store.PendingRow, limit int, more func(product string) string) []pendingGroup {
-	byName := map[string]*pendingGroup{}
-	var order []string
-	for _, r := range rows {
-		for _, p := range r.Products {
-			g := byName[p]
-			if g == nil {
-				g = &pendingGroup{Name: p}
-				byName[p] = g
-				order = append(order, p)
-			}
-			g.Total++
-			if r.Score >= 9.0 {
-				g.High++
-			}
-			if limit == 0 || len(g.Rows) < limit {
-				g.Rows = append(g.Rows, r)
-			}
-		}
-	}
-	out := make([]pendingGroup, 0, len(order))
-	for _, n := range order {
-		g := byName[n]
+// groupPending turns the store's groups into the block's, the product with the highest
+// score first, then the biggest, then by name; more links a group to all of its CVEs.
+func groupPending(groups []store.PendingGroup, limit int, more func(product string) string) []pendingGroup {
+	out := make([]pendingGroup, 0, len(groups))
+	for _, g := range groups {
+		pg := pendingGroup{Name: g.Product, Total: g.Total, High: g.High, Rows: g.Rows}
 		if limit > 0 && g.Total > limit && more != nil {
-			g.MoreURL = more(n)
+			pg.MoreURL = more(g.Product)
 		}
-		out = append(out, *g)
+		out = append(out, pg)
+	}
+	top := func(g pendingGroup) float64 {
+		if len(g.Rows) == 0 {
+			return 0
+		}
+		return g.Rows[0].Score
 	}
 	slices.SortStableFunc(out, func(a, b pendingGroup) int {
 		switch {
-		case a.Rows[0].Score != b.Rows[0].Score:
-			if a.Rows[0].Score > b.Rows[0].Score {
+		case top(a) != top(b):
+			if top(a) > top(b) {
 				return -1
 			}
 			return 1
@@ -438,12 +429,14 @@ func (s *server) pendingPage(d *panelData, f filters) error {
 	}
 	if f.Product == "" {
 		// every product, its top CVEs each; "see all" opens the product's own pages
-		rows, total, err := s.db.PendingCVEs("", f.Query, 5000, 0)
+		groups, err := s.db.PendingGroups(f.Query, pendingPerGroup)
 		if err != nil {
 			return err
 		}
-		d.PendingTotal = total
-		d.Pending = groupPending(rows, pendingPerGroup, func(p string) string {
+		if _, d.PendingTotal, err = s.db.PendingCVEs("", f.Query, 1, 0); err != nil {
+			return err
+		}
+		d.Pending = groupPending(groups, pendingPerGroup, func(p string) string {
 			return f.link(func(c *filters) { c.Product = p }) + "#pending"
 		})
 		return nil

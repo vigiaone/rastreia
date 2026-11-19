@@ -36,6 +36,7 @@ sends each finding **once** to Mastodon, Mattermost and/or e-mail.
 - [Heartbeat (optional, recommended)](#heartbeat-optional-recommended)
 - [Daily summary (optional)](#daily-summary-optional)
 - [Usage](#usage)
+- [API (read only)](#api-read-only)
 - [Configuring products](#configuring-products)
 - [Adding a notifier](#adding-a-notifier)
 - [State](#state)
@@ -240,6 +241,59 @@ Every page needs a signed-in viewer. Sign-in comes from [open/gcn/goweb](https:/
 (accounts kept by cve-watch, with TOTP for administrators). Local accounts are managed with
 `cve-watch user add|passwd|level|disable|enable|totp-reset|delete|list`, and by administrators on
 `/admin/users`. The health check, the stylesheet and the release notes stay public.
+
+## API (read only)
+
+The panel's data as JSON, for scripts and agents: everything a viewer sees, nothing that
+changes anything. Each request needs a token (or a signed-in browser session, so the URLs also
+open in a browser). Tokens come from [open/gcn/goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb)
+(its decision 0008): viewer level only, and they never open a page or a form.
+
+### Make a token
+
+On the host, in the panel's container (the tokens live in `CVE_WATCH_DATA`, next to the accounts):
+
+```sh
+# prints the token once: send it straight to the vault, never to the terminal or a file
+docker exec cve-watch-web /cve-watch token add claude --days 365 --by guto \
+  | psono create CVEWATCH_API_TOKEN          # any vault CLI that reads stdin
+
+docker exec cve-watch-web /cve-watch token list            # id, name, created, expires, last used
+docker exec cve-watch-web /cve-watch token revoke <id>     # stops working at once
+```
+
+The token reads `cve-watch_<id>_<secret>`. The file keeps only a hash of the secret, so a lost
+token is revoked and made again, never recovered. Without `--days` it never expires.
+
+### Call it
+
+```sh
+TOKEN="$(psono get CVEWATCH_API_TOKEN)"
+curl -s -H "Authorization: Bearer $TOKEN" "https://cve.example.org/api/v1/pending?product=nginx"
+```
+
+| Route | Returns |
+|---|---|
+| `GET /api/v1/findings?days=30&product=&q=&kev=1&open=1` | critical findings: id, product, summary, score, KEV, fixed versions, Debian status, sources, links, dates, why it was sent |
+| `GET /api/v1/pending?product=&q=` | CVEs NVD has not analysed yet, highest publisher score first, with the count per product and when NVD was last read |
+| `GET /api/v1/products?days=30` | every watched product: origin (file or web), paused, how it is searched, findings in the window |
+| `GET /api/v1/health` | the last check and whether it went well, each source over the last 24 h, the last NVD read |
+| `GET /api/v1/cve/{id}` | one CVE (or GHSA): its finding and/or its pending entry; 404 when cve-watch has neither |
+
+- Lists take `limit` (1 to 200, default 50) and `offset`, and say the `total`.
+- `days` is 1 to 365 (default 30). Every answer carries the app's `version`.
+- Times are RFC 3339 in UTC (`null` when unknown). Text from the sources is JSON-escaped data.
+- Errors are JSON with an `error` code:
+  - `400 bad_parameter` or `bad_id`
+  - `401 unauthorized`: no token, or a bad or expired one
+  - `403 forbidden`
+  - `404 not_found`
+  - `429 too_many_attempts`: repeated bad tokens from one address
+  - `503 unavailable`: the tokens file can't be read
+
+  Answers are never cached (`no-store`).
+- Behind a proxy, set `CVE_WATCH_TRUSTED_PROXIES` (as for the sign-in) so the bad-token limit
+  counts each client, not the proxy.
 
 ## Configuring products
 

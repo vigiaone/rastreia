@@ -51,6 +51,7 @@ type config struct {
 	tz     *time.Location // dates on the pages, and where "today" starts
 	auth   auth.Config    // sign-in, from CVE_WATCH_AUTH and friends (open/gcn/goweb)
 	keys   watch.Keys     // optional API keys for the products page's "Test" (CVE_WATCH_NVD_API_KEY, CVE_WATCH_GITHUB_TOKEN)
+	tokens *auth.Tokens   // the API's tokens, <data>/tokens.json (cve-watch token ...)
 }
 
 func env(key, fallback string) string {
@@ -85,6 +86,9 @@ func loadConfig() (config, error) {
 	}
 	// Sign-in is required: mastodon (default), oidc or local, see open/gcn/goweb.
 	if c.auth, err = auth.FromEnv("CVE_WATCH", os.Getenv, c.data); err != nil {
+		return c, err
+	}
+	if c.tokens, err = apiTokens(c.data); err != nil {
 		return c, err
 	}
 	return c, nil
@@ -150,6 +154,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "user" {
 		os.Exit(users(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "token" {
+		os.Exit(tokens(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "worker" {
 		os.Exit(runWorker(os.Args[2:], os.Stderr))
 	}
@@ -167,6 +174,30 @@ func users(args []string) int {
 	l, err := auth.LocalFromEnv("CVE_WATCH", os.Getenv, env("CVE_WATCH_DATA", filepath.Dir(db)))
 	if err == nil {
 		err = auth.RunCLI(l.Store, args, os.Stdin, os.Stdout)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
+// apiTokens is the API's token file in the data directory; the failure limit believes
+// X-Forwarded-For only from CVE_WATCH_TRUSTED_PROXIES, like the sign-in.
+func apiTokens(data string) (*auth.Tokens, error) {
+	proxies, err := auth.ParseProxies(os.Getenv("CVE_WATCH_TRUSTED_PROXIES"))
+	if err != nil {
+		return nil, fmt.Errorf("CVE_WATCH_TRUSTED_PROXIES: %w", err)
+	}
+	return &auth.Tokens{Path: filepath.Join(data, "tokens.json"), Prefix: "cve-watch", TrustedProxies: proxies}, nil
+}
+
+// tokens manages the API's tokens: cve-watch token add <name> [--days N] [--by WHO] | list |
+// revoke <id>. add prints the token once: pipe it straight into the vault.
+func tokens(args []string) int {
+	t, err := apiTokens(env("CVE_WATCH_DATA", filepath.Dir(env("CVE_WATCH_DB", "cve-watch.db"))))
+	if err == nil {
+		err = auth.RunTokenCLI(t, args, os.Stdout)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

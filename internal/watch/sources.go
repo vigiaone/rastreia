@@ -111,6 +111,13 @@ func (c *nvdCVE) fixedIn(prefix string) []string {
 
 func nvdQuery(base string, params url.Values, apiKey string) ([]nvdCVE, error) {
 	var out []nvdCVE
+	err := nvdEach(base, params, apiKey, func(page []nvdCVE) { out = append(out, page...) })
+	return out, err
+}
+
+// nvdEach reads a query page by page and hands each page to fn, so a large read (every
+// CVE NVD changed in days) never sits whole in memory.
+func nvdEach(base string, params url.Values, apiKey string, fn func([]nvdCVE)) error {
 	start := 0
 	headers := map[string]string{}
 	if apiKey != "" {
@@ -128,11 +135,13 @@ func nvdQuery(base string, params url.Values, apiKey string) ([]nvdCVE, error) {
 		err := getJSON(base+"?"+q.Encode(), req{headers: headers, timeout: 60 * time.Second, retries: 4,
 			retryOn: []int{403, 404, 429, 500, 502, 503, 504}}, &page)
 		if err != nil {
-			return nil, err
+			return err
 		}
+		cves := make([]nvdCVE, 0, len(page.Vulnerabilities))
 		for _, v := range page.Vulnerabilities {
-			out = append(out, v.CVE)
+			cves = append(cves, v.CVE)
 		}
+		fn(cves)
 		start += page.ResultsPerPage
 		// Public rate limit is 5 requests / 30 s without a key, 50 with one.
 		if apiKey != "" {
@@ -141,7 +150,7 @@ func nvdQuery(base string, params url.Values, apiKey string) ([]nvdCVE, error) {
 			sleep(6500 * time.Millisecond)
 		}
 		if start >= page.TotalResults || page.ResultsPerPage == 0 {
-			return out, nil
+			return nil
 		}
 	}
 }
@@ -243,38 +252,43 @@ func FetchPending(products []*Product, since time.Time, cfg Table) ([]*Pending, 
 			to = t
 		}
 		params := url.Values{"lastModStartDate": {frm.UTC().Format(nvdTime)}, "lastModEndDate": {to.UTC().Format(nvdTime)}}
-		cves, err := nvdQuery(cfg.Str("url", nvdAPI), params, apiKey)
+		err := nvdEach(cfg.Str("url", nvdAPI), params, apiKey, func(cves []nvdCVE) {
+			for i := range cves {
+				c := &cves[i]
+				if !cveID.MatchString(c.ID) {
+					continue
+				}
+				if c.VulnStatus == "Rejected" { // leaves the list, if it was there
+					reviewed = append(reviewed, Reviewed{ID: c.ID, Status: c.VulnStatus})
+					continue
+				}
+				score, sev := c.score()
+				if len(c.Configurations) > 0 || !pendingStatus[c.VulnStatus] {
+					reviewed = append(reviewed, Reviewed{ID: c.ID, Status: c.VulnStatus, Score: score})
+					continue
+				}
+				published, err := parseTime(c.Published)
+				if err != nil || published.Before(oldest) {
+					continue
+				}
+				desc := c.desc()
+				var names []string
+				for _, p := range products {
+					if p.Pending(desc, c.Source) {
+						names = append(names, p.Name)
+					}
+				}
+				if len(names) == 0 {
+					continue
+				}
+				pd := &Pending{ID: c.ID, Products: names, Summary: desc, Score: score, Severity: sev,
+					Status: c.VulnStatus, Published: published}
+				pd.Updated, _ = parseTime(c.LastModified)
+				pending = append(pending, pd)
+			}
+		})
 		if err != nil {
 			return nil, nil, err
-		}
-		for i := range cves {
-			c := &cves[i]
-			if !cveID.MatchString(c.ID) || c.VulnStatus == "Rejected" {
-				continue
-			}
-			score, sev := c.score()
-			if len(c.Configurations) > 0 || !pendingStatus[c.VulnStatus] {
-				reviewed = append(reviewed, Reviewed{ID: c.ID, Status: c.VulnStatus, Score: score})
-				continue
-			}
-			published, err := parseTime(c.Published)
-			if err != nil || published.Before(oldest) {
-				continue
-			}
-			desc := c.desc()
-			var names []string
-			for _, p := range products {
-				if p.Pending(desc, c.Source) {
-					names = append(names, p.Name)
-				}
-			}
-			if len(names) == 0 {
-				continue
-			}
-			pd := &Pending{ID: c.ID, Products: names, Summary: desc, Score: score, Severity: sev,
-				Status: c.VulnStatus, Published: published}
-			pd.Updated, _ = parseTime(c.LastModified)
-			pending = append(pending, pd)
 		}
 		frm = to
 	}

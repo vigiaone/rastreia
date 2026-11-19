@@ -45,6 +45,9 @@ func fill(tmpl, date string, r DayReport) string {
 		"{runs}", strconv.Itoa(r.Runs), "{failed}", strconv.Itoa(r.Failed)).Replace(tmpl)
 }
 
+// pendingLines is how many products the summary names; the rest go in one "- +N: count" line.
+const pendingLines = 15
+
 // pendingList is "- product: count", one per line, most first (the counts only: the panel
 // lists the CVEs).
 func pendingList(counts map[string]int) string {
@@ -60,9 +63,17 @@ func pendingList(counts map[string]int) string {
 		}
 		return strings.ToLower(names[i]) < strings.ToLower(names[j])
 	})
-	lines := make([]string, len(names))
+	var lines []string
 	for i, n := range names {
-		lines[i] = "- " + n + ": " + strconv.Itoa(counts[n])
+		if i == pendingLines { // the rest in one line: the message must fit a post
+			rest := 0
+			for _, m := range names[i:] {
+				rest += counts[m]
+			}
+			lines = append(lines, "- +"+strconv.Itoa(len(names)-i)+": "+strconv.Itoa(rest))
+			break
+		}
+		lines = append(lines, "- "+Defang(n)+": "+strconv.Itoa(counts[n])) // web product names are typed by people
 	}
 	return strings.Join(lines, "\n")
 }

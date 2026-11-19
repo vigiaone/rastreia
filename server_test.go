@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -33,6 +34,9 @@ func testServerFamily(t *testing.T, family string) *httptest.Server {
 	t.Helper()
 	return testServerAs(t, family, "viewer")
 }
+
+// lastTokens is the API token file of the last test server.
+var lastTokens *auth.Tokens
 
 // lastDB is the store behind the last test server (to check what the pages wrote).
 var lastDB *store.Store
@@ -67,7 +71,8 @@ func testServerAs(t *testing.T, family, level string) *httptest.Server {
 	t.Cleanup(ts.Close)
 	ac.BaseURL = ts.URL
 	lastDB = testDB(t)
-	s, err := newServer(config{listen: ":0", lang: "en", family: family, tz: time.UTC, auth: ac}, tmpl, lastDB)
+	lastTokens = &auth.Tokens{Path: filepath.Join(dir, "tokens.json"), Prefix: "cve-watch"}
+	s, err := newServer(config{listen: ":0", lang: "en", family: family, tz: time.UTC, auth: ac, tokens: lastTokens}, tmpl, lastDB)
 	if err != nil {
 		t.Fatal(err)
 	}

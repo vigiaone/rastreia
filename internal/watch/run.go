@@ -219,11 +219,13 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 			EnrichDebian(fresh, products, cfg.Enrich["debian"], log)
 		}
 	}
-	var pending []*Pending
-	var reviewed []Reviewed
-	var pendingAt time.Time
-	if slices.Contains(srcs, "nvd") { // the same rule as the alert searches: listed and enabled
-		pending, reviewed, pendingAt = readPending(cfg, st, products, t, log)
+	// CVEs NVD has not analysed yet (panel only): read after the alerts went out, so a slow
+	// or large read never holds them
+	readPendingNow := func() ([]*Pending, []Reviewed, time.Time) {
+		if !slices.Contains(srcs, "nvd") { // the same rule as the alert searches: listed and enabled
+			return nil, nil, time.Time{}
+		}
+		return readPending(cfg, st, products, t, log)
 	}
 	fmt.Fprintf(out, "since %sZ: %d matched, %d critical, %d new\n", since.UTC().Format("2006-01-02 15:04"),
 		len(merged), len(critical), len(fresh))
@@ -233,6 +235,7 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 			fmt.Fprintf(out, "\n%s\n%s\n  sources=%s\n", Headline(f), FormatItem(f, 280, 0), strings.Join(f.SortedSources(), ","))
 		}
 		// on log, not out: out must stay what the Python version prints
+		pending, _, _ := readPendingNow()
 		for _, p := range pending {
 			fmt.Fprintf(log, "not analysed by NVD yet: %s %.1f %s [%s]\n", p.ID, p.Score, p.Status, strings.Join(p.Products, ", "))
 		}
@@ -268,6 +271,7 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 		}
 		sentOK = failures < len(notifiers) || len(notifiers) == 0
 	}
+	pending, reviewed, pendingAt := readPendingNow()
 	// the run log keeps the outages too (the panel counts them per source), but they do
 	// not make the run fail
 	res := &RunResult{At: t, Critical: critical, Silent: opt.Init, SetLastRun: !sourceFailed,
@@ -307,8 +311,13 @@ func readPending(cfg *Config, st State, products []*Product, t time.Time, log io
 		fmt.Fprintf(log, "state: %v\n", err)
 		return nil, nil, time.Time{}
 	}
-	if from.IsZero() {
-		from = t.AddDate(0, 0, -pendingFirstDays)
+	// never more than pendingFirstDays back: after a long stop the read skips ahead (the
+	// alert searches still cover the gap), so it stays small
+	if floor := t.AddDate(0, 0, -pendingFirstDays); from.IsZero() || from.Add(-overlap).Before(floor) {
+		if !from.IsZero() {
+			fmt.Fprintf(log, "CVEs not analysed by NVD yet: last read %s, reading the last %d days only\n", from.UTC().Format("2006-01-02"), pendingFirstDays)
+		}
+		from = floor
 	} else {
 		from = from.Add(-overlap)
 	}

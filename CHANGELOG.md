@@ -2,6 +2,28 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.15.0 — 2026-11-19
+
+### Added
+- A read-only API, `/api/v1`: `findings`, `pending`, `products`, `health` and `cve/{id}`, as
+  JSON, with the panel's filters and `limit`/`offset`. It needs a token (`Authorization: Bearer`)
+  or a signed-in browser session. Tokens: `cve-watch token add <name> [--days N] [--by WHO]`,
+  `token list`, `token revoke <id>`, run in the panel's container; viewer level, never a page,
+  only a hash stored (open/gcn/goweb 0.7.0). README "API (read only)", ADR 0008.
+
+### Changed
+- CVEs not analysed yet, after an independent review: read after the alerts are sent (a slow or
+  large read never holds them), page by page (never the whole window in memory), and never more
+  than 7 days back (after a long stop it skips ahead and logs it; the alert searches cover the
+  gap). A CVE NVD rejects leaves the list. The panel's groups and the counts come from one SQL
+  query instead of reading up to 5,000 rows. The summary names at most 15 products (the rest in
+  one "- +N: count" line), with names defanged.
+- The daily summary differs from the Python version's (pending counts, also on days with alerts).
+  The Python checker no longer runs anywhere and has no pending list: it is left as it is until
+  it is removed.
+- open/gcn/goweb 0.5.1 → 0.7.0 (several sign-in providers from a YAML file are now possible;
+  nothing changes for the current `CVE_WATCH_AUTH=local`).
+
 ## 0.14.3 — 2026-11-19
 
 ### Changed

@@ -39,6 +39,7 @@ the same thing.
 | `channels_worker.go` | the worker's side: which channels get what, delivery log, test and import jobs, failure notices |
 | `credentials.go` | Settings → Credentials: seal and store (admins), test, delete; the state only, never a value |
 | `worker.go` | `cve-watch worker`: goweb's `jobs.Runner` with cve-watch's jobs (check, summary, tests, import) |
+| `api.go` | the read-only API `/api/v1` (findings, pending, products, health, cve) behind goweb's `RequireToken`; `cve-watch token ...` is in `main.go` |
 | `products.go` | the products pages: list, form (validation, CPE search, Test), pause/delete of web products |
 | `server.go` | routes, sign-in (goweb: provider from CVE_WATCH_AUTH, events to the log), security headers, panic recovery, the panel and products pages, filters in the query string |
 | `i18n.go` | every page text in pt and en |
@@ -48,7 +49,7 @@ the same thing.
 | `internal/relnotes/` | copy of open/gcn/relnotes (update with its `sync.sh`, never by hand) |
 | `templates/`, `assets/` | pages; `assets/style.css` is a copy from open/gcn/ui (never edited here), `assets/cve-watch.css` is ours |
 | `config.example.toml` | example products, sources and notifiers |
-| `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb) |
+| `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb; 0008: read-only API) |
 | `cve_watch/`, `tests/`, `pyproject.toml`, `contrib/` | the Python version, until it is retired |
 
 The schedule, job queue, sealed secrets, credentials store and notification transports are
@@ -91,7 +92,8 @@ the requests the notifiers send: it must not change unless the message is meant 
    always wins. A new web product's first run is silent (`Product.Silent`). The panel writes
    nothing else. Writes need `auth.Editor` and `a.CSRF`; every field is validated server-side.
 13. **Every page needs sign-in** (open/gcn/goweb, `a.Require(auth.Viewer, ...)`), except `/healthz`,
-   `/assets/`, `/robots.txt` and the release notes (`TestPagesNeedSignIn`). Never write sign-in code
+   `/assets/`, `/robots.txt` and the release notes (`TestPagesNeedSignIn`). Every `/api/` route
+   needs a token or a session (`RequireToken`, `TestAPINeedsToken`), only reads, and answers JSON. Never write sign-in code
    here: fix or extend goweb and `go get` it. Forms that change something need `a.CSRF`.
 14. **Tests stay offline** (fake upstreams with httptest); a behaviour change comes with a test.
     Both languages for every page text (`TestTextsInBothLanguages`).

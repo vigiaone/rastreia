@@ -83,7 +83,7 @@ func TestPendingListedNeverSent(t *testing.T) {
 	for _, v := range r.Reviewed {
 		rev = append(rev, v.ID)
 	}
-	if strings.Join(rev, ",") != "CVE-2026-1111,CVE-2026-2222" {
+	if strings.Join(rev, ",") != "CVE-2026-1111,CVE-2026-2222,CVE-2026-3333" { // Deferred, Analyzed, Rejected: all leave the list
 		t.Fatalf("reviewed: %v", rev)
 	}
 	if r.PendingAt.IsZero() || posts != 0 || len(r.Marked) != 0 || len(r.Critical) != 0 {
@@ -158,7 +158,43 @@ func TestSummaryPendingCounts(t *testing.T) {
 	if s := SummaryText(DayReport{Alerts: 1, Runs: 1}, "x", d); s != "" {
 		t.Fatal("alerts and nothing pending: no summary")
 	}
+	many := map[string]int{"@ana": 1}
+	for i := 0; i < pendingLines+4; i++ {
+		many[fmt.Sprintf("p%02d", i)] = 2
+	}
+	s2 := SummaryText(DayReport{Alerts: 1, Pending: many}, "x", d)
+	if strings.Count(s2, "\n- ") != pendingLines+1 || !strings.Contains(s2, "- +5: 9") || strings.Contains(s2, "@ana") {
+		t.Fatalf("capped, the rest summed, names defanged: %q", s2)
+	}
 	if s := SummaryText(DayReport{Alerts: 1, Pending: map[string]int{"Go": 1}}, "x", dailyConfig(nil)); strings.Contains(s, "http") || strings.HasSuffix(s, ":") {
 		t.Fatalf("no panel_url: %q", s)
+	}
+}
+
+// After a long stop the read of CVEs not analysed yet goes back pendingFirstDays only, so
+// it stays small; a recent cursor is read from, minus the overlap.
+func TestPendingWindowIsCapped(t *testing.T) {
+	sleep = func(time.Duration) {}
+	var from string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if f := r.URL.Query().Get("lastModStartDate"); from == "" {
+			from = f
+		}
+		w.Write([]byte(`{"resultsPerPage":0,"totalResults":0,"vulnerabilities":[]}`))
+	}))
+	defer srv.Close()
+	cfg := &Config{Sources: map[string]Table{"nvd": {"url": srv.URL}}}
+	now := time.Now().UTC()
+	var log bytes.Buffer
+	readPending(cfg, &memState{pend: now.AddDate(0, -2, 0)}, nil, now, &log)
+	got, _ := time.Parse(nvdTime, from)
+	if d := now.Sub(got); d < 6*24*time.Hour || d > 8*24*time.Hour || !strings.Contains(log.String(), "reading the last 7 days only") {
+		t.Fatalf("two months behind: read from %s (%v back), log %q", from, d, log.String())
+	}
+	from = ""
+	readPending(cfg, &memState{pend: now.Add(-6 * time.Hour)}, nil, now, &log)
+	got, _ = time.Parse(nvdTime, from)
+	if d := now.Sub(got); d < 2*24*time.Hour || d > 2*24*time.Hour+7*time.Hour {
+		t.Fatalf("recent cursor: read from %s (%v back)", from, d)
 	}
 }

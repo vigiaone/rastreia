@@ -222,3 +222,65 @@ func (s *Store) PendingCVEs(product, query string, limit, offset int) ([]Pending
 	}
 	return out, total, rows.Err()
 }
+
+// PendingGroup is one product in the "not analysed yet" block: how many CVEs, how many
+// scored 9+, and its top ones.
+type PendingGroup struct {
+	Product     string
+	Total, High int
+	Rows        []PendingRow
+}
+
+// pendingWhere narrows the pending CVEs by a search, as PendingCVEs does.
+func pendingWhere(query string) (string, []any) {
+	if query == "" {
+		return ``, nil
+	}
+	return ` WHERE (instr(lower(p.id), lower(?)) > 0 OR instr(lower(p.summary), lower(?)) > 0 OR instr(lower(p.products), lower(?)) > 0)`,
+		[]any{query, query, query}
+}
+
+const pendingGroupsHead = `
+WITH x AS (
+  SELECT j.value AS product, p.id, p.summary, p.severity, p.status, p.products, p.score, p.published, p.first_seen,
+    row_number() OVER (PARTITION BY j.value ORDER BY p.score DESC, coalesce(p.published, p.first_seen) DESC, p.id) AS rn,
+    count(*) OVER (PARTITION BY j.value) AS n,
+    sum(p.score >= 9.0) OVER (PARTITION BY j.value) AS hi
+  FROM pending p, json_each(p.products) j`
+
+const pendingGroupsTail = `
+)
+SELECT product, n, hi, id, summary, severity, status, products, score, published, first_seen FROM x
+WHERE rn <= ? ORDER BY product, rn`
+
+// PendingGroups is every product with CVEs not analysed yet, with its counts and its top
+// rows (highest score first), in one query: a CVE naming two products is in both.
+func (s *Store) PendingGroups(query string, top int) ([]PendingGroup, error) {
+	where, args := pendingWhere(query)
+	q := pendingGroupsHead + where + pendingGroupsTail // #nosec G202 -- where is only constant fragments; values are bound
+	rows, err := s.db.Query(q, append(args, max(top, 1))...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PendingGroup
+	for rows.Next() {
+		var g string
+		var n, hi int
+		var r PendingRow
+		var prods string
+		var pub, first sql.NullString
+		if err := rows.Scan(&g, &n, &hi, &r.ID, &r.Summary, &r.Severity, &r.Status, &prods, &r.Score, &pub, &first); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(prods), &r.Products)
+		r.Published, r.FirstSeen = parse(pub), parse(first)
+		if len(out) == 0 || out[len(out)-1].Product != g {
+			out = append(out, PendingGroup{Product: g, Total: n, High: hi})
+		}
+		if top > 0 {
+			out[len(out)-1].Rows = append(out[len(out)-1].Rows, r)
+		}
+	}
+	return out, rows.Err()
+}
