@@ -59,7 +59,7 @@
       <div class="hint">{{$T.h_debian}}</div>
     </div>
 
-    <details class="adv"{{if or .F.KEV .F.Include .F.Exclude $ro}} open{{end}}>
+    <details class="adv"{{if or .F.KEV .F.Include .F.Exclude .F.CNA $ro}} open{{end}}>
       <summary>{{$T.advanced}}</summary>
       <div class="grid">
         <div class="field">
@@ -76,6 +76,11 @@
           <label class="l" for="exclude">{{$T.f_exclude}}</label>
           <textarea id="exclude" name="exclude" rows="2"{{if $ro}} readonly{{end}}>{{.F.Exclude}}</textarea>
           <div class="hint">{{$T.h_exclude}}</div>
+        </div>
+        <div class="field">
+          <label class="l" for="cna">{{$T.f_cna}}</label>
+          <textarea id="cna" name="cna" rows="2"{{if not $ro}} placeholder="security@golang.org"{{end}}{{if $ro}} readonly{{end}}>{{.F.CNA}}</textarea>
+          <div class="hint">{{$T.h_cna}}</div>
         </div>
       </div>
     </details>

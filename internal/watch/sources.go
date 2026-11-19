@@ -26,6 +26,7 @@ type nvdCVE struct {
 	Published    string  `json:"published"`
 	LastModified string  `json:"lastModified"`
 	VulnStatus   string  `json:"vulnStatus"`
+	Source       string  `json:"sourceIdentifier"`
 	CISAExploit  *string `json:"cisaExploitAdd"`
 	Descriptions []struct {
 		Lang  string `json:"lang"`
@@ -263,7 +264,7 @@ func FetchPending(products []*Product, since time.Time, cfg Table) ([]*Pending, 
 			desc := c.desc()
 			var names []string
 			for _, p := range products {
-				if p.Mentioned(desc) {
+				if p.Pending(desc, c.Source) {
 					names = append(names, p.Name)
 				}
 			}

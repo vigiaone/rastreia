@@ -2,6 +2,23 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.14.0 — 2026-11-19
+
+### Changed
+- Panel: the "Not analysed by NVD yet" block is grouped by product, the product with the
+  highest score first. Each group shows its 10 highest, a "N scored 9+" mark and "see all",
+  which opens the product filter: all of its CVEs, 25 a page. A CVE naming two products is in
+  both groups, tagged with the other.
+- Matching a CVE that NVD has not analysed: a name or keyword of up to 3 characters matches
+  as written ("Go", "PHP", "APT", so "go" in a sentence does not), and never inside a file
+  name ("edit.php" is not PHP).
+
+### Added
+- Products take `cna`: who publishes their CVEs, as NVD's sourceIdentifier (an e-mail
+  address or a UUID). A CVE not analysed yet from one of them counts for the product even
+  when its description does not name it: Go's never say "Go" ("net/http", "cgo"). On the
+  web form under the advanced options; the Python version accepts the key and ignores it.
+
 ## 0.13.0 — 2026-11-19
 
 ### Added

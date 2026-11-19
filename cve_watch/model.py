@@ -17,6 +17,7 @@ class Product:
     include: list[str] = field(default_factory=list)       # regexes; if set, description must match one
     exclude: list[str] = field(default_factory=list)       # regexes; description matching any is dropped
     debian_packages: list[str] = field(default_factory=list)  # source packages in the Debian security tracker
+    cna: list[str] = field(default_factory=list)  # NVD sourceIdentifier: only the Go panel's pending list uses it
 
     def accepts(self, text: str) -> bool:
         if self.include and not any(re.search(p, text, re.I) for p in self.include):

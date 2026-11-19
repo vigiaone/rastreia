@@ -245,7 +245,7 @@ func TOML(p *Product) string {
 		key  string
 		vals []string
 	}{{"cpes", p.CPEs}, {"keywords", p.Keywords}, {"github_repos", p.GitHubRepos}, {"kev", p.KEV},
-		{"include", p.Include}, {"exclude", p.Exclude}, {"debian_packages", p.DebianPackages}} {
+		{"include", p.Include}, {"exclude", p.Exclude}, {"debian_packages", p.DebianPackages}, {"cna", p.CNA}} {
 		if len(f.vals) == 0 {
 			continue
 		}

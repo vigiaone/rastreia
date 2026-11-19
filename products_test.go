@@ -134,6 +134,7 @@ func TestProductsValidation(t *testing.T) {
 		{func(v url.Values) { v.Set("exclude", "(unclosed") }, "not a valid regular expression", 422},
 		{func(v url.Values) { v.Set("repos", "../../etc/passwd") }, "use owner/repo", 422},
 		{func(v url.Values) { v.Set("debian", "Bad Name") }, "not a valid source package", 422},
+		{func(v url.Values) { v.Set("cna", "golang team") }, "neither an e-mail address nor a UUID", 422},
 		{func(v url.Values) { v.Del("cpes"); v.Del("keywords") }, "give at least one", 422},
 		{func(v url.Values) { v.Set("name", "") }, "1 to 60 characters", 422},
 		{func(v url.Values) { v.Set("name", "rancher") }, "already exists", 409}, // config.toml has "Rancher"
@@ -255,5 +256,22 @@ func TestProductsCPEUse(t *testing.T) {
 	}
 	if ps, _ := lastDB.WebProducts(); len(ps) != 0 {
 		t.Fatal("use must not save")
+	}
+}
+
+// A web product keeps its CNAs (they tie unanalysed CVEs to it) and shows them back.
+func TestProductCNARoundTrip(t *testing.T) {
+	ts := testServerAs(t, "gcn", "editor")
+	v := forgejo()
+	v.Set("cna", "security@golang.org\n36c7be3b-2937-45df-85ea-ca7133ea542c")
+	if res, body := post(t, ts.URL+"/products/save", v); res.StatusCode >= 400 {
+		t.Fatalf("save: %d %s", res.StatusCode, body)
+	}
+	ps, _ := lastDB.WebProducts()
+	if len(ps) != 1 || strings.Join(ps[0].CNA, ",") != "security@golang.org,36c7be3b-2937-45df-85ea-ca7133ea542c" {
+		t.Fatalf("%+v", ps)
+	}
+	if _, body := get(t, ts.URL+"/products/form?name="+url.QueryEscape(ps[0].Name)); !strings.Contains(body, "security@golang.org") {
+		t.Error("the form shows the CNAs back")
 	}
 }

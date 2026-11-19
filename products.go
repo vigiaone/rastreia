@@ -54,28 +54,30 @@ const testBudget = 25 * time.Second
 
 // form is the product form as typed, kept as text so a page with errors shows it back.
 type form struct {
-	Orig, Name, Note                                     string // Orig: the name being edited ("" = new)
-	CPEs, Keywords, Repos, KEV, Include, Exclude, Debian string // one per line
-	CPEQuery                                             string
+	Orig, Name, Note                                          string // Orig: the name being edited ("" = new)
+	CPEs, Keywords, Repos, KEV, Include, Exclude, Debian, CNA string // one per line
+	CPEQuery                                                  string
 }
 
 func readForm(r *http.Request) form {
 	g := func(k string) string { return strings.ReplaceAll(r.PostFormValue(k), "\r", "") }
 	return form{Orig: strings.TrimSpace(g("orig")), Name: strings.TrimSpace(g("name")), Note: strings.TrimSpace(g("note")),
 		CPEs: g("cpes"), Keywords: g("keywords"), Repos: g("repos"), KEV: g("kev"), Include: g("include"),
-		Exclude: g("exclude"), Debian: g("debian"), CPEQuery: strings.TrimSpace(g("cpe_query"))}
+		Exclude: g("exclude"), Debian: g("debian"), CNA: g("cna"), CPEQuery: strings.TrimSpace(g("cpe_query"))}
 }
 
 func formOf(p store.Product) form {
 	j := func(xs []string) string { return strings.Join(xs, "\n") }
 	return form{Orig: p.Name, Name: p.Name, Note: p.Note, CPEs: j(p.CPEs), Keywords: j(p.Keywords), Repos: j(p.GitHubRepos),
-		KEV: j(p.KEV), Include: j(p.Include), Exclude: j(p.Exclude), Debian: j(p.DebianPackages)}
+		KEV: j(p.KEV), Include: j(p.Include), Exclude: j(p.Exclude), Debian: j(p.DebianPackages), CNA: j(p.CNA)}
 }
 
 var (
 	cpeRe    = regexp.MustCompile(`^cpe:2\.3:[aoh]:[^:\s*?]+:[^:\s*?]+$`)
 	repoRe   = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$`)
 	debianRe = regexp.MustCompile(`^[a-z0-9][a-z0-9.+-]{0,60}$`)
+	// a CNA as NVD names it: an e-mail address or a UUID
+	cnaRe = regexp.MustCompile(`^([A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,120}\.[A-Za-z]{2,}|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$`)
 )
 
 const (
@@ -112,7 +114,8 @@ func (f form) product() (*watch.Product, []fieldErr) {
 	var errs []fieldErr
 	bad := func(field, key, v string) { errs = append(errs, fieldErr{field, key, v}) }
 	p := &watch.Product{Name: f.Name, CPEs: lines(f.CPEs), Keywords: lines(f.Keywords), GitHubRepos: lines(f.Repos),
-		KEV: lines(f.KEV), Include: lines(f.Include), Exclude: lines(f.Exclude), DebianPackages: lines(f.Debian)}
+		KEV: lines(f.KEV), Include: lines(f.Include), Exclude: lines(f.Exclude), DebianPackages: lines(f.Debian),
+		CNA: lines(f.CNA)}
 	if n := utf8.RuneCountInString(f.Name); n == 0 || n > 60 || !printable(f.Name) {
 		bad("name", "e_name", "")
 	}
@@ -134,6 +137,7 @@ func (f form) product() (*watch.Product, []fieldErr) {
 	check("keywords", p.Keywords, nil, "e_text")
 	check("repos", p.GitHubRepos, repoRe.MatchString, "e_repo")
 	check("debian", p.DebianPackages, debianRe.MatchString, "e_debian")
+	check("cna", p.CNA, cnaRe.MatchString, "e_cna")
 	compiles := func(v string) bool { _, err := regexp.Compile("(?i)" + v); return err == nil }
 	check("kev", p.KEV, compiles, "e_regex")
 	check("include", p.Include, compiles, "e_regex")
@@ -161,6 +165,9 @@ func sourcesLine(p watch.Product, kw string) string {
 	}
 	if len(p.DebianPackages) > 0 {
 		parts = append(parts, "debian "+strings.Join(p.DebianPackages, ", "))
+	}
+	if len(p.CNA) > 0 {
+		parts = append(parts, "CNA "+strings.Join(p.CNA, ", "))
 	}
 	if n := len(p.Exclude); n > 0 {
 		parts = append(parts, strconv.Itoa(n)+" exclude")

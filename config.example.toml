@@ -75,6 +75,7 @@ subject_prefix = "[cve-watch]"
 #   include       regexes; when set, the CVE description must match at least one
 #   exclude       regexes; a CVE whose description matches any is dropped
 #   debian_packages  Debian source packages, to report the fixed package version per release
+#   cna           who publishes its CVEs (NVD sourceIdentifier), for the panel's list of CVEs not analysed yet
 
 [[products]]
 name = "Linux kernel"

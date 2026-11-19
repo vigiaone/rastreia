@@ -124,6 +124,18 @@ func TestMentioned(t *testing.T) {
 			t.Errorf("%q: got %v", text, got)
 		}
 	}
+	php := mustProduct(t, &Product{Name: "PHP"})
+	if php.Mentioned("injection in interfaces_ppps_edit.php through a field") || php.Mentioned("remote.php/webdav") ||
+		!php.Mentioned("In PHP 8.4 before 8.4.15, the SOAP extension") || !php.Mentioned("a flaw in PHP.") || !php.Mentioned("PHP-FPM status page") {
+		t.Error("PHP: the language, not a file name")
+	}
+	goP := mustProduct(t, &Product{Name: "Go", CNA: []string{"security@golang.org"}})
+	if !goP.Pending("building a malicious package that uses cgo", "security@golang.org") || !goP.Pending("x", "SECURITY@golang.org") {
+		t.Error("Go: by its CNA, whatever the text says")
+	}
+	if goP.Pending("an attacker can go around the check", "cve@mitre.org") || !goP.Pending("a Go module proxy flaw", "") {
+		t.Error("Go: short names match as written (\"go\" is not Go)")
+	}
 	n := mustProduct(t, &Product{Name: "nginx"})
 	if n.Mentioned("nginxWebUI admin bypass") || !n.Mentioned("NGINX Open Source HTTP/2") || n.Mentioned("in ingress-nginx controller") {
 		t.Error("whole words: nginx vs nginxWebUI / ingress-nginx")

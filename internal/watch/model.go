@@ -22,6 +22,7 @@ type Product struct {
 	Include        []string `toml:"include"`         // regexes; if set, description must match one
 	Exclude        []string `toml:"exclude"`         // regexes; description matching any is dropped
 	DebianPackages []string `toml:"debian_packages"` // source packages in the Debian security tracker
+	CNA            []string `toml:"cna"`             // who publishes its CVEs (NVD sourceIdentifier), for the pending list
 
 	// Silent: a product added on the web that has not run yet. Its first run records the
 	// findings as seen instead of alerting, so adding a product sends no burst of old CVEs.
@@ -55,8 +56,9 @@ func (p *Product) compile() error {
 
 // mentions are the words that tie a CVE NVD has not analysed yet (no CPE to match) to
 // the product: its keywords and its name, or each part of a name like "QEMU / KVM".
-// Whole words only, and not after a hyphen: "nginx" matches "nginx-module" but not
-// "nginxWebUI" or "ingress-nginx".
+// Whole words only, not after a hyphen and not in a file name: "nginx" matches
+// "nginx-module" but not "nginxWebUI" or "ingress-nginx", and "PHP" does not match
+// "edit.php" (an application written in PHP, not PHP).
 func mentions(p *Product) []*regexp.Regexp {
 	terms := append([]string{}, p.Keywords...)
 	for _, part := range strings.Split(p.Name, "/") {
@@ -70,7 +72,11 @@ func mentions(p *Product) []*regexp.Regexp {
 			continue
 		}
 		seen[strings.ToLower(t)] = true
-		out = append(out, regexp.MustCompile(`(?i)(?:^|[^\w-])`+regexp.QuoteMeta(t)+`(?:$|[^\w])`))
+		flags := "(?i)"
+		if utf8.RuneCountInString(t) <= 3 { // "Go", "APT", "PHP": as written, or "go" matches any sentence
+			flags = ""
+		}
+		out = append(out, regexp.MustCompile(flags+`(?:^|[^\w.-])`+regexp.QuoteMeta(t)+`(?:$|[^\w.]|\.(?:[^\w]|$))`))
 	}
 	return out
 }
@@ -82,6 +88,16 @@ func (p *Product) Mentioned(text string) bool {
 		return false
 	}
 	return p.Accepts(text)
+}
+
+// Pending says whether a CVE NVD has not analysed yet belongs to the product: it names
+// the product, or it comes from one of the product's CNAs (Go's CVEs never say "Go":
+// "net/http", "cgo"), and it passes include/exclude.
+func (p *Product) Pending(text, source string) bool {
+	if source != "" && slices.ContainsFunc(p.CNA, func(c string) bool { return strings.EqualFold(c, source) }) {
+		return p.Accepts(text)
+	}
+	return p.Mentioned(text)
 }
 
 func compileAll(name, field string, pats []string) ([]*regexp.Regexp, error) {

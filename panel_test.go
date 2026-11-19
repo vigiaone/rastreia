@@ -107,8 +107,8 @@ func TestHealthCountsFailures(t *testing.T) {
 	}
 }
 
-// The "not analysed by NVD yet" block: listed with NVD links, 25 a page, escaped, and
-// following the product filter (which goes back to page 1).
+// The "not analysed by NVD yet" block: grouped by product, each one's 10 highest with a
+// "see all" link; the product filter shows all of one product, 25 a page. Escaped.
 func TestPanelPendingBlock(t *testing.T) {
 	ts := testServer(t)
 	now := time.Now().UTC()
@@ -124,27 +124,28 @@ func TestPanelPendingBlock(t *testing.T) {
 	if err := lastDB.Record(&watch.RunResult{At: now, PendingAt: now, Pending: list}); err != nil {
 		t.Fatal(err)
 	}
+	count := func(body string) int { return strings.Count(body, "nvd.nist.gov/vuln/detail/CVE-2026-9") }
 	_, body := get(t, ts.URL+"/")
-	for _, want := range []string{`id="pending"`, `href="https://nvd.nist.gov/vuln/detail/CVE-2026-90009"`, `href="/?page=2#pending"`, "9.2"} {
+	for _, want := range []string{`id="pending"`, `class="pgroup">nginx <span class="n">29</span>`, `href="https://nvd.nist.gov/vuln/detail/CVE-2026-90009"`,
+		`href="/?product=nginx#pending"`, "9.2", `class="pgroup">Rancher`} {
 		if !strings.Contains(body, want) {
-			t.Errorf("page 1: missing %q", want)
+			t.Errorf("groups: missing %q", want)
 		}
 	}
-	if strings.Count(body, "nvd.nist.gov/vuln/detail/CVE-2026-9") != 25 || strings.Contains(body, "<script>alert(1)") {
-		t.Errorf("page 1 lists 25, escaped")
+	if count(body) != 11 || strings.Contains(body, "<script>alert(1)") || strings.Contains(body, `class="pager"`) {
+		t.Errorf("groups: 10 of nginx + 1 of Rancher, escaped, no pager (got %d)", count(body))
 	}
-	_, body = get(t, ts.URL+"/?page=2")
-	if strings.Count(body, "nvd.nist.gov/vuln/detail/CVE-2026-9") != 5 || !strings.Contains(body, `href="/#pending"`) || strings.Contains(body, "page=3") {
-		t.Errorf("page 2: the last 5, a link back, none forward")
+	if strings.Index(body, `class="pgroup">nginx`) > strings.Index(body, `class="pgroup">Rancher`) {
+		t.Error("nginx (9.2) before Rancher (0.2)")
 	}
-	if _, body = get(t, ts.URL+"/?page=999"); strings.Count(body, "nvd.nist.gov/vuln/detail/CVE-2026-9") != 5 {
+	_, body = get(t, ts.URL+"/?product=nginx")
+	if count(body) != 25 || !strings.Contains(body, `href="/?page=2&amp;product=nginx#pending"`) {
+		t.Errorf("one product, page 1: %d", count(body))
+	}
+	if _, body = get(t, ts.URL+"/?product=nginx&page=2"); count(body) != 4 || !strings.Contains(body, `href="/?product=nginx#pending"`) {
+		t.Errorf("one product, page 2: the last 4 and a link back (%d)", count(body))
+	}
+	if _, body = get(t, ts.URL+"/?product=nginx&page=999"); count(body) != 4 {
 		t.Error("a page past the end shows the last one")
-	}
-	_, body = get(t, ts.URL+"/?page=2&product=Rancher")
-	if strings.Count(body, "nvd.nist.gov/vuln/detail/CVE-2026-9") != 1 || !strings.Contains(body, "CVE-2026-90030") {
-		t.Error("product filter")
-	}
-	if strings.Contains(body, `product=Rancher&amp;page`) || strings.Contains(body, `page=2&amp;product`) {
-		t.Error("product links must go back to page 1")
 	}
 }

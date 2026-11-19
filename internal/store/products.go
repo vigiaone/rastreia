@@ -51,15 +51,16 @@ type detail struct {
 	Include        []string `json:"include"`
 	Exclude        []string `json:"exclude"`
 	DebianPackages []string `json:"debian_packages"`
+	CNA            []string `json:"cna,omitempty"`
 }
 
 func detailOf(p *watch.Product) string {
-	return js(detail{p.CPEs, p.Keywords, p.GitHubRepos, p.KEV, p.Include, p.Exclude, p.DebianPackages})
+	return js(detail{p.CPEs, p.Keywords, p.GitHubRepos, p.KEV, p.Include, p.Exclude, p.DebianPackages, p.CNA})
 }
 
 func (d detail) product(name string) watch.Product {
 	return watch.Product{Name: name, CPEs: d.CPEs, Keywords: d.Keywords, GitHubRepos: d.GitHubRepos, KEV: d.KEV,
-		Include: d.Include, Exclude: d.Exclude, DebianPackages: d.DebianPackages}
+		Include: d.Include, Exclude: d.Exclude, DebianPackages: d.DebianPackages, CNA: d.CNA}
 }
 
 // ErrNameTaken: a product with that name already exists (in the file or on the web).

@@ -68,8 +68,10 @@ CVE still alerts when it enters CISA KEV or when its GitHub advisory is updated.
 **CVEs NVD has not analysed yet.** A new CVE can sit for days as *Received* or *Awaiting Analysis*: no
 CPE, and NVD's severity filter skips it, so the alert searches cannot see it even when its publisher rates
 it 9+. Each run also reads every CVE NVD changed since the last read and keeps those whose description
-names a watched product (its name, each part of a name like "QEMU / KVM", its keywords; whole words; its
-include/exclude rules apply). They are listed at the end of the panel, never alerted, and leave it when NVD
+names a watched product (its name, each part of a name like "QEMU / KVM", its keywords; whole words, never
+inside a file name, and as written when 3 characters or fewer, so "go" is not Go) or comes from one of its
+`cna` (NVD's sourceIdentifier: Go's CVEs never say "Go", so the Go product lists `security@golang.org`);
+its include/exclude rules apply. They are listed at the end of the panel, never alerted, and leave it when NVD
 analyses them below 9, when an alert covers them, or after 120 days.
 
 Each alert starts with why it fires now, so an old CVE does not read like a stale alert:
@@ -223,7 +225,8 @@ Use a GitHub token with no scopes: one with any scope fails the test. Decision
 
 `cve-watch serve` reads the same SQLite file and serves a read-only panel in Portuguese and English: findings
 by period (today, 7 and 30 days, 6 months, 1 year), per product, with KEV, fix and Debian status, the health
-of each source and, at the end, the CVEs NVD has not analysed yet (25 a page). Settings are in [`.env.example`](.env.example) and a compose file in
+of each source and, at the end, the CVEs NVD has not analysed yet, grouped by product (10 each; the product
+filter shows all of them, 25 a page). Settings are in [`.env.example`](.env.example) and a compose file in
 [`docker-compose.yml`](docker-compose.yml).
 
 **Products on the web.** Editors and administrators add products on `/products` instead of editing
@@ -253,6 +256,7 @@ kev = ["Rancher"]                                 # regexes on "vendor product" 
 include = []                                      # regexes; if set, the description must match one
 exclude = []                                      # regexes; matching descriptions are dropped
 debian_packages = []                              # Debian source packages for the "fix: debian ..." part
+cna = []                                          # who publishes its CVEs (NVD sourceIdentifier), for the "not analysed yet" list
 ```
 
 A **CVE** identifies a vulnerability (`CVE-2026-88804`). A **CPE** identifies a product

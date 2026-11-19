@@ -279,7 +279,7 @@ type panelData struct {
 	ClearURL  string
 	HasFilter bool
 	// CVEs NVD has not analysed yet: one page, the total, and the page links
-	Pending      []store.PendingRow
+	Pending      []pendingGroup // one group per product, highest score first
 	PendingTotal int
 	PendingPage  int
 	PendingPages int
@@ -370,9 +370,84 @@ func (s *server) handlePanel(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "panel.html", p)
 }
 
+// pendingGroup is one product in the "not analysed yet" block: its top CVEs and, when it
+// has more than the block shows, a link to all of them (the product filter).
+type pendingGroup struct {
+	Name    string
+	Total   int
+	High    int // scored 9 or more
+	Rows    []store.PendingRow
+	MoreURL string
+}
+
+// pendingPerGroup is how many CVEs each product shows before "see all".
+const pendingPerGroup = 10
+
+// groupPending splits the rows by product (a CVE naming two products is in both), each
+// group by score as the rows come, the groups by their highest score, then size, then name.
+func groupPending(rows []store.PendingRow, limit int, more func(product string) string) []pendingGroup {
+	byName := map[string]*pendingGroup{}
+	var order []string
+	for _, r := range rows {
+		for _, p := range r.Products {
+			g := byName[p]
+			if g == nil {
+				g = &pendingGroup{Name: p}
+				byName[p] = g
+				order = append(order, p)
+			}
+			g.Total++
+			if r.Score >= 9.0 {
+				g.High++
+			}
+			if limit == 0 || len(g.Rows) < limit {
+				g.Rows = append(g.Rows, r)
+			}
+		}
+	}
+	out := make([]pendingGroup, 0, len(order))
+	for _, n := range order {
+		g := byName[n]
+		if limit > 0 && g.Total > limit && more != nil {
+			g.MoreURL = more(n)
+		}
+		out = append(out, *g)
+	}
+	slices.SortStableFunc(out, func(a, b pendingGroup) int {
+		switch {
+		case a.Rows[0].Score != b.Rows[0].Score:
+			if a.Rows[0].Score > b.Rows[0].Score {
+				return -1
+			}
+			return 1
+		case a.Total != b.Total:
+			return b.Total - a.Total
+		}
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	return out
+}
+
 // pendingPage fills the "not analysed yet" block: the page asked for (the last one if it
 // is past the end), following the product and search filters.
 func (s *server) pendingPage(d *panelData, f filters) error {
+	var err error
+	if d.PendingRead, err = s.db.PendingRun(); err != nil {
+		return err
+	}
+	if f.Product == "" {
+		// every product, its top CVEs each; "see all" opens the product's own pages
+		rows, total, err := s.db.PendingCVEs("", f.Query, 5000, 0)
+		if err != nil {
+			return err
+		}
+		d.PendingTotal = total
+		d.Pending = groupPending(rows, pendingPerGroup, func(p string) string {
+			return f.link(func(c *filters) { c.Product = p }) + "#pending"
+		})
+		return nil
+	}
+	// one product: all of its CVEs, 25 a page (the last page if past the end)
 	page := max(f.Page, 1)
 	rows, total, err := s.db.PendingCVEs(f.Product, f.Query, pendingPerPage, (page-1)*pendingPerPage)
 	if err != nil {
@@ -385,9 +460,9 @@ func (s *server) pendingPage(d *panelData, f filters) error {
 			return err
 		}
 	}
-	d.Pending, d.PendingTotal, d.PendingPage, d.PendingPages = rows, total, page, pages
-	if d.PendingRead, err = s.db.PendingRun(); err != nil {
-		return err
+	d.PendingTotal, d.PendingPage, d.PendingPages = total, page, pages
+	if len(rows) > 0 {
+		d.Pending = []pendingGroup{{Name: f.Product, Total: total, Rows: rows}}
 	}
 	at := func(n int) string { return f.link(func(c *filters) { c.Page = n }) + "#pending" }
 	if page > 1 {
