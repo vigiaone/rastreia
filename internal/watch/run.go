@@ -219,7 +219,12 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 			EnrichDebian(fresh, products, cfg.Enrich["debian"], log)
 		}
 	}
-	pending, reviewed, pendingAt := readPending(cfg, st, products, t, log)
+	var pending []*Pending
+	var reviewed []Reviewed
+	var pendingAt time.Time
+	if slices.Contains(srcs, "nvd") { // the same rule as the alert searches: listed and enabled
+		pending, reviewed, pendingAt = readPending(cfg, st, products, t, log)
+	}
 	fmt.Fprintf(out, "since %sZ: %d matched, %d critical, %d new\n", since.UTC().Format("2006-01-02 15:04"),
 		len(merged), len(critical), len(fresh))
 
@@ -297,9 +302,6 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 // run: these are for the panel, and a failure only means the same window is read again
 // next time.
 func readPending(cfg *Config, st State, products []*Product, t time.Time, log io.Writer) ([]*Pending, []Reviewed, time.Time) {
-	if nvd, ok := cfg.Sources["nvd"]; ok && !nvd.Enabled() {
-		return nil, nil, time.Time{}
-	}
 	from, err := st.PendingRun()
 	if err != nil {
 		fmt.Fprintf(log, "state: %v\n", err)

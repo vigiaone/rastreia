@@ -65,7 +65,7 @@
 {{end}}
 
 <div class="cat" id="pending"><h2>{{$T.pending}}</h2><div class="rule"></div></div>
-<p class="small hint">{{$T.pending_hint}}</p>
+<p class="small hint">{{$T.pending_hint}} {{if .PendingRead.IsZero}}{{$T.pending_never}}{{else}}{{$T.pending_read}} {{clock .PendingRead $tz $lang}}.{{end}}</p>
 <div class="card">
 {{if .Pending}}
 <table>

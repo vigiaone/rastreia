@@ -26,6 +26,7 @@ type reader interface {
 	Runs(since time.Time) ([]store.Run, error)
 	LastCheck() (store.Run, error)
 	PendingCVEs(product, query string, limit, offset int) ([]store.PendingRow, int, error)
+	PendingRun() (time.Time, error)
 }
 
 type server struct {
@@ -284,6 +285,7 @@ type panelData struct {
 	PendingPages int
 	PendingPrev  string
 	PendingNext  string
+	PendingRead  time.Time // last read from NVD (zero = not yet)
 }
 
 func (s *server) since(days int) time.Time {
@@ -384,6 +386,9 @@ func (s *server) pendingPage(d *panelData, f filters) error {
 		}
 	}
 	d.Pending, d.PendingTotal, d.PendingPage, d.PendingPages = rows, total, page, pages
+	if d.PendingRead, err = s.db.PendingRun(); err != nil {
+		return err
+	}
 	at := func(n int) string { return f.link(func(c *filters) { c.Page = n }) + "#pending" }
 	if page > 1 {
 		d.PendingPrev = at(page - 1)
