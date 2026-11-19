@@ -19,6 +19,9 @@ url_env = "CVEWATCH_KUMA_PUSH_URL"
 timezone = "UTC"              # which "yesterday": IANA name, e.g. "America/Sao_Paulo"
 # date_format = "%Y-%m-%d"
 # ok = "✅ No critical security problems were found on {date} ({runs} checks)."
+# CVEs NVD has not analysed yet (the panel's last block), one line per product, linked:
+# panel_url = "https://cve.example.org"
+# pending = "🔎 On {date} we found {count} CVEs about {product} that NVD has not analysed yet. Check on the panel whether they matter: {url}"
 
 # ---------------------------------------------------------------- sources
 [sources.nvd]

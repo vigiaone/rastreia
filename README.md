@@ -166,6 +166,10 @@ Silence is ambiguous: no alert can mean "nothing critical" or "the watcher is br
 | no alert, some check failed | "could not confirm {date}: {failed} of {runs} checks failed" |
 | no check ran | "did not run on {date}" |
 
+Then, even on a day with alerts, one line per product with CVEs NVD has not analysed yet that were first
+listed that day ("On {date} we found {count} CVEs about {product} that NVD has not analysed yet. Check on
+the panel whether they matter: {url}"), most first, at most 8 products; set `panel_url` for the links.
+
 It reads the run log that normal runs keep in the state file (last 14 days), so it fetches nothing and is
 cheap. The texts are configurable, so the summary can be in any language.
 
