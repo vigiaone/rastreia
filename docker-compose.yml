@@ -10,6 +10,7 @@ services:
     restart: unless-stopped
     env_file: .env
     read_only: true
+    tmpfs: ["/tmp:size=32m"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 128m
@@ -26,6 +27,7 @@ services:
       disable: true  # the image's check probes the web server; the panel shows the worker's pulse
     env_file: worker.env
     read_only: true
+    tmpfs: ["/tmp:size=32m"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 256m

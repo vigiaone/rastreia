@@ -2,6 +2,16 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.15.1 — 2026-12-01
+
+### Fixed
+- The panel answered 500 after signing in (`disk I/O error (6410)`) once sorting the CVEs not
+  analysed yet needed a temporary file: the read-only container had nowhere to put it. SQLite now
+  keeps temporary data in memory (open/gcn/goweb 0.7.0 → 0.7.1).
+
+### Changed
+- `docker-compose.yml`: both services get a small `/tmp` (tmpfs).
+
 ## 0.15.0 — 2026-11-19
 
 ### Added
