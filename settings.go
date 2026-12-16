@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
 )
 
 // The settings pages. 0.7.0 has the schedule ("Agenda"): administrators change it,

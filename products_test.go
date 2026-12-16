@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
 )
 
 // fakeTester answers the "Test" and "Find" buttons without the network.

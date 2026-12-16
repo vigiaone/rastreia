@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/creds"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/sqlitekit"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
 )
 
 // ts is how every time is stored: UTC, second precision, so text order is time order.

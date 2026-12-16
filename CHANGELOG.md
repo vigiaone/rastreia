@@ -1,6 +1,16 @@
 # Changelog
 
-All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
+All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer](https://semver.org/).
+
+## 0.17.0 — 2026-12-16
+
+### Changed
+- **cve-watch is now rastreia**, at rastreia.gutocarvalho.net (cve.gutocarvalho.net redirects
+  there): the repository (open/gcn/rastreia), the Go module, the command (`rastreia`), the image
+  (`images/rastreia`), the name on the pages, the default Mattermost user name and e-mail subject
+  prefix, and the API's User-Agent. The settings keep the `CVE_WATCH_` prefix; the default
+  database file (`cve-watch.db`), the API tokens (`cve-watch_...`) and the keys that keep alerts
+  from repeating are unchanged. Sign in again after the move: the session cookie has the new name.
 
 ## 0.16.0 — 2026-12-15
 

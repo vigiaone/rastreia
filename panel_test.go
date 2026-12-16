@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
 )
 
 // testDB is a real SQLite store with a few findings, written the way the checker writes.

@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/relnotes"
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/relnotes"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
 )
 
 // testServer runs the real routes, with the real templates and a real local sign-in
@@ -206,7 +206,7 @@ func TestReleaseNotes(t *testing.T) {
 	if res, body := get(t, ts.URL+"/release-notes"); res.StatusCode != 200 || !strings.Contains(body, `id="v`+releases[0].Version+`"`) {
 		t.Fatalf("/release-notes: %d", res.StatusCode)
 	}
-	if res, body := get(t, ts.URL+"/release-notes.json"); res.StatusCode != 200 || !strings.Contains(body, `"app": "cve-watch"`) {
+	if res, body := get(t, ts.URL+"/release-notes.json"); res.StatusCode != 200 || !strings.Contains(body, `"app": "rastreia"`) {
 		t.Fatalf("/release-notes.json: %d %s", res.StatusCode, body)
 	}
 }
@@ -350,7 +350,7 @@ func TestFamily(t *testing.T) {
 	validAuthEnv(t)
 	t.Setenv("CVE_WATCH_FAMILY", "")
 	if c, err := loadConfig(); err != nil || c.family != "gcn" {
-		t.Fatalf("cve-watch is a gcn app: the default look must be gcn (red), got %q %v", c.family, err)
+		t.Fatalf("rastreia is a gcn app: the default look must be gcn (red), got %q %v", c.family, err)
 	}
 	for fam, link := range map[string]string{"bolha": "https://bolha.io", "gcn": "https://gutocarvalho.net"} {
 		ts := testServerFamily(t, fam)

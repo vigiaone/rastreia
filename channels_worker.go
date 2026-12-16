@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/seal"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
 )
 
 // The worker's side of notification channels. While no channel exists on the panel, the
@@ -128,7 +128,7 @@ func (w *worker) testChannel(payload, by string, out io.Writer) int {
 		fmt.Fprintf(out, "%s: %v\n", c.Name, err)
 		return 1
 	}
-	text := fmt.Sprintf("🔔 cve-watch: test message for channel %q, asked for by %s. Nothing to do.", c.Name, by)
+	text := fmt.Sprintf("🔔 rastreia: test message for channel %q, asked for by %s. Nothing to do.", c.Name, by)
 	if err := n.SendText("test", text, fmt.Sprintf("test-%d-%d", id, w.now().Unix())); err != nil {
 		fmt.Fprintf(out, "%s: %v\n", c.Name, err)
 		return 1
@@ -245,7 +245,7 @@ func (w *worker) failureNotice(result string, at time.Time, loc *time.Location) 
 	if len(lines) > 8 {
 		lines = append(lines[:8], "- …")
 	}
-	text := fmt.Sprintf("⚠️ cve-watch: the check of %s had problems:\n%s", at.In(loc).Format("2006-01-02 15:04"), strings.Join(lines, "\n"))
+	text := fmt.Sprintf("⚠️ rastreia: the check of %s had problems:\n%s", at.In(loc).Format("2006-01-02 15:04"), strings.Join(lines, "\n"))
 	for _, n := range ns {
 		if err := n.SendText("check failed", text, fmt.Sprintf("fail-%d", at.Unix())); err != nil {
 			log.Printf("failure notice: %v", err)
@@ -273,7 +273,7 @@ func (w *worker) unavailableNotice(cfg *watch.Config, result string, at time.Tim
 	if !web {
 		ns = cfg.BuildNotifiers()
 	}
-	text := fmt.Sprintf("⚠️ cve-watch: a source did not answer in the check of %s. The check finished anyway and "+
+	text := fmt.Sprintf("⚠️ rastreia: a source did not answer in the check of %s. The check finished anyway and "+
 		"will search the same period again next time; check the source if it keeps happening:\n%s",
 		at.In(loc).Format("2006-01-02 15:04"), strings.Join(lines, "\n"))
 	for _, n := range ns {

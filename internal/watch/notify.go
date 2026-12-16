@@ -11,13 +11,13 @@ import (
 	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
 )
 
-// Channel kinds, their fields and transports are goweb/notify's; what cve-watch adds is
+// Channel kinds, their fields and transports are goweb/notify's; what rastreia adds is
 // the text: how findings and summaries read on each kind. A new kind is a Kind in goweb
 // plus a case in Channel.Send below.
 
 func init() {
-	notify.SetDefault("mattermost", "username", "cve-watch")
-	notify.SetDefault("email", "subject_prefix", "[cve-watch]")
+	notify.SetDefault("mattermost", "username", "rastreia")
+	notify.SetDefault("email", "subject_prefix", "[rastreia]")
 }
 
 // Notifier sends alerts to one channel.
@@ -28,7 +28,7 @@ type Notifier interface {
 	SendText(subject, text, key string) error
 }
 
-// Channel formats cve-watch's messages for one channel and hands them to its transport.
+// Channel formats rastreia's messages for one channel and hands them to its transport.
 type Channel struct {
 	kind string
 	v    notify.Values
@@ -108,7 +108,7 @@ func FromConfig(kind string, t Table) (notify.Values, error) {
 	}
 	if kind == "email" {
 		if _, set := values["subject_prefix"]; !set {
-			values["subject_prefix"] = "[cve-watch]"
+			values["subject_prefix"] = "[rastreia]"
 		}
 		if !t.Bool("starttls", true) { // not a panel field; config.toml could turn it off
 			values["starttls"] = "0"

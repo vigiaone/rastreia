@@ -7,11 +7,11 @@ import (
 	"time"
 	"unicode"
 
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/creds"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/seal"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
 )
 
 // Settings → Credentials: the sources' API keys. The panel seals what is typed with the

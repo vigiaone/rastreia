@@ -1,4 +1,7 @@
-# cve-watch
+# rastreia
+
+> Formerly **cve-watch** (renamed in 0.17.0). The settings keep the `CVE_WATCH_` prefix, the
+> default database file is still `cve-watch.db` and API tokens still read `cve-watch_<id>_<secret>`.
 
 A small watcher that tells you when a **critical vulnerability** shows up in the software
 you actually run, and stays quiet the rest of the time.
@@ -21,9 +24,9 @@ sends each finding **once** to Mastodon, Mattermost and/or e-mail.
 - **No noise:** each vulnerability is sent once and sent again only if it gets worse (enters KEV or becomes critical).
 - **Configuration only:** products and channels live in one TOML file. Adding a product means adding a few lines, not code.
 - **One static binary:** written in Go, shipped as a distroless image. Runs from cron or a systemd timer.
-- **A panel:** `cve-watch serve` shows everything found, by period (today to one year), product, KEV and fix status.
+- **A panel:** `rastreia serve` shows everything found, by period (today to one year), product, KEV and fix status.
 
-> Until 0.2 cve-watch was Python (`cve_watch/`, still in the repository). 0.3 is the Go rewrite with the same
+> Until 0.2 rastreia (then called cve-watch) was Python (`cve_watch/`, still in the repository). 0.3 is the Go rewrite with the same
 > command line and `config.toml`; the first run imports the old `state.json`, so nothing is sent twice.
 
 ## Contents
@@ -98,17 +101,17 @@ marked as sent and the next run retries.
 
 ## Install
 
-With Docker (the image is `registry.gutocarvalho.net/images/cve-watch`; pin an `X.Y.Z-BUILD` tag):
+With Docker (the image is `registry.gutocarvalho.net/images/rastreia`; pin an `X.Y.Z-BUILD` tag):
 
 ```sh
-mkdir -p /srv/cve-watch && chown 65532 /srv/cve-watch
-curl -o /srv/cve-watch/config.toml https://gitlab.gutocarvalho.net/open/gcn/cve-watch/-/raw/main/config.example.toml
+mkdir -p /srv/rastreia && chown 65532 /srv/rastreia
+curl -o /srv/rastreia/config.toml https://gitlab.gutocarvalho.net/open/gcn/rastreia/-/raw/main/config.example.toml
 # edit it: products, notifiers, and database = "/data/cve-watch.db"
-docker run --rm --env-file /etc/cve-watch/secrets.env -v /srv/cve-watch:/data \
-  registry.gutocarvalho.net/images/cve-watch:<X.Y.Z-BUILD> -c /data/config.toml --dry-run --since 30d
+docker run --rm --env-file /etc/rastreia/secrets.env -v /srv/rastreia:/data \
+  registry.gutocarvalho.net/images/rastreia:<X.Y.Z-BUILD> -c /data/config.toml --dry-run --since 30d
 ```
 
-From source (Go 1.26+): `go build -o cve-watch .`
+From source (Go 1.26+): `go build -o rastreia .`
 
 ## Secrets
 
@@ -134,7 +137,7 @@ features you enable:
 | `CVEWATCH_KUMA_PUSH_URL` | optional, recommended heartbeat | push monitor URL in [Uptime Kuma](https://github.com/louislam/uptime-kuma) (or any URL accepting `?status=up\|down&msg=`) |
 
 How you set the variables is up to you. The simplest is a single `env` file next to the config, readable only
-by the user that runs cve-watch (`chmod 600 env`). Use plain `KEY=value` lines, which both the shell and
+by the user that runs rastreia (`chmod 600 env`). Use plain `KEY=value` lines, which both the shell and
 systemd's `EnvironmentFile=` understand:
 
 ```sh
@@ -155,7 +158,7 @@ that is only down for now (a timeout, a network error, HTTP 429 or 5xx after eve
 the run reports `up`, names the source in the message, and searches the same window again next time; the
 worker also sends a "source unavailable" notice. Create a
 **push monitor** in Uptime Kuma with an interval a bit longer than your schedule (e.g. 7 h for a 6 h cron),
-and export its URL. Without a `[heartbeat]` section, cve-watch runs without one.
+and export its URL. Without a `[heartbeat]` section, rastreia runs without one.
 
 ## Daily summary (optional)
 
@@ -178,12 +181,12 @@ cheap. The texts are configurable, so the summary can be in any language.
 ## Usage
 
 ```sh
-cve-watch -c config.toml --dry-run --since 30d   # print what would be sent; writes nothing
-cve-watch -c config.toml --test-notifiers        # send a fake alert through every enabled notifier
-cve-watch -c config.toml --init                  # first run: record current findings, send nothing
-cve-watch -c config.toml                         # normal run
-cve-watch -c config.toml --daily-summary         # once a day: report on yesterday (add --dry-run to print)
-cve-watch serve                                  # the panel (settings from CVE_WATCH_* variables)
+rastreia -c config.toml --dry-run --since 30d   # print what would be sent; writes nothing
+rastreia -c config.toml --test-notifiers        # send a fake alert through every enabled notifier
+rastreia -c config.toml --init                  # first run: record current findings, send nothing
+rastreia -c config.toml                         # normal run
+rastreia -c config.toml --daily-summary         # once a day: report on yesterday (add --dry-run to print)
+rastreia serve                                  # the panel (settings from CVE_WATCH_* variables)
 ```
 
 Without `--since`, a run looks back from the previous run, with two days of overlap because NVD scores arrive
@@ -192,14 +195,14 @@ notifier failed (a source that is only unavailable for now does not count: see H
 
 ### Scheduling
 
-`cve-watch worker -c config.toml` runs all the time (its own container, no published port): it
+`rastreia worker -c config.toml` runs all the time (its own container, no published port): it
 keeps the schedule in the database, queues the due checks and the daily summary, and runs them. The
 schedule is changed on the panel (Settings → Schedule): every 1, 3, 6, 12 or 24 hours at a given
 minute, the summary hour and time zone, holding alerts for maintenance, and "check now". The first
 start writes the default (every 6 h at minute 17, summary at 10:00). See
 [`docker-compose.yml`](docker-compose.yml) and decision [0004](docs/decisions/0004-worker-and-queue.md).
 
-The one-shot `cve-watch -c config.toml [--dry-run]` still works; with the worker up, use it only
+The one-shot `rastreia -c config.toml [--dry-run]` still works; with the worker up, use it only
 with `--dry-run` (two fetchers could send the same alert twice).
 
 ### Notification channels
@@ -223,7 +226,7 @@ Use a GitHub token with no scopes: one with any scope fails the test. Decision
 
 ### Panel
 
-`cve-watch serve` reads the same SQLite file and serves a read-only panel in Portuguese and English: findings
+`rastreia serve` reads the same SQLite file and serves a read-only panel in Portuguese and English: findings
 by period (today, 7 and 30 days, 6 months, 1 year), per product, with KEV, fix and Debian status, the health
 of each source and, at the end, the CVEs NVD has not analysed yet, grouped by product (10 each; the product
 filter shows all of them, 25 a page). Settings are in [`.env.example`](.env.example) and a compose file in
@@ -238,9 +241,9 @@ them into every run; a new product's first run records what exists without alert
 
 Every page needs a signed-in viewer. Sign-in comes from [open/gcn/goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb):
 `CVE_WATCH_AUTH=mastodon` (roles of a Mastodon instance), `oidc` (any OpenID Connect provider) or `local`
-(accounts kept by cve-watch, with TOTP for administrators by default; `CVE_WATCH_TOTP_LEVEL=off`
+(accounts kept by rastreia, with TOTP for administrators by default; `CVE_WATCH_TOTP_LEVEL=off`
 makes it optional for everyone, `viewer` or `editor` asks it from that level up). Local accounts are managed with
-`cve-watch user add|passwd|level|disable|enable|totp-reset|delete|list`, and by administrators on
+`rastreia user add|passwd|level|disable|enable|totp-reset|delete|list`, and by administrators on
 `/admin/users`. The health check, the stylesheet and the release notes stay public.
 
 ## API (read only)
@@ -261,11 +264,11 @@ On the host, in the panel's container (the tokens live in `CVE_WATCH_DATA`, next
 
 ```sh
 # prints the token once: send it straight to the vault, never to the terminal or a file
-docker exec cve-watch-web /cve-watch token add claude --days 365 --by guto \
+docker exec rastreia-web /rastreia token add claude --days 365 --by guto \
   | psono create CVEWATCH_API_TOKEN          # any vault CLI that reads stdin
 
-docker exec cve-watch-web /cve-watch token list            # id, name, created, expires, last used
-docker exec cve-watch-web /cve-watch token revoke <id>     # stops working at once
+docker exec rastreia-web /rastreia token list            # id, name, created, expires, last used
+docker exec rastreia-web /rastreia token revoke <id>     # stops working at once
 ```
 
 The token reads `cve-watch_<id>_<secret>`. The file keeps only a hash of the secret, so a lost
@@ -284,7 +287,7 @@ curl -s -H "Authorization: Bearer $TOKEN" "https://cve.example.org/api/v1/pendin
 | `GET /api/v1/pending?product=&q=` | CVEs NVD has not analysed yet, highest publisher score first, with the count per product and when NVD was last read |
 | `GET /api/v1/products?days=30` | every watched product: origin (file or web), paused, how it is searched, findings in the window |
 | `GET /api/v1/health` | the common health answer (`app`, `version`, `status` ok/degraded/down, `checks`: `last_check`, `source:<name>`), plus the last check, each source over the last 24 h and the last NVD read |
-| `GET /api/v1/cve/{id}` | one CVE (or GHSA): its finding and/or its pending entry; 404 when cve-watch has neither |
+| `GET /api/v1/cve/{id}` | one CVE (or GHSA): its finding and/or its pending entry; 404 when rastreia has neither |
 | `GET /api/v1/openapi.json` | the contract, public (no token) |
 
 - Lists take `limit` (1 to 200, default 50) and `offset`, and say the `total`.

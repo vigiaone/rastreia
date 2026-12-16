@@ -1,4 +1,4 @@
-module gitlab.gutocarvalho.net/open/gcn/cve-watch
+module gitlab.gutocarvalho.net/open/gcn/rastreia
 
 go 1.26.0
 

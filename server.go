@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/relnotes"
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/relnotes"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
 )
 
 // reader is what the pages need from the store (read only).
@@ -40,7 +40,7 @@ type server struct {
 	chans    channelStore
 	tester   tester
 	auth     *auth.Auth
-	tokens   *auth.Tokens // the API's (cve-watch token ...)
+	tokens   *auth.Tokens // the API's (rastreia token ...)
 	now      func() time.Time
 }
 
@@ -59,8 +59,8 @@ func newServer(cfg config, tmpl *template.Template, db database) (*server, error
 	s := &server{cfg: cfg, tmpl: tmpl, db: db, products: db, sched: db, creds: db, chans: db, tester: liveTester{cfg.keys}, now: time.Now,
 		tokens: cfg.tokens}
 	ac := cfg.auth
-	ac.App = "cve-watch"
-	ac.Title, ac.Family, ac.Version = "cve-watch", cfg.family, version
+	ac.App = "rastreia"
+	ac.Title, ac.Family, ac.Version = "rastreia", cfg.family, version
 	ac.Lang = s.language
 	ac.OnError = func(w http.ResponseWriter, r *http.Request, status int, key string) {
 		s.renderAuthError(w, r, status, key)
@@ -107,7 +107,7 @@ func (s *server) routes() http.Handler {
 	mux.Handle("POST /settings/run", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleSettingsRun))))
 	mux.Handle("POST /products/state", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleProductState))))
 	mux.HandleFunc("GET /release-notes", s.handleNotes)
-	mux.Handle("GET /release-notes.json", relnotes.JSONHandler("cve-watch", version, releases))
+	mux.Handle("GET /release-notes.json", relnotes.JSONHandler("rastreia", version, releases))
 	s.apiRoutes(mux)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusNotFound)

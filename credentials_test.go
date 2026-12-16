@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/seal"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
 )
 
 // The whole path: the worker publishes its key, an admin saves the NVD key on the panel,

@@ -24,7 +24,7 @@ var (
 	ErrNoChannel = notify.ErrNoChannel
 )
 
-// Receives are what a cve-watch channel can get.
+// Receives are what a rastreia channel can get.
 var Receives = []string{"alerts", "summary", "failures"}
 
 // receivesOnly keeps the known values, in Receives order.
@@ -38,13 +38,13 @@ func receivesOnly(r []string) []string {
 	return out
 }
 
-// CreateChannel saves a new channel, keeping only cve-watch's receives.
+// CreateChannel saves a new channel, keeping only rastreia's receives.
 func (s *Store) CreateChannel(c Channel, by string, at time.Time) (int64, error) {
 	c.Receives = receivesOnly(c.Receives)
 	return s.ChannelStore.CreateChannel(c, by, at)
 }
 
-// UpdateChannel saves a channel, keeping only cve-watch's receives.
+// UpdateChannel saves a channel, keeping only rastreia's receives.
 func (s *Store) UpdateChannel(c Channel, by string, at time.Time) error {
 	c.Receives = receivesOnly(c.Receives)
 	return s.ChannelStore.UpdateChannel(c, by, at)

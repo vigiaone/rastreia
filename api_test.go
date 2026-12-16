@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
 )
 
 func apiToken(t *testing.T) string {
@@ -58,7 +58,7 @@ func TestAPINeedsToken(t *testing.T) {
 			t.Errorf("%s without a token: %d %v", p, code, v)
 		}
 		if i < 3 { // a few: more bad tokens from one address are slowed down (429), by design
-			if code, _ := apiGet(t, ts.URL+p, "cve-watch_0123456789abcdef_wrong"); code != 401 {
+			if code, _ := apiGet(t, ts.URL+p, "rastreia_0123456789abcdef_wrong"); code != 401 {
 				t.Errorf("%s with a bad token: %d", p, code)
 			}
 		}

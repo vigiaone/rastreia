@@ -8,14 +8,14 @@ COPY internal ./internal
 COPY templates ./templates
 COPY assets ./assets
 ARG BUILD=dev
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.build=${BUILD}" -o /cve-watch .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.build=${BUILD}" -o /rastreia .
 
 # --- runtime -----------------------------------------------------------------
 # distroless static: no shell, ca-certs and a nonroot user.
 FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /cve-watch /cve-watch
+COPY --from=build /rastreia /rastreia
 USER 65532:65532
 EXPOSE 8080
 # -healthcheck follows CVE_WATCH_LISTEN, so changing the port keeps the check right.
-HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD ["/cve-watch", "-healthcheck"]
-ENTRYPOINT ["/cve-watch"]
+HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD ["/rastreia", "-healthcheck"]
+ENTRYPOINT ["/rastreia"]

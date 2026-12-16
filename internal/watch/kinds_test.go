@@ -16,12 +16,12 @@ import (
 var kindSamples = map[string]notify.Values{
 	"mastodon":   {"instance": "https://bolha.example", "token": "SECRET-TOKEN-1"},
 	"mattermost": {"webhook_url": "https://chat.example/hooks/SECRET-TOKEN-1"},
-	"email":      {"host": "smtp.example", "from": "cve-watch <a@example.org>", "to": "b@example.org", "password": "SECRET-TOKEN-1", "username": "a"},
+	"email":      {"host": "smtp.example", "from": "rastreia <a@example.org>", "to": "b@example.org", "password": "SECRET-TOKEN-1", "username": "a"},
 	"slack":      {"webhook_url": "https://hooks.slack.example/services/SECRET-TOKEN-1"},
 	"ntfy":       {"server": "https://ntfy.example", "topic": "SECRET-TOKEN-1", "token": "tk_SECRET-TOKEN-1"},
 }
 
-// Every usable kind (goweb/notify) has cve-watch's text: its sample passes, it builds, it
+// Every usable kind (goweb/notify) has rastreia's text: its sample passes, it builds, it
 // formats alerts, and an error never carries a secret.
 func TestKindsContract(t *testing.T) {
 	sleep = func(time.Duration) {}
@@ -68,18 +68,18 @@ func TestKindsContract(t *testing.T) {
 	}
 }
 
-// cve-watch's own defaults on the shared kinds.
+// rastreia's own defaults on the shared kinds.
 func TestKindDefaults(t *testing.T) {
 	mm, _ := notify.KindByName("mattermost")
-	if c, _ := mm.Check(notify.Values{"webhook_url": "https://x.example/hooks/y"}, nil); c["username"] != "cve-watch" {
+	if c, _ := mm.Check(notify.Values{"webhook_url": "https://x.example/hooks/y"}, nil); c["username"] != "rastreia" {
 		t.Errorf("mattermost username: %v", c)
 	}
 	e, _ := notify.KindByName("email")
-	if c, _ := e.Check(notify.Values{"host": "h", "from": "a@b.c", "to": "d@e.f"}, nil); c["subject_prefix"] != "[cve-watch]" {
+	if c, _ := e.Check(notify.Values{"host": "h", "from": "a@b.c", "to": "d@e.f"}, nil); c["subject_prefix"] != "[rastreia]" {
 		t.Errorf("email prefix: %v", c)
 	}
 	v, err := FromConfig("email", Table{"host": "h", "from": "a@b.c", "to": []any{"d@e.f"}, "starttls": false})
-	if err != nil || v["subject_prefix"] != "[cve-watch]" || v["starttls"] != "0" || v["to"] != "d@e.f" {
+	if err != nil || v["subject_prefix"] != "[rastreia]" || v["starttls"] != "0" || v["to"] != "d@e.f" {
 		t.Errorf("email from config: %v %v", v, err)
 	}
 	if _, err := FromConfig("mastodon", Table{"instance": "https://x", "token_env": "CVE_WATCH_UNSET_FOR_TEST"}); err == nil {

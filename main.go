@@ -1,10 +1,10 @@
-// cve-watch alerts on new critical vulnerabilities (CVSS >= 9.0 or in CISA KEV) in the
+// rastreia alerts on new critical vulnerabilities (CVSS >= 9.0 or in CISA KEV) in the
 // products listed in config.toml, and serves a read-only panel of what it found.
 //
-//	cve-watch -c config.toml [--dry-run] [--since 30d] [--init] [--test-notifiers]
-//	cve-watch -c config.toml --daily-summary [--dry-run]
-//	cve-watch worker -c config.toml   (the schedule and queue; replaces cron)
-//	cve-watch serve            (settings from CVE_WATCH_* variables)
+//	rastreia -c config.toml [--dry-run] [--since 30d] [--init] [--test-notifiers]
+//	rastreia -c config.toml --daily-summary [--dry-run]
+//	rastreia worker -c config.toml   (the schedule and queue; replaces cron)
+//	rastreia serve            (settings from CVE_WATCH_* variables)
 //
 // See README.md.
 package main
@@ -29,9 +29,9 @@ import (
 	"time"
 	_ "time/tzdata" // distroless has no zoneinfo
 
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
 )
 
 //go:embed templates/*.html
@@ -51,7 +51,7 @@ type config struct {
 	tz     *time.Location // dates on the pages, and where "today" starts
 	auth   auth.Config    // sign-in, from CVE_WATCH_AUTH and friends (open/gcn/goweb)
 	keys   watch.Keys     // optional API keys for the products page's "Test" (CVE_WATCH_NVD_API_KEY, CVE_WATCH_GITHUB_TOKEN)
-	tokens *auth.Tokens   // the API's tokens, <data>/tokens.json (cve-watch token ...)
+	tokens *auth.Tokens   // the API's tokens, <data>/tokens.json (rastreia token ...)
 }
 
 func env(key, fallback string) string {
@@ -168,7 +168,7 @@ func main() {
 }
 
 // users manages the panel's local accounts (CVE_WATCH_AUTH=local):
-// cve-watch user add ana editor | passwd | level | disable | enable | totp-reset | delete | list
+// rastreia user add ana editor | passwd | level | disable | enable | totp-reset | delete | list
 func users(args []string) int {
 	db := env("CVE_WATCH_DB", "cve-watch.db")
 	l, err := auth.LocalFromEnv("CVE_WATCH", os.Getenv, env("CVE_WATCH_DATA", filepath.Dir(db)))
@@ -192,7 +192,7 @@ func apiTokens(data string) (*auth.Tokens, error) {
 	return &auth.Tokens{Path: filepath.Join(data, "tokens.json"), Prefix: "cve-watch", TrustedProxies: proxies}, nil
 }
 
-// tokens manages the API's tokens: cve-watch token add <name> [--days N] [--by WHO] | list |
+// tokens manages the API's tokens: rastreia token add <name> [--days N] [--by WHO] | list |
 // revoke <id>. add prints the token once: pipe it straight into the vault.
 func tokens(args []string) int {
 	t, err := apiTokens(env("CVE_WATCH_DATA", filepath.Dir(env("CVE_WATCH_DB", "cve-watch.db"))))
@@ -208,7 +208,7 @@ func tokens(args []string) int {
 
 // check is the command line of the checker (the Python version's flags).
 func check(args []string, out, errw io.Writer) int {
-	fs := flag.NewFlagSet("cve-watch", flag.ContinueOnError)
+	fs := flag.NewFlagSet("rastreia", flag.ContinueOnError)
 	fs.SetOutput(errw)
 	cfgPath := fs.String("c", "config.toml", "config file")
 	fs.StringVar(cfgPath, "config", "config.toml", "config file")
@@ -228,7 +228,7 @@ func check(args []string, out, errw io.Writer) int {
 	case *health:
 		return healthcheck()
 	case *showVersion:
-		fmt.Fprintln(out, "cve-watch", version)
+		fmt.Fprintln(out, "rastreia", version)
 		return 0
 	}
 	cfg, err := watch.LoadConfig(*cfgPath)
@@ -328,7 +328,7 @@ func serve() {
 			log.Printf("shutdown: %v", err)
 		}
 	}()
-	log.Printf("cve-watch %s listening on %s", version, cfg.listen)
+	log.Printf("rastreia %s listening on %s", version, cfg.listen)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

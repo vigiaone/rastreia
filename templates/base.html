@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 {{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}}">{{end}}
 <link rel="stylesheet" href="/assets/style.css?v={{.Version}}">
-<link rel="stylesheet" href="/assets/cve-watch.css?v={{.Version}}">
+<link rel="stylesheet" href="/assets/rastreia.css?v={{.Version}}">
 </head>
 <body>
 <div class="wrap">
@@ -28,8 +28,8 @@
 {{end}}
 {{define "foot"}}</main>
 <footer>
-  <a href="/release-notes">cve-watch {{.Version}}</a> ·
-  <a href="https://gitlab.gutocarvalho.net/open/gcn/cve-watch">{{.T.source}}</a> ·
+  <a href="/release-notes">rastreia {{.Version}}</a> ·
+  <a href="https://gitlab.gutocarvalho.net/open/gcn/rastreia">{{.T.source}}</a> ·
   {{if eq .Family "gcn"}}{{.T.part_of_gcn}} <a href="https://gutocarvalho.net">gutocarvalho.net</a>{{else}}{{.T.part_of}} <a href="https://bolha.io">bolha.io</a>{{end}}
 </footer>
 </div>

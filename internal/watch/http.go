@@ -16,7 +16,7 @@ import (
 var Version = "dev"
 
 func userAgent() string {
-	return "cve-watch/" + Version + " (+https://gitlab.gutocarvalho.net/open/gcn/cve-watch)"
+	return "rastreia/" + Version + " (+https://gitlab.gutocarvalho.net/open/gcn/rastreia)"
 }
 
 // Where is scheme://host only: webhook and push URLs carry their secret in the path,

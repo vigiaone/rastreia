@@ -1,4 +1,4 @@
-# cve-watch configuration. Copy to config.toml and adjust.
+# rastreia configuration. Copy to config.toml and adjust.
 # Secrets are never stored here. Settings ending in _env hold the NAME of an environment variable,
 # e.g. token_env = "CVEWATCH_MASTODON_TOKEN" means "read the token from $CVEWATCH_MASTODON_TOKEN".
 
@@ -53,7 +53,7 @@ markdown = false                         # send as text/markdown (glitch-soc and
 enabled = false
 webhook_url_env = "CVEWATCH_MATTERMOST_WEBHOOK"
 # channel = "alerts"
-# username = "cve-watch"
+# username = "rastreia"
 
 [notifiers.email]
 enabled = false
@@ -61,9 +61,9 @@ host = "smtp.example.org"
 port = 587                    # 587 = STARTTLS, 465 = TLS
 username = "alerts@example.org"
 password_env = "CVEWATCH_SMTP_PASSWORD"
-from = "cve-watch <alerts@example.org>"
+from = "rastreia <alerts@example.org>"
 to = ["you@example.org"]
-subject_prefix = "[cve-watch]"
+subject_prefix = "[rastreia]"
 
 # ---------------------------------------------------------------- products
 # Everything below is just data: add, remove or rename freely.

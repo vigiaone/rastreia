@@ -4,8 +4,8 @@
 # it, never the panel) from worker.env. Pin X.Y.Z-BUILD in production.
 # /data must be writable by uid 65532 for both (SQLite WAL).
 services:
-  cve-watch:
-    image: registry.gutocarvalho.net/images/cve-watch:latest
+  rastreia:
+    image: registry.gutocarvalho.net/images/rastreia:latest
     command: ["serve"]
     restart: unless-stopped
     env_file: .env
@@ -15,12 +15,12 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: 128m
     volumes:
-      - /srv/cve-watch:/data
+      - /srv/rastreia:/data
     ports:
       - "127.0.0.1:8080:8080"
   worker:
-    image: registry.gutocarvalho.net/images/cve-watch:latest
-    command: ["worker", "-c", "/etc/cve-watch/config.toml"]
+    image: registry.gutocarvalho.net/images/rastreia:latest
+    command: ["worker", "-c", "/etc/rastreia/config.toml"]
     restart: unless-stopped
     stop_grace_period: 10m  # let a running check finish
     healthcheck:
@@ -32,5 +32,5 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: 256m
     volumes:
-      - /srv/cve-watch:/data
-      - ./config.toml:/etc/cve-watch/config.toml:ro
+      - /srv/rastreia:/data
+      - ./config.toml:/etc/rastreia/config.toml:ro

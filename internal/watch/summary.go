@@ -21,9 +21,9 @@ var dailyDefaults = map[string]string{
 	"timezone": "UTC",
 	"subject":  "daily summary {date}",
 	"ok":       "✅ No critical security problems were found on {date} ({runs} checks).",
-	"incomplete": "⚠️ cve-watch could not confirm {date}: {failed} of {runs} checks failed. " +
+	"incomplete": "⚠️ rastreia could not confirm {date}: {failed} of {runs} checks failed. " +
 		"Critical problems may have been missed.",
-	"no_runs": "⚠️ cve-watch did not run on {date}. Critical problems may have been missed.",
+	"no_runs": "⚠️ rastreia did not run on {date}. Critical problems may have been missed.",
 	"pending": "🔎 On {date} we found CVEs that NVD has not analysed yet:\n{list}\n\n" +
 		"Check on the panel whether they matter: {url}",
 	"panel_url": "", // the panel's address, for the link; empty = no link

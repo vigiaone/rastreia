@@ -11,11 +11,11 @@ import (
 	"slices"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/creds"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/seal"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
 )
 
 // The worker replaces cron: it reads the schedule from the database, queues what is due
@@ -37,7 +37,7 @@ type worker struct {
 }
 
 func runWorker(args []string, errw io.Writer) int {
-	fs := flag.NewFlagSet("cve-watch worker", flag.ContinueOnError)
+	fs := flag.NewFlagSet("rastreia worker", flag.ContinueOnError)
 	fs.SetOutput(errw)
 	cfgPath := fs.String("c", "config.toml", "config file")
 	once := fs.Bool("once", false, "one tick and exit (tests, debugging)")
@@ -75,12 +75,12 @@ func runWorker(args []string, errw io.Writer) int {
 	if *once {
 		return w.tick(context.Background())
 	}
-	log.Printf("cve-watch %s worker started", version)
+	log.Printf("rastreia %s worker started", version)
 	w.runner().Run(context.Background())
 	return 0
 }
 
-// runner is the goweb/jobs loop with cve-watch's jobs: say alive, recover dead jobs,
+// runner is the goweb/jobs loop with rastreia's jobs: say alive, recover dead jobs,
 // publish the key and what credentials are in use, queue what is due, run the queue.
 func (w *worker) runner() *jobs.Runner {
 	return &jobs.Runner{

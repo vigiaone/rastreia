@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
 )
 
 // openapiDoc is the API's contract, served at /api/v1/openapi.json and checked against the
@@ -20,7 +20,7 @@ import (
 var openapiDoc []byte
 
 // The read-only API (/api/v1): what the panel shows, as JSON, for scripts and agents. A
-// request needs a token (cve-watch token add ...) or a signed-in browser session; tokens
+// request needs a token (rastreia token add ...) or a signed-in browser session; tokens
 // are viewer level and never reach a page (open/gcn/goweb, decision 0008 there, ADR 0008
 // here). Nothing here writes. The shape is goweb's api package (decision 0009 there): one
 // style for every app of the family, with the OpenAPI document as the contract.
@@ -238,7 +238,7 @@ func (s *server) apiHealth(w http.ResponseWriter, _ *http.Request) {
 		Failed    int     `json:"failed"`
 		LastError *string `json:"last_error"`
 	}
-	h := api.Health{App: "cve-watch", Version: version, Checks: map[string]api.Check{}}
+	h := api.Health{App: "rastreia", Version: version, Checks: map[string]api.Check{}}
 	check := api.Check{Status: api.StatusOK, At: api.Time(last.At)}
 	switch {
 	case last.At.IsZero():

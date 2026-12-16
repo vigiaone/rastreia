@@ -4,7 +4,7 @@ import (
 	_ "embed"
 	"strings"
 
-	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/relnotes"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/relnotes"
 )
 
 // The version is X.Y.Z-BUILD. X.Y.Z comes from the VERSION file, and CI sets

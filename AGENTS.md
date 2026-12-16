@@ -1,10 +1,10 @@
-# AGENTS.md — cve-watch
+# AGENTS.md — rastreia
 
-One Go binary with two jobs. The **checker** (`cve-watch -c config.toml`, from cron) reads NVD,
+One Go binary with two jobs. The **checker** (`rastreia -c config.toml`, from cron) reads NVD,
 CISA KEV, GitHub security advisories and, optionally, the Debian security tracker, keeps only
 critical findings (CVSS 9+ or in KEV) for the products in `config.toml`, sends each one once to
 Mastodon, Mattermost, Slack, ntfy and/or e-mail, and stores everything in SQLite. The **panel**
-(`cve-watch serve`) shows what is stored, read-only. The [README](README.md) documents
+(`rastreia serve`) shows what is stored, read-only. The [README](README.md) documents
 configuration, secrets and scheduling. It follows open/gcn/go-app-template.
 
 The Python version (`cve_watch/`, `tests/`) stays until the Go checker has replaced it in
@@ -22,7 +22,7 @@ go run . -c config.toml --dry-run --since 30d      # real sources, sends nothing
 # the panel on :8080 with a local account (see .env.example):
 CVE_WATCH_AUTH=local CVE_WATCH_BASE_URL=http://127.0.0.1:8080 CVE_WATCH_SECRET=... CVE_WATCH_AUTH_KEY=... go run . user add ana viewer
 CVE_WATCH_AUTH=local CVE_WATCH_BASE_URL=http://127.0.0.1:8080 CVE_WATCH_SECRET=... CVE_WATCH_AUTH_KEY=... go run . serve
-docker build --build-arg BUILD=local -t cve-watch:local .
+docker build --build-arg BUILD=local -t rastreia:local .
 ```
 
 Equivalence with the Python version (same `config.toml`, needs `NVD_API_KEY` and `GITHUB_TOKEN`):
@@ -38,8 +38,8 @@ the same thing.
 | `notifications.go` | Settings → Notifications: channels list, form built from the kind's fields, test/on/off/delete, import, deliveries |
 | `channels_worker.go` | the worker's side: which channels get what, delivery log, test and import jobs, failure notices |
 | `credentials.go` | Settings → Credentials: seal and store (admins), test, delete; the state only, never a value |
-| `worker.go` | `cve-watch worker`: goweb's `jobs.Runner` with cve-watch's jobs (check, summary, tests, import) |
-| `api.go` | the read-only API `/api/v1` (findings, pending, products, health, cve) on goweb's `api.Router` behind `RequireToken`; `cve-watch token ...` is in `main.go` |
+| `worker.go` | `rastreia worker`: goweb's `jobs.Runner` with rastreia's jobs (check, summary, tests, import) |
+| `api.go` | the read-only API `/api/v1` (findings, pending, products, health, cve) on goweb's `api.Router` behind `RequireToken`; `rastreia token ...` is in `main.go` |
 | `openapi.yaml` | the API's contract (OpenAPI 3.1), embedded and served at `/api/v1/openapi.json`; `TestAPIContract` holds it against the routes: change both together |
 | `products.go` | the products pages: list, form (validation, CPE search, Test), pause/delete of web products |
 | `server.go` | routes, sign-in (goweb: provider from CVE_WATCH_AUTH, events to the log), security headers, panic recovery, the panel and products pages, filters in the query string |
@@ -48,7 +48,7 @@ the same thing.
 | `internal/watch/` | the checker: `config.go` (config.toml, checked at load), `model.go` (`Product`, `Finding`), `sources.go` (NVD, KEV, GHSA; `FetchPending`: CVEs NVD has not analysed yet, panel only), `enrich.go` (NVD details, Debian), `notify.go` (the text of alerts and summaries per channel kind; sending is goweb/notify's), `format.go` (alert text), `run.go` (`Check`, `Why`, heartbeat), `summary.go` (daily summary), `http.go` (the one HTTP helper) |
 | `internal/store/` | SQLite (opened with goweb/sqlitekit, with goweb's jobs, creds and notify tables embedded): schema, `Record` (one transaction per run), the Python `state.json` import, the `pending` table (CVEs not analysed yet), the panel's queries, web products (`products.go`) |
 | `internal/relnotes/` | copy of open/gcn/relnotes (update with its `sync.sh`, never by hand) |
-| `templates/`, `assets/` | pages; `assets/style.css` is a copy from open/gcn/ui (never edited here), `assets/cve-watch.css` is ours |
+| `templates/`, `assets/` | pages; `assets/style.css` is a copy from open/gcn/ui (never edited here), `assets/rastreia.css` is ours |
 | `config.example.toml` | example products, sources and notifiers |
 | `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb; 0008: read-only API) |
 | `cve_watch/`, `tests/`, `pyproject.toml`, `contrib/` | the Python version, until it is retired |
@@ -105,7 +105,7 @@ the requests the notifiers send: it must not change unless the message is meant 
 
 - `VERSION` holds `X.Y.Z`; CI adds the build number (`X.Y.Z-BUILD`, in the footer and in
   `/release-notes.json`). Every version needs its `CHANGELOG.md` entry (`TestChangelogHasVersion`).
-- Images go to `registry.gutocarvalho.net/images/cve-watch`. Pin `X.Y.Z-BUILD` in deployments.
+- Images go to `registry.gutocarvalho.net/images/rastreia`. Pin `X.Y.Z-BUILD` in deployments.
 
 ## Security checks
 

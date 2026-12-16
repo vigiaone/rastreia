@@ -385,7 +385,7 @@ func Heartbeat(rawURL string, ok bool, msg string, log io.Writer) {
 
 // TestNotifiers sends a fake finding to every enabled notifier.
 func TestNotifiers(cfg *Config, out io.Writer) int {
-	fake := &Finding{ID: "CVE-0000-00000", Product: "cve-watch", Summary: "Test message, please ignore.",
+	fake := &Finding{ID: "CVE-0000-00000", Product: "rastreia", Summary: "Test message, please ignore.",
 		Score: 10.0, URLs: []string{"https://nvd.nist.gov/"}}
 	code := 0
 	for _, n := range cfg.BuildNotifiers() {

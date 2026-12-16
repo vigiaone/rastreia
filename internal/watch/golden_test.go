@@ -51,7 +51,7 @@ func TestNotifierRequestsGolden(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mm := legacy(t, "mattermost", Table{"webhook_url_env": "G_HOOK", "username": "cve-watch", "channel": "town"})
+	mm := legacy(t, "mattermost", Table{"webhook_url_env": "G_HOOK", "username": "rastreia", "channel": "town"})
 	if err := mm.Send(fs); err != nil {
 		t.Fatal(err)
 	}
