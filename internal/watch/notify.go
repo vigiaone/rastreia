@@ -165,6 +165,28 @@ func (c *Channel) Send(findings []*Finding) error {
 		}
 		text := fmt.Sprintf("#### :rotating_light: %d critical %s\n\n%s", len(findings), noun, strings.Join(items, "\n\n"))
 		return c.t.Send(ctx, notify.Message{Subject: "alerts", Text: text})
+	case "slack":
+		items := make([]string, len(findings))
+		for i, f := range findings {
+			items[i] = SlackEscape(FormatItem(f, 500, 0))
+		}
+		text := fmt.Sprintf(":rotating_light: *%s*\n\n%s", critical(len(findings)), strings.Join(items, "\n\n"))
+		return c.t.Send(ctx, notify.Message{Subject: "alerts", Text: text})
+	case "ntfy":
+		var ids []string
+		for _, f := range findings[:min(3, len(findings))] {
+			ids = append(ids, f.ID)
+		}
+		more := ""
+		if len(findings) > 3 {
+			more = " …"
+		}
+		items := make([]string, len(findings))
+		for i, f := range findings {
+			items[i] = FormatItem(f, 400, 0)
+		}
+		return c.t.Send(ctx, notify.Message{Subject: fmt.Sprintf("%d critical: %s%s", len(findings), strings.Join(ids, ", "), more),
+			Text: strings.Join(items, "\n\n"), Priority: "urgent", Tags: []string{"rotating_light"}})
 	case "email":
 		var ids []string
 		for _, f := range findings[:min(3, len(findings))] {
@@ -183,6 +205,19 @@ func (c *Channel) Send(findings []*Finding) error {
 	return fmt.Errorf("%s: alerts have no format for this kind yet", c.kind)
 }
 
+func critical(n int) string {
+	if n == 1 {
+		return "1 critical vulnerability"
+	}
+	return fmt.Sprintf("%d critical vulnerabilities", n)
+}
+
+// SlackEscape keeps third-party text from becoming Slack markup: &, < and > are the only
+// characters Slack reads as control (links, mentions such as <!channel>).
+func SlackEscape(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+}
+
 // SendText sends a plain message (summary, failure notice, test).
 func (c *Channel) SendText(subject, text, key string) error {
 	if c.err != nil {
@@ -196,6 +231,8 @@ func (c *Channel) SendText(subject, text, key string) error {
 		}
 	case "email":
 		m.Text = text + "\n"
+	case "slack":
+		m.Text = SlackEscape(text)
 	}
 	return c.t.Send(context.Background(), m)
 }

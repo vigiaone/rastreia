@@ -77,6 +77,7 @@ func testServerAs(t *testing.T, family, level string) *httptest.Server {
 		t.Fatal(err)
 	}
 	s.tester = fakeTester{}
+	lastServer = s
 	ts.Config.Handler = s.routes()
 	jar, _ := cookiejar.New(nil)
 	testClient = ts.Client()

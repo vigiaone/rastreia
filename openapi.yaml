@@ -1,0 +1,358 @@
+openapi: 3.1.0
+info:
+  title: cve-watch API
+  version: "1"
+  summary: Critical CVEs for the products you watch, read only.
+  description: |
+    The panel's data as JSON, for scripts, agents and the other apps of the family
+    (atualiza, updates, vigia). Read only: nothing here changes anything.
+
+    Shape shared by every app of the family (open/gcn/goweb, package api, decision 0009):
+    JSON objects that carry `version`; lists under their own name with `total`, `limit` and
+    `offset`; times in RFC 3339 UTC or `null`; errors as `{"error", "message", "fields"}`.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: /
+security:
+  - bearer: []
+  - session: []
+tags:
+  - name: findings
+  - name: products
+  - name: meta
+paths:
+  /api/v1/findings:
+    get:
+      tags: [findings]
+      operationId: listFindings
+      summary: Critical findings in a time window
+      parameters:
+        - $ref: "#/components/parameters/days"
+        - name: product
+          in: query
+          description: Only this product (its name as listed by /products).
+          schema: {type: string, maxLength: 200}
+        - $ref: "#/components/parameters/q"
+        - name: kev
+          in: query
+          description: "1 = only CVEs in CISA's Known Exploited Vulnerabilities catalogue."
+          schema: {type: string, enum: ["1"]}
+        - name: open
+          in: query
+          description: "1 = only findings without a fixed version yet."
+          schema: {type: string, enum: ["1"]}
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: A page of findings, newest first.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/List"
+                  - type: object
+                    required: [version, days, findings]
+                    properties:
+                      version: {type: string}
+                      days: {type: integer}
+                      findings:
+                        type: array
+                        items: {$ref: "#/components/schemas/Finding"}
+        "400": {$ref: "#/components/responses/BadParameter"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/pending:
+    get:
+      tags: [findings]
+      operationId: listPending
+      summary: CVEs NVD has not analysed yet
+      description: Highest publisher score first, with the count per product.
+      parameters:
+        - name: product
+          in: query
+          schema: {type: string, maxLength: 200}
+        - $ref: "#/components/parameters/q"
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: A page of pending CVEs.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/List"
+                  - type: object
+                    required: [version, read_from_nvd, per_product, pending]
+                    properties:
+                      version: {type: string}
+                      read_from_nvd: {$ref: "#/components/schemas/Time"}
+                      per_product:
+                        type: object
+                        additionalProperties: {type: integer}
+                      pending:
+                        type: array
+                        items: {$ref: "#/components/schemas/Pending"}
+        "400": {$ref: "#/components/responses/BadParameter"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/products:
+    get:
+      tags: [products]
+      operationId: listProducts
+      summary: Every watched product and how it is searched
+      parameters:
+        - $ref: "#/components/parameters/days"
+      responses:
+        "200":
+          description: All products (not paged; a few dozen at most).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, days, products]
+                properties:
+                  version: {type: string}
+                  days: {type: integer}
+                  products:
+                    type: array
+                    items: {$ref: "#/components/schemas/Product"}
+        "400": {$ref: "#/components/responses/BadParameter"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/cve/{id}:
+    get:
+      tags: [findings]
+      operationId: getCVE
+      summary: One CVE or GitHub advisory
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: CVE-YYYY-NNNN or GHSA-xxxx-xxxx-xxxx (any case).
+          schema: {type: string}
+      responses:
+        "200":
+          description: Its findings (every date) and its pending entry, if any.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, id, findings, pending]
+                properties:
+                  version: {type: string}
+                  id: {type: string}
+                  findings:
+                    type: array
+                    items: {$ref: "#/components/schemas/Finding"}
+                  pending:
+                    oneOf:
+                      - $ref: "#/components/schemas/Pending"
+                      - type: "null"
+        "400": {$ref: "#/components/responses/BadParameter"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404":
+          description: cve-watch has neither a finding nor a pending entry for this id.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      version: {type: string}
+                      id: {type: string}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/health:
+    get:
+      tags: [meta]
+      operationId: health
+      summary: The app's health in the family's common format
+      description: |
+        `checks` has `last_check` (late after 13 h, i.e. two missed rounds) and one
+        `source:<name>` per data source over the last 24 h. The extra fields after the common
+        ones are kept for older clients.
+      responses:
+        "200":
+          description: ok or degraded.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Health"
+                  - type: object
+                    properties:
+                      last_check: {$ref: "#/components/schemas/Time"}
+                      last_check_ok: {type: boolean}
+                      pending_read_from_nvd: {$ref: "#/components/schemas/Time"}
+                      sources_24h:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            name: {type: string}
+                            runs: {type: integer}
+                            failed: {type: integer}
+                            last_error: {$ref: "#/components/schemas/Time"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/openapi.json:
+    get:
+      tags: [meta]
+      operationId: openapi
+      summary: This document, as JSON
+      security: []
+      responses:
+        "200":
+          description: The OpenAPI 3.1 document. Public; it holds no data.
+          content:
+            application/json:
+              schema: {type: object}
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: |
+        `cve-watch_<id>_<secret>`, made with `cve-watch token add <name> [--days N]` in the
+        panel's container. Read only.
+    session:
+      type: apiKey
+      in: cookie
+      name: session
+      description: A signed-in browser session also reads, so the URLs open in a browser.
+  parameters:
+    days:
+      name: days
+      in: query
+      description: The window, in days.
+      schema: {type: integer, minimum: 1, maximum: 365, default: 30}
+    q:
+      name: q
+      in: query
+      description: Free text over id, product and summary.
+      schema: {type: string, maxLength: 100}
+    limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+    offset:
+      name: offset
+      in: query
+      schema: {type: integer, minimum: 0, maximum: 1000000, default: 0}
+  responses:
+    BadParameter:
+      description: "A parameter out of range (`bad_parameter`) or a malformed id (`bad_id`)."
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    Unauthorized:
+      description: No token, or a bad or expired one.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    TooMany:
+      description: Repeated bad tokens from one address.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    Internal:
+      description: Logged by the app; the answer never carries the detail.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+  schemas:
+    Time:
+      description: RFC 3339 in UTC, or null when unknown.
+      oneOf:
+        - {type: string, format: date-time}
+        - {type: "null"}
+    List:
+      type: object
+      required: [total, limit, offset]
+      properties:
+        total: {type: integer, description: Items in the whole list.}
+        limit: {type: integer}
+        offset: {type: integer}
+    Problem:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: unauthorized, forbidden, too_many_attempts, unavailable, bad_parameter, bad_id, not_found, internal
+        message: {type: string}
+        fields:
+          type: array
+          items:
+            type: object
+            properties:
+              item: {type: integer}
+              field: {type: string}
+              code: {type: string}
+    Health:
+      type: object
+      required: [app, version, status, checks]
+      properties:
+        app: {type: string}
+        version: {type: string}
+        status: {type: string, enum: [ok, degraded, down]}
+        checks:
+          type: object
+          additionalProperties:
+            type: object
+            required: [status]
+            properties:
+              status: {type: string, enum: [ok, degraded, down]}
+              detail: {type: string}
+              at: {$ref: "#/components/schemas/Time"}
+    Finding:
+      type: object
+      properties:
+        id: {type: string, examples: [CVE-2026-12345]}
+        product: {type: string}
+        summary: {type: string}
+        score: {type: number, description: CVSS base score.}
+        severity: {type: string}
+        kev: {type: boolean}
+        no_fix_yet: {type: boolean}
+        fixed: {type: array, items: {type: string}, description: Fixed versions upstream.}
+        debian: {type: array, items: {type: string}, description: Debian tracker status per release.}
+        sources: {type: array, items: {type: string}}
+        urls: {type: array, items: {type: string}}
+        published: {$ref: "#/components/schemas/Time"}
+        kev_added: {$ref: "#/components/schemas/Time"}
+        alerted_or_seen: {$ref: "#/components/schemas/Time"}
+        reason:
+          type: string
+          description: Why it was sent (new, kev, critical, init, imported); empty when it was not.
+    Pending:
+      type: object
+      properties:
+        id: {type: string}
+        products: {type: array, items: {type: string}}
+        summary: {type: string}
+        score: {type: number, description: The publisher's score; 0 = none.}
+        nvd_status: {type: string}
+        published: {$ref: "#/components/schemas/Time"}
+        first_seen: {$ref: "#/components/schemas/Time"}
+        url: {type: string}
+    Product:
+      type: object
+      properties:
+        name: {type: string}
+        origin: {type: string, description: "file (config.toml) or web"}
+        paused: {type: boolean}
+        findings: {type: integer, description: Findings in the window.}
+        cpes: {type: array, items: {type: string}}
+        keywords: {type: array, items: {type: string}}
+        github_repos: {type: array, items: {type: string}}
+        debian_packages: {type: array, items: {type: string}}
+        cna: {type: array, items: {type: string}}

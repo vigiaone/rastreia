@@ -1,7 +1,7 @@
 package main
 
 import (
-	"encoding/json"
+	_ "embed"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -9,70 +9,40 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/store"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 )
+
+// openapiDoc is the API's contract, served at /api/v1/openapi.json and checked against the
+// routes in api_test.go.
+//
+//go:embed openapi.yaml
+var openapiDoc []byte
 
 // The read-only API (/api/v1): what the panel shows, as JSON, for scripts and agents. A
 // request needs a token (cve-watch token add ...) or a signed-in browser session; tokens
 // are viewer level and never reach a page (open/gcn/goweb, decision 0008 there, ADR 0008
-// here). Nothing here writes.
+// here). Nothing here writes. The shape is goweb's api package (decision 0009 there): one
+// style for every app of the family, with the OpenAPI document as the contract.
 
-const (
-	apiMaxLimit     = 200
-	apiDefaultLimit = 50
-)
-
-func (s *server) apiRoutes(mux *http.ServeMux) {
-	guard := func(h http.HandlerFunc) http.Handler { return s.auth.RequireToken(s.tokens, auth.Viewer, h) }
-	mux.Handle("GET /api/v1/findings", guard(s.apiFindings))
-	mux.Handle("GET /api/v1/pending", guard(s.apiPending))
-	mux.Handle("GET /api/v1/products", guard(s.apiProducts))
-	mux.Handle("GET /api/v1/health", guard(s.apiHealth))
-	mux.Handle("GET /api/v1/cve/{id}", guard(s.apiCVE))
-	// anything else under /api: JSON, and still behind the token (no route listing for free)
-	mux.Handle("/api/", guard(func(w http.ResponseWriter, _ *http.Request) { apiJSON(w, http.StatusNotFound, apiErr("not_found")) }))
+// apiRoutes registers the API and returns its router (the tests hold its routes against
+// openapi.yaml).
+func (s *server) apiRoutes(mux *http.ServeMux) *api.Router {
+	guard := func(h http.Handler) http.Handler { return s.auth.RequireToken(s.tokens, auth.Viewer, h) }
+	r := api.NewRouter(mux, guard) // unknown /api/v1 paths: JSON 404, still behind the token
+	r.Handle("GET /findings", guard(http.HandlerFunc(s.apiFindings)))
+	r.Handle("GET /pending", guard(http.HandlerFunc(s.apiPending)))
+	r.Handle("GET /products", guard(http.HandlerFunc(s.apiProducts)))
+	r.Handle("GET /health", guard(http.HandlerFunc(s.apiHealth)))
+	r.Handle("GET /cve/{id}", guard(http.HandlerFunc(s.apiCVE)))
+	if err := r.ServeSpec(openapiDoc); err != nil {
+		panic(err) // the embedded document is checked by the tests
+	}
+	return r
 }
 
-func apiErr(code string) map[string]string { return map[string]string{"error": code} }
-
-func apiJSON(w http.ResponseWriter, status int, v any) {
-	h := w.Header()
-	h.Set("Content-Type", "application/json; charset=utf-8")
-	h.Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(v)
-}
-
-// apiTime is RFC 3339 UTC, or null when unknown.
-func apiTime(t time.Time) *string {
-	if t.IsZero() {
-		return nil
-	}
-	s := t.UTC().Format(time.RFC3339)
-	return &s
-}
-
-// apiPage reads limit and offset (limit 1..200, default 50).
-func apiPage(r *http.Request) (limit, offset int, ok bool) {
-	q := r.URL.Query()
-	limit, offset = apiDefaultLimit, 0
-	if v := q.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > apiMaxLimit {
-			return 0, 0, false
-		}
-		limit = n
-	}
-	if v := q.Get("offset"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 0 || n > 1_000_000 {
-			return 0, 0, false
-		}
-		offset = n
-	}
-	return limit, offset, true
+func badParameter(w http.ResponseWriter, msg string) {
+	api.Error(w, http.StatusBadRequest, api.CodeBadParameter, msg)
 }
 
 // apiFilters reads the panel's filters: days (1..365, default 30), product, q, kev, open.
@@ -119,15 +89,15 @@ func findingOf(r store.Row) apiFinding {
 	}
 	return apiFinding{ID: r.ID, Product: r.Product, Summary: r.Summary, Score: r.Score, Severity: r.Severity, KEV: r.KEV,
 		NoFix: r.Open(), Fixed: nz(r.Fixed), Debian: nz(r.Debian), Sources: nz(r.Sources), URLs: nz(r.URLs),
-		Published: apiTime(r.Published), KEVAdded: apiTime(r.KEVAdded), When: apiTime(r.When), Reason: r.Reason}
+		Published: api.Time(r.Published), KEVAdded: api.Time(r.KEVAdded), When: api.Time(r.When), Reason: r.Reason}
 }
 
 // GET /api/v1/findings?days=30&product=&q=&kev=1&open=1&limit=50&offset=0
 func (s *server) apiFindings(w http.ResponseWriter, r *http.Request) {
 	f, ok := apiFilters(r)
-	limit, offset, ok2 := apiPage(r)
-	if !ok || !ok2 {
-		apiJSON(w, http.StatusBadRequest, apiErr("bad_parameter"))
+	page, err := api.ParsePage(r)
+	if !ok || err != nil {
+		badParameter(w, "days 1-365, q up to 100 characters, limit 1-200, offset 0-1000000")
 		return
 	}
 	rows, err := s.db.Findings(store.Filter{Since: s.since(f.Days), Product: f.Product, Query: f.Query, OnlyKEV: f.KEV, OnlyOpen: f.Open})
@@ -135,12 +105,17 @@ func (s *server) apiFindings(w http.ResponseWriter, r *http.Request) {
 		s.apiFail(w, "findings", err)
 		return
 	}
+	window, list := api.Window(rows, page)
 	out := []apiFinding{}
-	for i := offset; i < len(rows) && len(out) < limit; i++ {
-		out = append(out, findingOf(rows[i]))
+	for _, row := range window {
+		out = append(out, findingOf(row))
 	}
-	apiJSON(w, http.StatusOK, map[string]any{"version": version, "days": f.Days, "total": len(rows),
-		"limit": limit, "offset": offset, "findings": out})
+	api.JSON(w, http.StatusOK, struct {
+		Version string `json:"version"`
+		Days    int    `json:"days"`
+		api.List
+		Findings []apiFinding `json:"findings"`
+	}{version, f.Days, list, out})
 }
 
 type apiPendingCVE struct {
@@ -156,7 +131,7 @@ type apiPendingCVE struct {
 
 func pendingOf(r store.PendingRow) apiPendingCVE {
 	return apiPendingCVE{ID: r.ID, Products: r.Products, Summary: r.Summary, Score: r.Score, Status: r.Status,
-		Published: apiTime(r.Published), FirstSeen: apiTime(r.FirstSeen), URL: r.URL()}
+		Published: api.Time(r.Published), FirstSeen: api.Time(r.FirstSeen), URL: r.URL()}
 }
 
 // GET /api/v1/pending?product=&q=&limit=50&offset=0: CVEs NVD has not analysed yet, highest
@@ -164,12 +139,12 @@ func pendingOf(r store.PendingRow) apiPendingCVE {
 func (s *server) apiPending(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	product, query := q.Get("product"), strings.TrimSpace(q.Get("q"))
-	limit, offset, ok := apiPage(r)
-	if !ok || len(product) > 200 || len([]rune(query)) > 100 {
-		apiJSON(w, http.StatusBadRequest, apiErr("bad_parameter"))
+	page, err := api.ParsePage(r)
+	if err != nil || len(product) > 200 || len([]rune(query)) > 100 {
+		badParameter(w, "q up to 100 characters, limit 1-200, offset 0-1000000")
 		return
 	}
-	rows, total, err := s.db.PendingCVEs(product, query, limit, offset)
+	rows, total, err := s.db.PendingCVEs(product, query, page.Limit, page.Offset)
 	if err != nil {
 		s.apiFail(w, "pending", err)
 		return
@@ -194,15 +169,20 @@ func (s *server) apiPending(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		out = append(out, pendingOf(row))
 	}
-	apiJSON(w, http.StatusOK, map[string]any{"version": version, "read_from_nvd": apiTime(read), "total": total,
-		"limit": limit, "offset": offset, "per_product": counts, "pending": out})
+	api.JSON(w, http.StatusOK, struct {
+		Version     string  `json:"version"`
+		ReadFromNVD *string `json:"read_from_nvd"`
+		api.List
+		PerProduct map[string]int  `json:"per_product"`
+		Pending    []apiPendingCVE `json:"pending"`
+	}{version, api.Time(read), api.List{Total: total, Limit: page.Limit, Offset: page.Offset}, counts, out})
 }
 
 // GET /api/v1/products?days=30: every watched product, how it is searched and its count.
 func (s *server) apiProducts(w http.ResponseWriter, r *http.Request) {
 	f, ok := apiFilters(r)
 	if !ok {
-		apiJSON(w, http.StatusBadRequest, apiErr("bad_parameter"))
+		badParameter(w, "days 1-365")
 		return
 	}
 	prods, err := s.products.ProductList(s.since(f.Days))
@@ -232,7 +212,7 @@ func (s *server) apiProducts(w http.ResponseWriter, r *http.Request) {
 		out = append(out, apiProduct{Name: p.Name, Origin: p.Origin, Paused: p.Paused, Findings: p.Count, CPEs: nz(p.CPEs),
 			Keywords: nz(p.Keywords), Repos: nz(p.GitHubRepos), Debian: nz(p.DebianPackages), CNA: nz(p.CNA)})
 	}
-	apiJSON(w, http.StatusOK, map[string]any{"version": version, "days": f.Days, "products": out})
+	api.JSON(w, http.StatusOK, map[string]any{"version": version, "days": f.Days, "products": out})
 }
 
 // GET /api/v1/health: the last check, the sources over the last 24 h, the last NVD read.
@@ -258,12 +238,34 @@ func (s *server) apiHealth(w http.ResponseWriter, _ *http.Request) {
 		Failed    int     `json:"failed"`
 		LastError *string `json:"last_error"`
 	}
-	sources := []src{}
-	for _, h := range health(runs) {
-		sources = append(sources, src{h.Name, h.Runs, h.Failed, apiTime(h.LastError)})
+	h := api.Health{App: "cve-watch", Version: version, Checks: map[string]api.Check{}}
+	check := api.Check{Status: api.StatusOK, At: api.Time(last.At)}
+	switch {
+	case last.At.IsZero():
+		check = api.Check{Status: api.StatusDegraded, Detail: "no check has run yet"}
+	case !last.OK:
+		check.Status, check.Detail = api.StatusDegraded, "the last check failed"
+	case s.now().Sub(last.At) > 13*time.Hour: // two missed 6-hour rounds
+		check.Status, check.Detail = api.StatusDegraded, "the last check is late"
 	}
-	apiJSON(w, http.StatusOK, map[string]any{"version": version, "last_check": apiTime(last.At), "last_check_ok": last.OK,
-		"pending_read_from_nvd": apiTime(read), "sources_24h": sources})
+	h.Checks["last_check"] = check
+	sources := []src{}
+	for _, sh := range health(runs) {
+		sources = append(sources, src{sh.Name, sh.Runs, sh.Failed, api.Time(sh.LastError)})
+		c := api.Check{Status: api.StatusOK}
+		if sh.Failed > 0 {
+			c = api.Check{Status: api.StatusDegraded, Detail: strconv.Itoa(sh.Failed) + " of " + strconv.Itoa(sh.Runs) + " runs failed in 24 h", At: api.Time(sh.LastError)}
+		}
+		h.Checks["source:"+sh.Name] = c
+	}
+	status := h.Settle()
+	api.JSON(w, status, struct {
+		api.Health
+		LastCheck   *string `json:"last_check"`
+		LastCheckOK bool    `json:"last_check_ok"`
+		PendingRead *string `json:"pending_read_from_nvd"`
+		Sources     []src   `json:"sources_24h"`
+	}{h, api.Time(last.At), last.OK, api.Time(read), sources})
 }
 
 var apiCVEID = regexp.MustCompile(`^(CVE-\d{4}-\d{4,}|GHSA(-[23456789cfghjmpqrvwx]{4}){3})$`)
@@ -275,7 +277,7 @@ func (s *server) apiCVE(w http.ResponseWriter, r *http.Request) {
 		id = "GHSA-" + strings.ToLower(id[5:])
 	}
 	if !apiCVEID.MatchString(id) {
-		apiJSON(w, http.StatusBadRequest, apiErr("bad_id"))
+		api.Error(w, http.StatusBadRequest, "bad_id", "a CVE-YYYY-NNNN or GHSA-xxxx-xxxx-xxxx id")
 		return
 	}
 	rows, err := s.db.Findings(store.Filter{Since: time.Unix(0, 0), Query: id}) // every date
@@ -302,13 +304,17 @@ func (s *server) apiCVE(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(found) == 0 && pending == nil {
-		apiJSON(w, http.StatusNotFound, map[string]any{"version": version, "id": id, "error": "not_found"})
+		api.Fail(w, http.StatusNotFound, struct {
+			api.Problem
+			Version string `json:"version"`
+			ID      string `json:"id"`
+		}{api.Problem{Error: api.CodeNotFound, Message: "no alert and nothing pending for this id"}, version, id})
 		return
 	}
 	if found == nil {
 		found = []apiFinding{}
 	}
-	apiJSON(w, http.StatusOK, map[string]any{"version": version, "id": id, "findings": found, "pending": pending})
+	api.JSON(w, http.StatusOK, map[string]any{"version": version, "id": id, "findings": found, "pending": pending})
 }
 
 func containsFold(xs []string, sub string) bool {
@@ -323,5 +329,5 @@ func containsFold(xs []string, sub string) bool {
 // apiFail logs the error and answers 500 without detail (rule 8).
 func (s *server) apiFail(w http.ResponseWriter, what string, err error) {
 	s.logf("api %s: %v", what, err)
-	apiJSON(w, http.StatusInternalServerError, apiErr("internal"))
+	api.Error(w, http.StatusInternalServerError, api.CodeInternal, "")
 }

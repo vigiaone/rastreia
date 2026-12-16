@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/cve-watch/internal/watch"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 )
 
@@ -43,6 +44,8 @@ func apiGet(t *testing.T, url, token string) (int, map[string]any) {
 	_ = json.NewDecoder(res.Body).Decode(&v)
 	return res.StatusCode, v
 }
+
+var lastServer *server
 
 var apiPaths = []string{"/api/v1/findings", "/api/v1/pending", "/api/v1/products", "/api/v1/health", "/api/v1/cve/CVE-2026-0001", "/api/v1/nothing"}
 
@@ -143,5 +146,25 @@ func TestAPIEscapes(t *testing.T) {
 	res.Body.Close()
 	if strings.Contains(buf.String(), "<script>") || !strings.Contains(buf.String(), `\u003cscript\u003e`) {
 		t.Fatalf("summary must be JSON-escaped: %s", buf.String())
+	}
+}
+
+// The OpenAPI document lists exactly the routes served, and it is public JSON.
+func TestAPIContract(t *testing.T) {
+	ts := testServer(t)
+	if d := api.CheckSpec(openapiDoc, lastServer.apiRoutes(http.NewServeMux()).Routes()); len(d) > 0 {
+		t.Fatalf("openapi.yaml and the routes differ:\n%s", strings.Join(d, "\n"))
+	}
+	res, err := anon.Get(ts.URL + "/api/v1/openapi.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var doc map[string]any
+	if err := json.NewDecoder(res.Body).Decode(&doc); err != nil || res.StatusCode != 200 || doc["openapi"] != "3.1.0" {
+		t.Fatalf("openapi.json: %d %v", res.StatusCode, err)
+	}
+	if code, v := apiGet(t, ts.URL+"/api/v2/x", ""); code != 401 || v["error"] != "unauthorized" {
+		t.Fatalf("any /api/ path is JSON and needs a token: %d %v", code, v)
 	}
 }

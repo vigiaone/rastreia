@@ -250,6 +250,11 @@ changes anything. Each request needs a token (or a signed-in browser session, so
 open in a browser). Tokens come from [open/gcn/goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb)
 (its decision 0008): viewer level only, and they never open a page or a form.
 
+The API follows the family's common style (goweb's `api` package, decision 0009 there), shared
+with atualiza and updates. **The contract is [`openapi.yaml`](openapi.yaml)** (OpenAPI 3.1),
+also served, public, at `GET /api/v1/openapi.json`; a test fails if a route is missing from it
+or it lists one that does not exist.
+
 ### Make a token
 
 On the host, in the panel's container (the tokens live in `CVE_WATCH_DATA`, next to the accounts):
@@ -278,13 +283,14 @@ curl -s -H "Authorization: Bearer $TOKEN" "https://cve.example.org/api/v1/pendin
 | `GET /api/v1/findings?days=30&product=&q=&kev=1&open=1` | critical findings: id, product, summary, score, KEV, fixed versions, Debian status, sources, links, dates, why it was sent |
 | `GET /api/v1/pending?product=&q=` | CVEs NVD has not analysed yet, highest publisher score first, with the count per product and when NVD was last read |
 | `GET /api/v1/products?days=30` | every watched product: origin (file or web), paused, how it is searched, findings in the window |
-| `GET /api/v1/health` | the last check and whether it went well, each source over the last 24 h, the last NVD read |
+| `GET /api/v1/health` | the common health answer (`app`, `version`, `status` ok/degraded/down, `checks`: `last_check`, `source:<name>`), plus the last check, each source over the last 24 h and the last NVD read |
 | `GET /api/v1/cve/{id}` | one CVE (or GHSA): its finding and/or its pending entry; 404 when cve-watch has neither |
+| `GET /api/v1/openapi.json` | the contract, public (no token) |
 
 - Lists take `limit` (1 to 200, default 50) and `offset`, and say the `total`.
 - `days` is 1 to 365 (default 30). Every answer carries the app's `version`.
 - Times are RFC 3339 in UTC (`null` when unknown). Text from the sources is JSON-escaped data.
-- Errors are JSON with an `error` code:
+- Errors are JSON: `{"error": "<code>", "message": "<short English text>"}`. Codes:
   - `400 bad_parameter` or `bad_id`
   - `401 unauthorized`: no token, or a bad or expired one
   - `403 forbidden`

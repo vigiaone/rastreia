@@ -17,6 +17,8 @@ var kindSamples = map[string]notify.Values{
 	"mastodon":   {"instance": "https://bolha.example", "token": "SECRET-TOKEN-1"},
 	"mattermost": {"webhook_url": "https://chat.example/hooks/SECRET-TOKEN-1"},
 	"email":      {"host": "smtp.example", "from": "cve-watch <a@example.org>", "to": "b@example.org", "password": "SECRET-TOKEN-1", "username": "a"},
+	"slack":      {"webhook_url": "https://hooks.slack.example/services/SECRET-TOKEN-1"},
+	"ntfy":       {"server": "https://ntfy.example", "topic": "SECRET-TOKEN-1", "token": "tk_SECRET-TOKEN-1"},
 }
 
 // Every usable kind (goweb/notify) has cve-watch's text: its sample passes, it builds, it
@@ -44,6 +46,9 @@ func TestKindsContract(t *testing.T) {
 		}
 		if _, ok := clean["webhook_url"]; ok {
 			clean["webhook_url"] = srv.URL + "/hooks/SECRET-TOKEN-1"
+		}
+		if _, ok := clean["server"]; ok {
+			clean["server"] = srv.URL
 		}
 		if _, ok := clean["host"]; ok {
 			clean["host"], clean["port"] = "127.0.0.1", "1"

@@ -737,3 +737,9 @@ func TestCheckWebProductUnavailableHoldsTheWindow(t *testing.T) {
 		t.Fatal(log.String())
 	}
 }
+
+func TestSlackEscape(t *testing.T) {
+	if got := SlackEscape("<!channel> a & <https://evil|x>"); got != "&lt;!channel&gt; a &amp; &lt;https://evil|x&gt;" {
+		t.Fatal(got)
+	}
+}

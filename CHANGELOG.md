@@ -2,6 +2,21 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.16.0 — 2026-12-15
+
+### Added
+- **OpenAPI contract**: `openapi.yaml` (OpenAPI 3.1) documents the API and is served, public,
+  at `GET /api/v1/openapi.json`. `TestAPIContract` fails when a route and the document differ.
+- **Slack and ntfy channels** (open/gcn/goweb 0.8.0 → 0.9.0): alerts go to a Slack incoming
+  webhook (text escaped so a source cannot add links or mentions) and to an ntfy topic (one
+  notification per run, urgent).
+
+### Changed
+- The API uses the family's common style (goweb's `api` package, shared with atualiza and
+  updates). Errors now also carry a short `message`; `GET /api/v1/health` adds the common
+  fields (`app`, `status` ok/degraded/down, `checks`) and keeps the old ones; any unknown path
+  under `/api/` (not only `/api/v1/`) answers a JSON 404 behind the token.
+
 ## 0.15.2 — 2026-12-15
 
 ### Added

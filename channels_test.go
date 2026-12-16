@@ -219,7 +219,7 @@ func TestChannelsPermissions(t *testing.T) {
 	if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "https://") || strings.Contains(body, "SECRET-XYZ") {
 		t.Fatalf("invalid URL refused, secret not echoed: %d", res.StatusCode)
 	}
-	if res, _ := get(t, as.URL+"/settings/notifications/form?kind=slack"); res.StatusCode != http.StatusNotFound {
+	if res, _ := get(t, as.URL+"/settings/notifications/form?kind=telegram"); res.StatusCode != http.StatusNotFound {
 		t.Error("a kind marked soon has no form yet")
 	}
 }

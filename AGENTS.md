@@ -3,7 +3,7 @@
 One Go binary with two jobs. The **checker** (`cve-watch -c config.toml`, from cron) reads NVD,
 CISA KEV, GitHub security advisories and, optionally, the Debian security tracker, keeps only
 critical findings (CVSS 9+ or in KEV) for the products in `config.toml`, sends each one once to
-Mastodon, Mattermost and/or e-mail, and stores everything in SQLite. The **panel**
+Mastodon, Mattermost, Slack, ntfy and/or e-mail, and stores everything in SQLite. The **panel**
 (`cve-watch serve`) shows what is stored, read-only. The [README](README.md) documents
 configuration, secrets and scheduling. It follows open/gcn/go-app-template.
 
@@ -39,7 +39,8 @@ the same thing.
 | `channels_worker.go` | the worker's side: which channels get what, delivery log, test and import jobs, failure notices |
 | `credentials.go` | Settings → Credentials: seal and store (admins), test, delete; the state only, never a value |
 | `worker.go` | `cve-watch worker`: goweb's `jobs.Runner` with cve-watch's jobs (check, summary, tests, import) |
-| `api.go` | the read-only API `/api/v1` (findings, pending, products, health, cve) behind goweb's `RequireToken`; `cve-watch token ...` is in `main.go` |
+| `api.go` | the read-only API `/api/v1` (findings, pending, products, health, cve) on goweb's `api.Router` behind `RequireToken`; `cve-watch token ...` is in `main.go` |
+| `openapi.yaml` | the API's contract (OpenAPI 3.1), embedded and served at `/api/v1/openapi.json`; `TestAPIContract` holds it against the routes: change both together |
 | `products.go` | the products pages: list, form (validation, CPE search, Test), pause/delete of web products |
 | `server.go` | routes, sign-in (goweb: provider from CVE_WATCH_AUTH, events to the log), security headers, panic recovery, the panel and products pages, filters in the query string |
 | `i18n.go` | every page text in pt and en |
