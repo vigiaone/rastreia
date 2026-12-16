@@ -2,6 +2,13 @@
 
 All notable changes to cve-watch. Versions follow [SemVer](https://semver.org/).
 
+## 0.15.2 — 2026-12-15
+
+### Added
+- `CVE_WATCH_TOTP_LEVEL=off`: local accounts sign in without TOTP, administrators included; each
+  person can still turn it on in "Your account" (open/gcn/goweb 0.7.1 → 0.8.0). The default stays
+  TOTP for administrators.
+
 ## 0.15.1 — 2026-12-01
 
 ### Fixed

@@ -238,7 +238,8 @@ them into every run; a new product's first run records what exists without alert
 
 Every page needs a signed-in viewer. Sign-in comes from [open/gcn/goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb):
 `CVE_WATCH_AUTH=mastodon` (roles of a Mastodon instance), `oidc` (any OpenID Connect provider) or `local`
-(accounts kept by cve-watch, with TOTP for administrators). Local accounts are managed with
+(accounts kept by cve-watch, with TOTP for administrators by default; `CVE_WATCH_TOTP_LEVEL=off`
+makes it optional for everyone, `viewer` or `editor` asks it from that level up). Local accounts are managed with
 `cve-watch user add|passwd|level|disable|enable|totp-reset|delete|list`, and by administrators on
 `/admin/users`. The health check, the stylesheet and the release notes stay public.
 
