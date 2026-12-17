@@ -105,26 +105,48 @@ With Docker (the image is `registry.gutocarvalho.net/images/rastreia`; pin an `X
 
 ```sh
 mkdir -p /srv/rastreia && chown 65532 /srv/rastreia
-curl -o /srv/rastreia/config.toml https://gitlab.gutocarvalho.net/open/gcn/rastreia/-/raw/main/config.example.toml
-# edit it: products, notifiers, and database = "/data/cve-watch.db"
+curl -o /srv/rastreia/rastreia.yaml https://gitlab.gutocarvalho.net/open/gcn/rastreia/-/raw/main/config.example.yaml
+# edit it: products, notifiers, and database: /data/cve-watch.db
 docker run --rm --env-file /etc/rastreia/secrets.env -v /srv/rastreia:/data \
-  registry.gutocarvalho.net/images/rastreia:<X.Y.Z-BUILD> -c /data/config.toml --dry-run --since 30d
+  registry.gutocarvalho.net/images/rastreia:<X.Y.Z-BUILD> -c /data/rastreia.yaml --dry-run --since 30d
 ```
 
 From source (Go 1.26+): `go build -o rastreia .`
 
+## The configuration file
+
+`rastreia.yaml` (decision 0010) holds the products, sources, notifiers and the rest; secrets never
+go in it. The format follows the file name: `.yaml`/`.yml` is YAML, anything else is the older
+TOML (`config.toml`, still read). Unknown keys, bad regexes and a `*_env` value that is not a
+variable name are refused when the file loads, naming what is wrong.
+
+```sh
+rastreia config import config.toml > rastreia.yaml   # convert (values only: TOML comments stay behind)
+rastreia config check rastreia.yaml                  # what the worker would say about the file
+```
+
+The worker reads the file again when it changes, between jobs: a pipeline can write it and the
+next tick (30 s) takes it, with no restart. A file that does not load is refused and logged once,
+and the config in force stays; across a restart too, when `CVE_WATCH_DB` is set: the worker
+keeps the last accepted file in the database and starts on it. Only `database` and the default
+schedule's time zone are read at start. Write the file atomically (to a temporary name, then
+`mv`), and in a container mount its directory, not the file itself (a mounted file keeps the old
+content after an `mv`). The panel does not read the file: products from it show there after the
+next check.
+
 ## Secrets
 
-Secrets never go in `config.toml`. Instead, every setting that needs one ends in `_env` (`token_env`,
+Secrets never go in the configuration file. Instead, every setting that needs one ends in `_env` (`token_env`,
 `webhook_url_env`, `password_env`, `api_key_env`, `url_env`), and its value is the **name of an environment
 variable**, not the secret itself:
 
-```toml
-[notifiers.mastodon]
-token_env = "CVEWATCH_MASTODON_TOKEN"   # "read the token from $CVEWATCH_MASTODON_TOKEN"
+```yaml
+notifiers:
+  mastodon:
+    token_env: CVEWATCH_MASTODON_TOKEN   # "read the token from $CVEWATCH_MASTODON_TOKEN"
 ```
 
-So `config.toml` holds no secrets and can be versioned or shared safely. You only need the variables for the
+So the file holds no secrets and can be versioned or shared safely. You only need the variables for the
 features you enable:
 
 | Variable | Needed for | How to get it |
@@ -148,7 +170,7 @@ CVEWATCH_MATTERMOST_WEBHOOK=https://chat.example/hooks/...
 CVEWATCH_KUMA_PUSH_URL=https://kuma.example/api/push/...
 ```
 
-That is all: one `config.toml` and, optionally, one `env` file.
+That is all: one `rastreia.yaml` and, optionally, one `env` file.
 
 ## Heartbeat (optional, recommended)
 
@@ -181,11 +203,11 @@ cheap. The texts are configurable, so the summary can be in any language.
 ## Usage
 
 ```sh
-rastreia -c config.toml --dry-run --since 30d   # print what would be sent; writes nothing
-rastreia -c config.toml --test-notifiers        # send a fake alert through every enabled notifier
-rastreia -c config.toml --init                  # first run: record current findings, send nothing
-rastreia -c config.toml                         # normal run
-rastreia -c config.toml --daily-summary         # once a day: report on yesterday (add --dry-run to print)
+rastreia -c rastreia.yaml --dry-run --since 30d   # print what would be sent; writes nothing
+rastreia -c rastreia.yaml --test-notifiers        # send a fake alert through every enabled notifier
+rastreia -c rastreia.yaml --init                  # first run: record current findings, send nothing
+rastreia -c rastreia.yaml                         # normal run
+rastreia -c rastreia.yaml --daily-summary         # once a day: report on yesterday (add --dry-run to print)
 rastreia serve                                  # the panel (settings from CVE_WATCH_* variables)
 ```
 
@@ -195,14 +217,14 @@ notifier failed (a source that is only unavailable for now does not count: see H
 
 ### Scheduling
 
-`rastreia worker -c config.toml` runs all the time (its own container, no published port): it
+`rastreia worker -c rastreia.yaml` runs all the time (its own container, no published port): it
 keeps the schedule in the database, queues the due checks and the daily summary, and runs them. The
 schedule is changed on the panel (Settings → Schedule): every 1, 3, 6, 12 or 24 hours at a given
 minute, the summary hour and time zone, holding alerts for maintenance, and "check now". The first
 start writes the default (every 6 h at minute 17, summary at 10:00). See
 [`docker-compose.yml`](docker-compose.yml) and decision [0004](docs/decisions/0004-worker-and-queue.md).
 
-The one-shot `rastreia -c config.toml [--dry-run]` still works; with the worker up, use it only
+The one-shot `rastreia -c rastreia.yaml [--dry-run]` still works; with the worker up, use it only
 with `--dry-run` (two fetchers could send the same alert twice).
 
 ### Notification channels
@@ -211,7 +233,7 @@ Settings → Notifications lists the channels alerts go to: Mastodon (a DM or po
 account), Mattermost (or a Slack-compatible incoming webhook) and e-mail. Each one picks what it
 receives (critical alerts, the daily summary, a notice when a check fails), can send a test, and
 logs every delivery. Secrets are sealed for the worker and never shown back. While no channel exists
-there, the notifiers in `config.toml` are used; "Import from config.toml" turns them into channels.
+there, the notifiers in `config.toml` are used; "Import from the config file" turns them into channels.
 Kinds are declared as data, so adding Slack, Telegram, ntfy or a signed webhook needs no new page
 (decision [0006](docs/decisions/0006-notification-channels.md)).
 

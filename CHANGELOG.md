@@ -2,6 +2,24 @@
 
 All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer](https://semver.org/).
 
+## 0.19.0 — 2026-12-17
+
+### Added
+- **YAML configuration** (decision 0010): `rastreia.yaml`, with the same settings as
+  config.toml. The format follows the file name; `config.toml` is still read.
+- `rastreia config import config.toml > rastreia.yaml` converts a TOML file, and
+  `rastreia config check <file>` validates one as the worker would.
+- The worker reads the configuration file again when it changes, between jobs, with no restart.
+  A file that does not load is refused, logged once, and the one in force stays. With
+  `CVE_WATCH_DB` set, the last accepted file is kept in the database and a restart on a broken
+  file starts on it (new table `confkit_last_good`).
+
+### Changed
+- A `*_env` setting whose value is not a variable name is refused when the file loads (it may be
+  a pasted secret), and the error does not repeat the value.
+- The products form shows the product as a `rastreia.yaml` list item; the panel says "the config
+  file" instead of config.toml.
+
 ## 0.18.0 — 2026-12-17
 
 ### Added

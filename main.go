@@ -6,6 +6,8 @@
 //	rastreia worker -c config.toml   (the schedule and queue; replaces cron)
 //	rastreia serve            (settings from CVE_WATCH_* variables)
 //	rastreia db import <file.db>   (copy a SQLite database into CVE_WATCH_DB, a fresh PostgreSQL)
+//	rastreia config import <config.toml>   (print it as rastreia.yaml)
+//	rastreia config check <file>           (validate a config file, YAML or TOML)
 //
 // See README.md.
 package main
@@ -163,6 +165,9 @@ func main() {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "worker" {
 		os.Exit(runWorker(os.Args[2:], os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "config" {
+		os.Exit(configCommand(os.Args[2:], os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "db" {
 		os.Exit(dbCommand(os.Args[2:], os.Stdout, os.Stderr))
@@ -336,6 +341,39 @@ func dbCommand(args []string, out, errw io.Writer) int {
 		return 1
 	}
 	fmt.Fprintln(out, "import done")
+	return 0
+}
+
+// configCommand: rastreia config import <config.toml> prints the same configuration as YAML
+// (decision 0010); rastreia config check <file> validates a file as the worker would.
+func configCommand(args []string, out, errw io.Writer) int {
+	if len(args) != 2 || (args[0] != "import" && args[0] != "check") {
+		fmt.Fprintln(errw, "usage: rastreia config import <config.toml> > rastreia.yaml | rastreia config check <file>")
+		return 2
+	}
+	cfg, err := watch.LoadConfig(args[1])
+	if err != nil {
+		fmt.Fprintln(errw, err)
+		return 1
+	}
+	if args[0] == "check" {
+		fmt.Fprintf(out, "%s: ok (%d products, sources: %v)\n", args[1], len(cfg.Products), cfg.EnabledSources())
+		return 0
+	}
+	if watch.IsYAML(args[1]) {
+		fmt.Fprintln(errw, "already YAML")
+		return 2
+	}
+	b, err := cfg.YAML()
+	if err == nil {
+		// what comes out must load back the same
+		_, err = watch.ParseConfig("rastreia.yaml", b)
+	}
+	if err != nil {
+		fmt.Fprintln(errw, "convert:", err)
+		return 1
+	}
+	_, _ = out.Write(b)
 	return 0
 }
 

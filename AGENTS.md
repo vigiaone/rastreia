@@ -1,8 +1,8 @@
 # AGENTS.md — rastreia
 
-One Go binary with two jobs. The **checker** (`rastreia -c config.toml`, from cron) reads NVD,
+One Go binary with two jobs. The **checker** (`rastreia -c rastreia.yaml`, run by the worker) reads NVD,
 CISA KEV, GitHub security advisories and, optionally, the Debian security tracker, keeps only
-critical findings (CVSS 9+ or in KEV) for the products in `config.toml`, sends each one once to
+critical findings (CVSS 9+ or in KEV) for the products in the config file (`rastreia.yaml`; TOML still read, decision 0010), sends each one once to
 Mastodon, Mattermost, Slack, ntfy and/or e-mail, and stores everything in PostgreSQL (SQLite for
 tests and development; decision 0009). The **panel**
 (`rastreia serve`) shows what is stored, read-only. The [README](README.md) documents
@@ -23,6 +23,7 @@ GOWEB_TEST_POSTGRES='postgres://postgres@127.0.0.1:55432/postgres?sslmode=disabl
 go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 && "$(go env GOPATH)/bin/govulncheck" ./...
 ~/storage/bin/sec-check .   # the CI security gates, locally
 go run . -c config.toml --dry-run --since 30d      # real sources, sends nothing, writes nothing
+go run . config check config.example.yaml          # validate a config file (YAML or TOML)
 # the panel on :8080 with a local account (see .env.example):
 CVE_WATCH_AUTH=local CVE_WATCH_BASE_URL=http://127.0.0.1:8080 CVE_WATCH_SECRET=... CVE_WATCH_AUTH_KEY=... go run . user add ana viewer
 CVE_WATCH_AUTH=local CVE_WATCH_BASE_URL=http://127.0.0.1:8080 CVE_WATCH_SECRET=... CVE_WATCH_AUTH_KEY=... go run . serve
@@ -49,12 +50,12 @@ the same thing.
 | `server.go` | routes, sign-in (goweb: provider from CVE_WATCH_AUTH, events to the log), security headers, panic recovery, the panel and products pages, filters in the query string |
 | `i18n.go` | every page text in pt and en |
 | `version.go` | version `X.Y.Z-BUILD` from `VERSION` + CI build number; releases from `CHANGELOG.md` |
-| `internal/watch/` | the checker: `config.go` (config.toml, checked at load), `model.go` (`Product`, `Finding`), `sources.go` (NVD, KEV, GHSA; `FetchPending`: CVEs NVD has not analysed yet, panel only), `enrich.go` (NVD details, Debian), `notify.go` (the text of alerts and summaries per channel kind; sending is goweb/notify's), `format.go` (alert text), `run.go` (`Check`, `Why`, heartbeat), `summary.go` (daily summary), `http.go` (the one HTTP helper) |
+| `internal/watch/` | the checker: `config.go` (the config file, YAML or TOML by name, checked at load; `YAML()` for `rastreia config import`), `model.go` (`Product`, `Finding`), `sources.go` (NVD, KEV, GHSA; `FetchPending`: CVEs NVD has not analysed yet, panel only), `enrich.go` (NVD details, Debian), `notify.go` (the text of alerts and summaries per channel kind; sending is goweb/notify's), `format.go` (alert text), `run.go` (`Check`, `Why`, heartbeat), `summary.go` (daily summary), `http.go` (the one HTTP helper) |
 | `internal/store/` | PostgreSQL or SQLite (goweb's pgkit/sqlitekit, with goweb's jobs, creds and notify tables embedded): both schemas (`rastreia-1` on PostgreSQL), `rdb` (rebinds `?`), `Record` (one transaction per run), the Python `state.json` import, `ImportSQLite` (`rastreia db import`), the `pending` table (CVEs not analysed yet), the panel's queries, web products (`products.go`); `storetest/` picks the test database |
 | `internal/relnotes/` | copy of open/gcn/relnotes (update with its `sync.sh`, never by hand) |
 | `templates/`, `assets/` | pages; `assets/style.css` is a copy from open/gcn/ui (never edited here), `assets/rastreia.css` is ours |
-| `config.example.toml` | example products, sources and notifiers |
-| `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb; 0008: read-only API; 0009: PostgreSQL) |
+| `config.example.yaml` | example products, sources and notifiers (`config.example.toml`: the same in TOML; `TestYAMLMatchesTOML` keeps them equal) |
+| `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb; 0008: read-only API; 0009: PostgreSQL; 0010: YAML config, reloaded) |
 | `cve_watch/`, `tests/`, `pyproject.toml`, `contrib/` | the Python version, until it is retired |
 
 The schedule, job queue, sealed secrets, credentials store and notification transports are
@@ -66,8 +67,8 @@ the requests the notifiers send: it must not change unless the message is meant 
 ## Rules a change must keep
 
 1. **No secrets in config.** Settings that need one end in `_env` and hold the name of an
-   environment variable; never read a secret value from `config.toml`, never print one (errors
-   show `Where(url)`, scheme and host only).
+   environment variable; never read a secret value from the config file, never print one (errors
+   show `Where(url)`, scheme and host only, and never repeat a value from an `_env` setting).
 2. **Each finding is sent once**, and again only when it gets worse (enters KEV or becomes
    critical). If every notifier fails, findings are stored but not marked as sent, so the next run
    retries; one failing notifier does not block the others.
@@ -92,7 +93,7 @@ the requests the notifiers send: it must not change unless the message is meant 
 11. **Secrets are sealed for the worker** (ADR 0005). The panel stores only sealed text and never
     shows a secret back; secrets never go in job payloads, results, logs or pages
     (`TestCredentialsEndToEnd`). The worker's private key stays outside the shared data volume.
-12. **Products have two origins.** `config.toml` ones are rewritten by each run and read-only on
+12. **Products have two origins.** The config file's ones are rewritten by each run and read-only on
    the web; web ones are stored with who and when, merged into each run, and a name in the file
    always wins. A new web product's first run is silent (`Product.Silent`). The panel writes
    nothing else. Writes need `auth.Editor` and `a.CSRF`; every field is validated server-side.
@@ -107,6 +108,9 @@ the requests the notifiers send: it must not change unless the message is meant 
 17. **Both databases** (0009): SQL written once with `?`; what one database lacks is bridged in the
     schema or behind `IsPostgres`, with a test that runs on both (`storetest.Target`). Upserts
     name the target table's columns. A released PostgreSQL migration is never edited.
+18. **The config file is reloaded, never trusted blindly** (0010): the worker takes a changed
+    file between jobs only if it loads; a refused file keeps the one in force. YAML and TOML
+    decode into the same `Config` and go through the same checks.
 
 ## Releasing
 

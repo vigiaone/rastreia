@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go.yaml.in/yaml/v3"
 	"net/url"
 	"regexp"
 	"slices"
@@ -236,7 +237,17 @@ func SearchCPE(ctx context.Context, keyword, nvdKey string) ([]CPEHit, error) {
 
 var cpeVersionTail = regexp.MustCompile(`\s+[vV]?\d[\w.\-]*$`)
 
-// TOML is the [[products]] block for config.toml, so a web product can move to the file.
+// YAMLItem is the product as an item of rastreia.yaml's products list, so a web product can
+// move to the file.
+func YAMLItem(p *Product) string {
+	b, err := yaml.Marshal([]*Product{p})
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// TOML is the [[products]] block for config.toml (installs that have not moved to YAML yet).
 func TOML(p *Product) string {
 	var b strings.Builder
 	b.WriteString("[[products]]\n")

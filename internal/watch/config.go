@@ -1,13 +1,17 @@
 package watch
 
 import (
+	"bytes"
 	"fmt"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/confkit"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
+	"go.yaml.in/yaml/v3"
 )
 
 // Table is one [section] whose keys depend on the source or notifier.
@@ -24,8 +28,10 @@ func (t Table) Str(key, fallback string) string {
 // Int reads an integer key with a fallback.
 func (t Table) Int(key string, fallback int) int {
 	switch v := t[key].(type) {
+	case int:
+		return v // YAML
 	case int64:
-		return int(v)
+		return int(v) // TOML
 	case float64:
 		return int(v)
 	}
@@ -75,27 +81,54 @@ func (t Table) Secret(key string) (string, error) {
 	return "", fmt.Errorf("missing secret: set $%s", env)
 }
 
-// Config is config.toml. Secrets are never in it: *_env keys name environment variables.
+// Config is the configuration file: rastreia.yaml (decision 0010), or config.toml until every
+// install has moved. Secrets are never in it: *_env keys name environment variables.
 type Config struct {
-	StateFile    string            `toml:"state_file"` // the Python version's state, imported once
-	Database     string            `toml:"database"`
-	FirstRunDays int               `toml:"first_run_days"`
-	Heartbeat    Table             `toml:"heartbeat"`
-	DailySummary map[string]string `toml:"daily_summary"`
-	Sources      map[string]Table  `toml:"sources"`
-	Enrich       map[string]Table  `toml:"enrich"`
-	Notifiers    map[string]Table  `toml:"notifiers"`
-	Products     []*Product        `toml:"products"`
+	StateFile    string            `toml:"state_file" yaml:"state_file,omitempty"` // the Python version's state, imported once
+	Database     string            `toml:"database" yaml:"database,omitempty"`     // CVE_WATCH_DB wins (a DSN has a password)
+	FirstRunDays int               `toml:"first_run_days" yaml:"first_run_days,omitempty"`
+	Heartbeat    Table             `toml:"heartbeat" yaml:"heartbeat,omitempty"`
+	DailySummary map[string]string `toml:"daily_summary" yaml:"daily_summary,omitempty"`
+	Sources      map[string]Table  `toml:"sources" yaml:"sources,omitempty"`
+	Enrich       map[string]Table  `toml:"enrich" yaml:"enrich,omitempty"`
+	Notifiers    map[string]Table  `toml:"notifiers" yaml:"notifiers,omitempty"`
+	Products     []*Product        `toml:"products" yaml:"products,omitempty"`
+}
+
+// IsYAML tells a YAML config file from a TOML one, by its name.
+func IsYAML(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	return ext == ".yaml" || ext == ".yml"
 }
 
 // sourceOrder keeps the Python run order (it follows the file; these are the known ones).
 var sourceOrder = []string{"nvd", "kev", "ghsa"}
 
-// LoadConfig reads and checks config.toml: unknown keys, bad regexes and unknown
-// sources or notifiers fail here, with the name of what is wrong.
+// LoadConfig reads and checks the configuration file (YAML or TOML, by its name): unknown keys,
+// bad regexes and unknown sources or notifiers fail here, with the name of what is wrong.
 func LoadConfig(path string) (*Config, error) {
+	data, err := confkit.Read(path)
+	if err != nil {
+		return nil, err
+	}
+	return ParseConfig(path, data)
+}
+
+// ParseConfig checks a configuration file's content; name says the format (and goes in errors).
+func ParseConfig(name string, data []byte) (*Config, error) {
+	if IsYAML(name) {
+		var c Config
+		if err := confkit.Decode(data, &c); err != nil {
+			return nil, fmt.Errorf("%s: %v", name, err)
+		}
+		return c.check(name)
+	}
+	return parseTOML(name, data)
+}
+
+func parseTOML(path string, data []byte) (*Config, error) {
 	var c Config
-	md, err := toml.DecodeFile(path, &c)
+	md, err := toml.Decode(string(data), &c)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %v", path, err)
 	}
@@ -112,8 +145,13 @@ func LoadConfig(path string) (*Config, error) {
 			return nil, fmt.Errorf("%s: unknown keys: %s", path, strings.Join(bad, ", "))
 		}
 	}
+	return c.check(path)
+}
+
+// check fills the defaults and validates what both formats share.
+func (c *Config) check(path string) (*Config, error) {
 	// CVE_WATCH_DB wins over the file: a PostgreSQL DSN carries a password, and secrets never
-	// go in config.toml (rule 1). The web server reads the same variable.
+	// go in the config file (rule 1). The web server reads the same variable.
 	if v := os.Getenv("CVE_WATCH_DB"); v != "" {
 		c.Database = v
 	}
@@ -124,7 +162,7 @@ func LoadConfig(path string) (*Config, error) {
 		c.FirstRunDays = 30
 	}
 	if len(c.Products) == 0 {
-		return nil, fmt.Errorf("%s: no [[products]]", path)
+		return nil, fmt.Errorf("%s: no products", path)
 	}
 	seen := map[string]bool{}
 	for _, p := range c.Products {
@@ -156,7 +194,44 @@ func LoadConfig(path string) (*Config, error) {
 			}
 		}
 	}
-	return &c, nil
+	// a *_env setting names a variable: a value that is not a name is likely a pasted secret
+	for section, tables := range map[string]map[string]Table{"sources": c.Sources, "enrich": c.Enrich, "notifiers": c.Notifiers, "": {"heartbeat": c.Heartbeat}} {
+		for name, t := range tables {
+			for k, v := range t {
+				if !strings.HasSuffix(k, "_env") {
+					continue
+				}
+				s, _ := v.(string)
+				where := strings.TrimPrefix(section+"."+name+"."+k, ".")
+				if confkit.CheckEnvName(where, s) != nil {
+					// not the value in the message: it may be a pasted secret
+					return nil, fmt.Errorf("%s: not a variable name (A-Z, 0-9, _); it names the variable that holds the secret", where)
+				}
+			}
+		}
+	}
+	return c, nil
+}
+
+// YAML writes the configuration as rastreia.yaml: what `rastreia config import` prints. The
+// values are the same; the TOML file's comments are not carried over.
+func (c *Config) YAML() ([]byte, error) {
+	var buf bytes.Buffer
+	buf.WriteString("# rastreia configuration (decision 0010). Secrets are never here: settings ending in _env\n")
+	buf.WriteString("# hold the NAME of an environment variable. CVE_WATCH_DB wins over database.\n")
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	out := *c
+	if os.Getenv("CVE_WATCH_DB") == c.Database {
+		out.Database = "" // came from the environment (maybe a DSN with a password): never into the file
+	}
+	if err := enc.Encode(&out); err != nil {
+		return nil, err
+	}
+	if err := enc.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // EnabledSources lists the configured, enabled sources in run order.

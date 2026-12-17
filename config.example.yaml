@@ -1,0 +1,177 @@
+# rastreia configuration (decision 0010). Copy to rastreia.yaml and adjust.
+# Secrets are never stored here. Settings ending in _env hold the NAME of an environment variable,
+# e.g. token_env: CVEWATCH_MASTODON_TOKEN means "read the token from $CVEWATCH_MASTODON_TOKEN".
+# Check a file with: rastreia config check rastreia.yaml
+
+# Python version state, imported once if present
+state_file: state.json
+# A SQLite file for development. In production set CVE_WATCH_DB=postgres://... (it wins over this,
+# and keeps the password out of the file).
+database: cve-watch.db
+# look-back window when there is no state yet
+first_run_days: 30
+
+# Optional but recommended: every real run pings this URL (Uptime Kuma push monitor or anything
+# accepting ?status=up|down&msg=), so you notice when the watcher stops running or a source breaks.
+heartbeat:
+  url_env: CVEWATCH_KUMA_PUSH_URL
+
+# Optional once-a-day message (the worker's daily job): when no critical alert was sent the day
+# before, say so; when a check failed or none ran, say that instead. Texts take {date}, {runs},
+# {failed}; also date_format, ok, panel_url and pending (see README).
+daily_summary:
+  timezone: UTC
+
+# ---------------------------------------------------------------- sources
+# nvd: api_key_env optional but recommended (50 req/30s instead of 5); max_age_days ignores older CVEs.
+# kev: CISA Known Exploited Vulnerabilities. ghsa: token_env optional (5000 req/h instead of 60).
+sources:
+  ghsa:
+    token_env: GITHUB_TOKEN
+  kev: {}
+  nvd:
+    api_key_env: NVD_API_KEY
+    max_age_days: 90
+
+# Adds "fixed in" info from the Debian security tracker for products with debian_packages.
+enrich:
+  debian:
+    releases:
+      - bookworm
+      - trixie
+
+# ---------------------------------------------------------------- notifiers
+# Used while no channel exists on the panel (Settings -> Notifications). Each is independent;
+# enabled: false turns one off. Secrets: *_env names an environment variable.
+notifiers:
+  email:
+    enabled: false
+    from: rastreia <alerts@example.org>
+    host: smtp.example.org
+    password_env: CVEWATCH_SMTP_PASSWORD
+    port: 587
+    subject_prefix: '[rastreia]'
+    to:
+      - you@example.org
+    username: alerts@example.org
+  mastodon:
+    enabled: true
+    instance: https://mastodon.example
+    markdown: false
+    max_chars: 500
+    mention: '@you'
+    token_env: CVEWATCH_MASTODON_TOKEN
+    visibility: direct
+  mattermost:
+    enabled: false
+    webhook_url_env: CVEWATCH_MATTERMOST_WEBHOOK
+
+# ---------------------------------------------------------------- products
+# Everything below is just data: add, remove or rename freely.
+#   name          label shown in alerts
+#   cpes          NVD CPE prefixes (virtualMatchString), e.g. "cpe:2.3:a:vendor:product"
+#   keywords      NVD free-text searches, for products without a reliable CPE
+#   github_repos  "owner/repo" whose GitHub security advisories are read
+#   kev           regexes matched against "vendorProject product" in the CISA KEV catalog
+#   include       regexes; when set, the CVE description must match at least one
+#   exclude       regexes; a CVE whose description matches any is dropped
+#   debian_packages  Debian source packages, to report the fixed package version per release
+#   cna           who publishes its CVEs (NVD sourceIdentifier), for the panel's list of CVEs not analysed yet
+products:
+  - name: Linux kernel
+    cpes:
+      - cpe:2.3:o:linux:linux_kernel
+    kev:
+      - ^Linux Kernel
+    debian_packages:
+      - linux
+  - name: Proxmox VE
+    cpes:
+      - cpe:2.3:a:proxmox:virtual_environment
+    kev:
+      - Proxmox
+  - name: Proxmox Backup Server
+    cpes:
+      - cpe:2.3:a:proxmox:backup_server
+  - name: Proxmox Mail Gateway
+    cpes:
+      - cpe:2.3:a:proxmox:proxmox_mail_gateway
+  - name: QEMU / KVM
+    cpes:
+      - cpe:2.3:a:qemu:qemu
+    kev:
+      - QEMU
+    debian_packages:
+      - qemu
+  - name: Rancher
+    cpes:
+      - cpe:2.3:a:suse:rancher
+    github_repos:
+      - rancher/rancher
+    kev:
+      - Rancher
+  - name: RKE2
+    cpes:
+      - cpe:2.3:a:suse:rancher_rke2
+      - cpe:2.3:a:rancher:rke2
+    github_repos:
+      - rancher/rke2
+  - name: Harvester
+    keywords:
+      - Harvester
+    github_repos:
+      - harvester/harvester
+    include:
+      - SUSE|Rancher|harvester/harvester|Harvester HCI
+  - name: Mastodon
+    cpes:
+      - cpe:2.3:a:joinmastodon:mastodon
+    github_repos:
+      - mastodon/mastodon
+  - name: Docker
+    cpes:
+      - cpe:2.3:a:docker:docker
+      - cpe:2.3:a:docker:engine
+      - cpe:2.3:a:mobyproject:moby
+      - cpe:2.3:a:mobyproject:buildkit
+    github_repos:
+      - moby/moby
+      - moby/buildkit
+      - docker/cli
+    kev:
+      - Docker
+    debian_packages:
+      - docker.io
+  - name: nginx
+    cpes:
+      - cpe:2.3:a:nginx:nginx
+      - cpe:2.3:a:f5:nginx
+      - cpe:2.3:a:f5:nginx_open_source
+    kev:
+      - Nginx
+    debian_packages:
+      - nginx
+  - name: ingress-nginx
+    cpes:
+      - cpe:2.3:a:kubernetes:ingress-nginx
+    github_repos:
+      - kubernetes/ingress-nginx
+  - name: Kubernetes
+    cpes:
+      - cpe:2.3:a:kubernetes:kubernetes
+    github_repos:
+      - kubernetes/kubernetes
+    kev:
+      - Kubernetes
+  - name: containerd
+    cpes:
+      - cpe:2.3:a:linuxfoundation:containerd
+    github_repos:
+      - containerd/containerd
+    debian_packages:
+      - containerd
+  - name: etcd
+    cpes:
+      - cpe:2.3:a:etcd:etcd
+    github_repos:
+      - etcd-io/etcd

@@ -180,7 +180,7 @@ func TestProductsTestAndFind(t *testing.T) {
 	v := forgejo()
 	v.Set("action", "test")
 	res, body := post(t, ts.URL+"/products/save", v)
-	for _, want := range []string{"CVE-2026-7777", "Test: last 119 days", "[[products]]", `name = &#34;Forgejo&#34;`, `exclude = [&#34;Gitea Cloud&#34;]`} {
+	for _, want := range []string{"CVE-2026-7777", "Test: last 119 days", "- name: Forgejo", "exclude:\n", "- Gitea Cloud"} {
 		if res.StatusCode != 200 || !strings.Contains(body, want) {
 			t.Errorf("test: %d, lacks %q", res.StatusCode, want)
 		}
@@ -203,7 +203,7 @@ func TestProductsViewAndTemplate(t *testing.T) {
 	if res.StatusCode != 200 {
 		t.Fatalf("view: %d", res.StatusCode)
 	}
-	for _, want := range []string{"comes from config.toml", "form readonly", `href="/products/form?from=Rancher"`, "readonly>"} {
+	for _, want := range []string{"comes from the config file", "form readonly", `href="/products/form?from=Rancher"`, "readonly>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("read-only view lacks %q", want)
 		}

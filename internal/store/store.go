@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"gitlab.gutocarvalho.net/open/gcn/goweb/confkit"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/creds"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/dbkit"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
@@ -165,10 +166,11 @@ CREATE TABLE products (
 );
 `}}
 
-// Migrations are every PostgreSQL migration the store needs, goweb's first.
+// Migrations are every PostgreSQL migration the store needs, goweb's first. New ones go at the
+// end: pgkit applies them by name, and released ones never move.
 func Migrations() []pgkit.Migration {
 	var m []pgkit.Migration
-	for _, x := range [][]pgkit.Migration{jobs.PostgresMigrations, creds.PostgresMigrations, notify.PostgresMigrations, pgSchema} {
+	for _, x := range [][]pgkit.Migration{jobs.PostgresMigrations, creds.PostgresMigrations, notify.PostgresMigrations, pgSchema, confkit.PostgresMigrations} {
 		m = append(m, x...)
 	}
 	return m
@@ -233,7 +235,7 @@ func Open(target string, readOnly bool) (*Store, error) {
 		return wrap(db), nil
 	}
 	path := target
-	db, err := sqlitekit.Open(path, readOnly, schema, jobs.Schema, creds.Schema, notify.Schema)
+	db, err := sqlitekit.Open(path, readOnly, schema, jobs.Schema, creds.Schema, notify.Schema, confkit.Schema)
 	if err != nil {
 		return nil, err
 	}
@@ -249,6 +251,10 @@ func Open(target string, readOnly bool) (*Store, error) {
 func wrap(db *sql.DB) *Store {
 	return &Store{db: rdb{db}, JobStore: &jobs.Store{DB: db}, CredStore: &creds.Store{DB: db}, ChannelStore: &notify.Store{DB: db}}
 }
+
+// LastGood keeps the last config file the worker accepted, so a restart on a broken file starts
+// on that copy instead of failing (decision 0010).
+func (s *Store) LastGood() confkit.LastGood { return confkit.DBLastGood{DB: s.db.DB} }
 
 // IsPostgres tells which database the store is on.
 func (s *Store) IsPostgres() bool { return dbkit.IsPostgres(s.db.DB) }

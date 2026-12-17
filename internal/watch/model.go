@@ -14,19 +14,19 @@ import (
 
 // Product is a product to watch, fully defined in config.toml.
 type Product struct {
-	Name           string   `toml:"name"`
-	CPEs           []string `toml:"cpes"`            // NVD virtualMatchString prefixes
-	Keywords       []string `toml:"keywords"`        // NVD keywordSearch phrases
-	GitHubRepos    []string `toml:"github_repos"`    // owner/repo with security advisories
-	KEV            []string `toml:"kev"`             // regexes on "vendor product" in CISA KEV
-	Include        []string `toml:"include"`         // regexes; if set, description must match one
-	Exclude        []string `toml:"exclude"`         // regexes; description matching any is dropped
-	DebianPackages []string `toml:"debian_packages"` // source packages in the Debian security tracker
-	CNA            []string `toml:"cna"`             // who publishes its CVEs (NVD sourceIdentifier), for the pending list
+	Name           string   `toml:"name" yaml:"name"`
+	CPEs           []string `toml:"cpes" yaml:"cpes,omitempty"`                       // NVD virtualMatchString prefixes
+	Keywords       []string `toml:"keywords" yaml:"keywords,omitempty"`               // NVD keywordSearch phrases
+	GitHubRepos    []string `toml:"github_repos" yaml:"github_repos,omitempty"`       // owner/repo with security advisories
+	KEV            []string `toml:"kev" yaml:"kev,omitempty"`                         // regexes on "vendor product" in CISA KEV
+	Include        []string `toml:"include" yaml:"include,omitempty"`                 // regexes; if set, description must match one
+	Exclude        []string `toml:"exclude" yaml:"exclude,omitempty"`                 // regexes; description matching any is dropped
+	DebianPackages []string `toml:"debian_packages" yaml:"debian_packages,omitempty"` // source packages in the Debian security tracker
+	CNA            []string `toml:"cna" yaml:"cna,omitempty"`                         // who publishes its CVEs (NVD sourceIdentifier), for the pending list
 
 	// Silent: a product added on the web that has not run yet. Its first run records the
 	// findings as seen instead of alerting, so adding a product sends no burst of old CVEs.
-	Silent bool `toml:"-"`
+	Silent bool `toml:"-" yaml:"-"`
 
 	kev, include, exclude, mention []*regexp.Regexp
 }

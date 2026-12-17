@@ -276,7 +276,7 @@ func (s *server) renderForm(w http.ResponseWriter, r *http.Request, status int, 
 	p := s.newPage(w, r)
 	p.Nav = "products"
 	if pr, errs := d.F.product(); len(errs) == 0 {
-		d.TOML = watch.TOML(pr)
+		d.TOML = watch.YAMLItem(pr)
 	}
 	p.Data = d
 	s.render(w, status, "product_form.html", p)

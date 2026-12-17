@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"gitlab.gutocarvalho.net/open/gcn/goweb/confkit"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/creds"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/seal"
@@ -29,11 +30,12 @@ const (
 )
 
 type worker struct {
-	cfg *watch.Config
-	st  *store.Store
-	key *seal.Key // opens the credentials saved on the panel; nil = none can be saved
-	now func() time.Time
-	log io.Writer
+	cfg  *watch.Config
+	conf *confkit.Reloader[*watch.Config] // the file, read again when it changes; nil in tests
+	st   *store.Store
+	key  *seal.Key // opens the credentials saved on the panel; nil = none can be saved
+	now  func() time.Time
+	log  io.Writer
 }
 
 func runWorker(args []string, errw io.Writer) int {
@@ -44,15 +46,40 @@ func runWorker(args []string, errw io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	cfg, err := watch.LoadConfig(*cfgPath)
+	path := *cfgPath
+	parse := func(b []byte) (*watch.Config, error) { return watch.ParseConfig(path, b) }
+	// With CVE_WATCH_DB set (production) the database is known before the file is read, so the
+	// last good file kept there covers a restart on a broken one. Without it the database
+	// comes from the file, which must load.
+	var (
+		st  *store.Store
+		err error
+	)
+	opt := confkit.Options{}
+	if target := os.Getenv("CVE_WATCH_DB"); target != "" {
+		if st, err = store.Open(target, false); err != nil {
+			fmt.Fprintln(errw, err)
+			return 1
+		}
+		opt.LastGood = st.LastGood()
+	}
+	conf, err := confkit.NewReloader(path, opt, parse)
 	if err != nil {
 		fmt.Fprintln(errw, err)
+		if st != nil {
+			st.Close()
+		}
 		return 2
 	}
-	st, err := store.Open(cfg.Database, false)
-	if err != nil {
-		fmt.Fprintln(errw, err)
-		return 1
+	cfg, status := conf.Current()
+	if status.FromLastGood {
+		log.Printf("config %s refused, started on the last good copy: %v", path, status.Err)
+	}
+	if st == nil {
+		if st, err = store.Open(cfg.Database, false); err != nil {
+			fmt.Fprintln(errw, err)
+			return 1
+		}
 	}
 	defer st.Close()
 	if cfg.StateFile != "" {
@@ -63,7 +90,7 @@ func runWorker(args []string, errw io.Writer) int {
 			log.Printf("imported %d sent findings from %s", n, cfg.StateFile)
 		}
 	}
-	w := &worker{cfg: cfg, st: st, now: time.Now, log: errw}
+	w := &worker{cfg: cfg, conf: conf, st: st, now: time.Now, log: errw}
 	if k := os.Getenv("CVE_WATCH_WORKER_KEY"); k != "" {
 		if w.key, err = seal.ParsePrivate(k); err != nil {
 			fmt.Fprintln(errw, "CVE_WATCH_WORKER_KEY:", err)
@@ -93,6 +120,7 @@ func (w *worker) runner() *jobs.Runner {
 			return last.At, err
 		},
 		BeforeTick: func(time.Time) {
+			w.reload()
 			if w.key != nil {
 				if err := w.st.SetMeta("worker_pubkey", w.key.PublicHex()); err != nil {
 					log.Printf("worker key: %v", err)
@@ -114,6 +142,33 @@ func (w *worker) runner() *jobs.Runner {
 		Lease:     workerLease,
 		MaxResult: resultMax,
 	}
+}
+
+// reload takes a changed config file between jobs (the pipeline writes it, decision 0010). A
+// file that does not load is refused and the one in force stays; so is a new database, which
+// only takes effect on a restart.
+func (w *worker) reload() {
+	if w.conf == nil {
+		return
+	}
+	_, before := w.conf.Current()
+	changed, err := w.conf.Check()
+	if err != nil {
+		if before.Err == nil || before.Err.Error() != err.Error() { // once per bad file, not every tick
+			log.Printf("config %s refused, keeping the one in force: %v", before.Path, err)
+		}
+		return
+	}
+	if !changed {
+		return
+	}
+	next, _ := w.conf.Current()
+	if next.Database != w.cfg.Database {
+		log.Printf("config: database changed; it takes effect on restart")
+		next.Database = w.cfg.Database
+	}
+	w.cfg = next
+	log.Printf("config %s reloaded: %d products", before.Path, len(next.Products))
 }
 
 // tick runs one tick: 0 when every job went well.
