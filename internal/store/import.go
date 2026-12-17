@@ -77,7 +77,8 @@ func (s *Store) ImportSQLite(src string, out io.Writer) error {
 		for _, c := range t.cols {
 			if c.identity {
 				// the next id comes after the copied ones
-				q := fmt.Sprintf(`SELECT setval(pg_get_serial_sequence($1, $2), coalesce(max(%s), 0) + 1, false) FROM %s`,
+				// identifiers come from PostgreSQL's own catalog, quoted; values are bound
+				q := fmt.Sprintf(`SELECT setval(pg_get_serial_sequence($1, $2), coalesce(max(%s), 0) + 1, false) FROM %s`, // #nosec G201
 					quoteIdent(c.name), quoteIdent(t.name))
 				if _, err := tx.Exec(q, t.name, c.name); err != nil {
 					return fmt.Errorf("%s.%s sequence: %v", t.name, c.name, err)
@@ -187,7 +188,7 @@ func copyTable(from *sql.DB, tx *sql.Tx, t pgTable, cols []pgColumn) (int, error
 		marks[i] = fmt.Sprintf("$%d", i+1)
 		identity = identity || c.identity
 	}
-	ins := `INSERT INTO ` + quoteIdent(t.name) + ` (` + strings.Join(names, ", ") + `)`
+	ins := `INSERT INTO ` + quoteIdent(t.name) + ` (` + strings.Join(names, ", ") + `)` // #nosec G202 -- identifiers from the catalogs, quoted; values are bound
 	if identity {
 		ins += ` OVERRIDING SYSTEM VALUE`
 	}
@@ -197,7 +198,8 @@ func copyTable(from *sql.DB, tx *sql.Tx, t pgTable, cols []pgColumn) (int, error
 		return 0, err
 	}
 	defer stmt.Close()
-	rows, err := from.Query(`SELECT ` + strings.Join(names, ", ") + ` FROM ` + quoteIdent(t.name) + ` ORDER BY rowid`) // #nosec G202 -- identifiers come from the two catalogs, quoted
+	// identifiers come from the two catalogs, quoted; nothing from outside reaches this query
+	rows, err := from.Query(`SELECT ` + strings.Join(names, ", ") + ` FROM ` + quoteIdent(t.name) + ` ORDER BY rowid`) // #nosec G202 // nosemgrep: go.lang.security.audit.sqli.gosql-sqli.gosql-sqli
 	if err != nil {
 		return 0, err
 	}

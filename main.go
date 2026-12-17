@@ -340,7 +340,7 @@ func dbCommand(args []string, out, errw io.Writer) int {
 }
 
 func fileExists(p string) bool {
-	_, err := os.Stat(p)
+	_, err := os.Stat(p) // #nosec G703 -- the operator's own path (config.toml, db import argument)
 	return err == nil
 }
 
