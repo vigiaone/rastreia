@@ -91,6 +91,7 @@ func runWorker(args []string, errw io.Writer) int {
 		}
 	}
 	w := &worker{cfg: cfg, conf: conf, st: st, now: time.Now, log: errw}
+	w.syncConfig()
 	if k := os.Getenv("CVE_WATCH_WORKER_KEY"); k != "" {
 		if w.key, err = seal.ParsePrivate(k); err != nil {
 			fmt.Fprintln(errw, "CVE_WATCH_WORKER_KEY:", err)
@@ -121,6 +122,7 @@ func (w *worker) runner() *jobs.Runner {
 		},
 		BeforeTick: func(time.Time) {
 			w.reload()
+			w.publishConfig()
 			if w.key != nil {
 				if err := w.st.SetMeta("worker_pubkey", w.key.PublicHex()); err != nil {
 					log.Printf("worker key: %v", err)
@@ -169,6 +171,41 @@ func (w *worker) reload() {
 	}
 	w.cfg = next
 	log.Printf("config %s reloaded: %d products", before.Path, len(next.Products))
+	w.syncConfig()
+}
+
+// syncConfig writes the file's products to the database now, so the panel and the API lock
+// their names before the next check (decision 0011).
+func (w *worker) syncConfig() {
+	if err := w.st.SyncFileProducts(w.cfg.Products); err != nil {
+		log.Printf("config: products from the file not written: %v", err)
+	}
+}
+
+// publishConfig tells the panel and the API how the config file stands (each tick, like the
+// worker's heartbeat; the panel does not read the file).
+func (w *worker) publishConfig() {
+	if w.conf == nil {
+		return
+	}
+	_, st := w.conf.Current()
+	c := store.ConfigStatus{Path: st.Path, Format: "toml", Digest: st.Digest, FromLastGood: st.FromLastGood,
+		Products: len(w.cfg.Products), SeenAt: w.now().UTC()}
+	if watch.IsYAML(st.Path) {
+		c.Format = "yaml"
+	}
+	if !st.LoadedAt.IsZero() {
+		t := st.LoadedAt.UTC()
+		c.LoadedAt = &t
+	}
+	if st.Err != nil {
+		c.Error = st.Err.Error()
+		t := st.ErrAt.UTC()
+		c.ErrorAt = &t
+	}
+	if err := w.st.SetConfigStatus(c); err != nil {
+		log.Printf("config status: %v", err)
+	}
 }
 
 // tick runs one tick: 0 when every job went well.

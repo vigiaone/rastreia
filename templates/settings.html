@@ -14,6 +14,8 @@
 {{if .ErrKey}}<div class="banner warn">{{t $T .ErrKey}}</div>{{end}}
 {{if not .CanEdit}}<div class="banner">{{$T.sched_ro}}</div>{{end}}
 {{if .Muted}}<div class="banner warn">{{$T.muted_until}} {{clock .S.MuteUntil $tz $lang}}. {{$T.muted_note}}</div>{{end}}
+{{if .ConfigOK}}{{if .Config.Error}}<div class="banner warn">{{$T.cfg_refused}} {{if .Config.ErrorAt}}({{clock (deref .Config.ErrorAt) $tz $lang}}){{end}}{{if .Config.FromLastGood}} {{$T.cfg_lastgood}}{{end}} {{$T.cfg_kept}}{{if .CanEdit}}<br><code>{{.Config.Error}}</code>{{else}} {{$T.cfg_log}}{{end}}</div>
+{{else}}<p class="hint">{{$T.cfg_file}} <code>{{.ConfigFile}}</code> · {{.Config.Products}} {{$T.cfg_products}}{{if .Config.LoadedAt}} · {{$T.cfg_loaded}} {{clock (deref .Config.LoadedAt) $tz $lang}}{{end}}</p>{{end}}{{end}}
 
 <div class="tiles">
   <div class="tile hl"><div class="lab">{{$T.t_every}}</div><div class="val">{{.S.EveryHours}} h</div></div>

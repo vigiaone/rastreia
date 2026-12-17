@@ -111,15 +111,21 @@ func printable(s string) bool {
 // something to search with (CPE, keyword, GitHub repo or KEV name), well-formed CPEs,
 // repos and Debian packages, regexes that compile, at most 20 items of 200 characters each.
 func (f form) product() (*watch.Product, []fieldErr) {
-	var errs []fieldErr
-	bad := func(field, key, v string) { errs = append(errs, fieldErr{field, key, v}) }
 	p := &watch.Product{Name: f.Name, CPEs: lines(f.CPEs), Keywords: lines(f.Keywords), GitHubRepos: lines(f.Repos),
 		KEV: lines(f.KEV), Include: lines(f.Include), Exclude: lines(f.Exclude), DebianPackages: lines(f.Debian),
 		CNA: lines(f.CNA)}
-	if n := utf8.RuneCountInString(f.Name); n == 0 || n > 60 || !printable(f.Name) {
+	return p, checkProduct(p, f.Note)
+}
+
+// checkProduct holds the rules for a product made on the panel or through the API (one set
+// of rules for both). Fields are named as on the form (repos, debian).
+func checkProduct(p *watch.Product, note string) []fieldErr {
+	var errs []fieldErr
+	bad := func(field, key, v string) { errs = append(errs, fieldErr{field, key, v}) }
+	if n := utf8.RuneCountInString(p.Name); n == 0 || n > 60 || !printable(p.Name) || strings.TrimSpace(p.Name) != p.Name {
 		bad("name", "e_name", "")
 	}
-	if utf8.RuneCountInString(f.Note) > 200 || !printable(f.Note) {
+	if utf8.RuneCountInString(note) > 200 || !printable(note) {
 		bad("note", "e_note", "")
 	}
 	check := func(field string, vals []string, ok func(string) bool, key string) {
@@ -128,7 +134,7 @@ func (f form) product() (*watch.Product, []fieldErr) {
 			return
 		}
 		for _, v := range vals {
-			if utf8.RuneCountInString(v) > maxItemLen || !printable(v) || (ok != nil && !ok(v)) {
+			if v == "" || strings.TrimSpace(v) != v || utf8.RuneCountInString(v) > maxItemLen || !printable(v) || (ok != nil && !ok(v)) {
 				bad(field, key, v)
 			}
 		}
@@ -145,7 +151,7 @@ func (f form) product() (*watch.Product, []fieldErr) {
 	if len(p.CPEs)+len(p.Keywords)+len(p.GitHubRepos)+len(p.KEV) == 0 {
 		bad("cpes", "e_nothing", "")
 	}
-	return p, errs
+	return errs
 }
 
 // sourcesLine says briefly how a product is searched: "1 CPE · 2 keywords · GH x/y · KEV".

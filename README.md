@@ -268,12 +268,13 @@ makes it optional for everyone, `viewer` or `editor` asks it from that level up)
 `rastreia user add|passwd|level|disable|enable|totp-reset|delete|list`, and by administrators on
 `/admin/users`. The health check, the stylesheet and the release notes stay public.
 
-## API (read only)
+## API
 
-The panel's data as JSON, for scripts and agents: everything a viewer sees, nothing that
-changes anything. Each request needs a token (or a signed-in browser session, so the URLs also
-open in a browser). Tokens come from [open/gcn/goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb)
-(its decision 0008): viewer level only, and they never open a page or a form.
+The panel's data as JSON, for scripts and agents, and a few writes (decision 0011): products
+made outside the config file, and "check now". Reading needs a token or a signed-in browser
+session (so the URLs also open in a browser); **writing needs a token with the route's scope**,
+never a session. Tokens come from [open/gcn/goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb)
+(its decisions 0008 and 0009) and never open a page or a form.
 
 The API follows the family's common style (goweb's `api` package, decision 0009 there), shared
 with atualiza and updates. **The contract is [`openapi.yaml`](openapi.yaml)** (OpenAPI 3.1),
@@ -289,7 +290,12 @@ On the host, in the panel's container (the tokens live in `CVE_WATCH_DATA`, next
 docker exec rastreia-web /rastreia token add claude --days 365 --by guto \
   | psono create CVEWATCH_API_TOKEN          # any vault CLI that reads stdin
 
-docker exec rastreia-web /rastreia token list            # id, name, created, expires, last used
+# a token that also writes products (Terraform, the CLI, the MCP server): name every scope,
+# read included (a token with scopes reads only if it holds "read")
+docker exec rastreia-web /rastreia token add terraform --days 90 --by guto \
+  --scope read --scope products:write --scope checks:write | psono create RASTREIA_TF_TOKEN
+
+docker exec rastreia-web /rastreia token list            # id, name, scopes, created, expires, last used
 docker exec rastreia-web /rastreia token revoke <id>     # stops working at once
 ```
 
@@ -310,7 +316,25 @@ curl -s -H "Authorization: Bearer $TOKEN" "https://cve.example.org/api/v1/pendin
 | `GET /api/v1/products?days=30` | every watched product: origin (file or web), paused, how it is searched, findings in the window |
 | `GET /api/v1/health` | the common health answer (`app`, `version`, `status` ok/degraded/down, `checks`: `last_check`, `source:<name>`), plus the last check, each source over the last 24 h and the last NVD read |
 | `GET /api/v1/cve/{id}` | one CVE (or GHSA): its finding and/or its pending entry; 404 when rastreia has neither |
+| `GET /api/v1/products/{name}` | one product, every field (name URL-encoded: `QEMU%20%2F%20KVM`; case does not matter) |
+| `GET /api/v1/config` | the config file as the worker last saw it: format, products, when it was read, the last refusal |
 | `GET /api/v1/openapi.json` | the contract, public (no token) |
+
+Writes (`products:write`; `checks:write` for the last one):
+
+| Route | Does |
+|---|---|
+| `POST /api/v1/products` | add a product (201); stored as "web", by `token:<name>`; its first check records, does not alert |
+| `PUT /api/v1/products/{name}` | replace a web product's settings, `paused` included (200); the name does not change |
+| `DELETE /api/v1/products/{name}` | remove a web product (204); no pause first, unlike the panel |
+| `POST /api/v1/checks` | queue a check now (202); the worker runs it; one at a time (409 `already_queued`) |
+
+Bodies are one JSON object with known fields only (`name`, `note`, `paused`, `cpes`, `keywords`,
+`github_repos`, `kev`, `include`, `exclude`, `debian_packages`, `cna`), checked by the panel's
+rules: a failure is `422 invalid` with one entry per field in `fields`. Products from the config
+file are read-only: a write answers `409 managed_by_file` (change the file); a web product with
+the same name, `409 name_taken`.
+
 
 - Lists take `limit` (1 to 200, default 50) and `offset`, and say the `total`.
 - `days` is 1 to 365 (default 30). Every answer carries the app's `version`.
@@ -318,7 +342,7 @@ curl -s -H "Authorization: Bearer $TOKEN" "https://cve.example.org/api/v1/pendin
 - Errors are JSON: `{"error": "<code>", "message": "<short English text>"}`. Codes:
   - `400 bad_parameter` or `bad_id`
   - `401 unauthorized`: no token, or a bad or expired one
-  - `403 forbidden`
+  - `403 forbidden`: the token lacks the route's scope (or a session tried to write)
   - `404 not_found`
   - `429 too_many_attempts`: repeated bad tokens from one address
   - `503 unavailable`: the tokens file can't be read

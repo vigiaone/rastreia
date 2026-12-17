@@ -2,6 +2,25 @@
 
 All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer](https://semver.org/).
 
+## 0.20.0 — 2026-12-17
+
+### Added
+- **Write API** (decision 0011), for the CLI, the MCP server and Terraform: `POST /products`,
+  `PUT /products/{name}`, `DELETE /products/{name}` (scope `products:write`) and
+  `POST /checks` (scope `checks:write`). Bearer tokens only, never a browser session. Products
+  from the config file answer 409 `managed_by_file`; bodies follow the panel's rules (422 with
+  the fields that failed).
+- `GET /products/{name}` and `GET /config` (the config file as the worker last saw it).
+- The settings page shows the config file: its name, products and when it was read, or that it
+  was refused (the reason, for administrators).
+
+### Changed
+- `GET /products` returns every field of a product (note, kev, include, exclude, who and when).
+- The worker writes the config file's products to the database at start and on each reload, so
+  their names are locked before the next check.
+- A product's list items must not be empty or start or end with spaces (the form already
+  trimmed them).
+
 ## 0.19.0 — 2026-12-17
 
 ### Added

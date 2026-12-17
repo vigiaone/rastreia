@@ -21,6 +21,7 @@ import (
 
 // reader is what the pages need from the store (read only).
 type reader interface {
+	GetConfigStatus() (store.ConfigStatus, bool, error) // the worker's view of the config file
 	Findings(store.Filter) ([]store.Row, error)
 	Products(since time.Time) ([]store.ProductCount, error)
 	Runs(since time.Time) ([]store.Run, error)
@@ -560,6 +561,12 @@ var funcs = template.FuncMap{
 			return t.In(tz).Format("02/01/2006")
 		}
 		return t.In(tz).Format("2006-01-02")
+	},
+	"deref": func(t *time.Time) time.Time { // a time that may be unset (zero then)
+		if t == nil {
+			return time.Time{}
+		}
+		return *t
 	},
 	"clock": func(t time.Time, tz *time.Location, lang string) string {
 		if t.IsZero() {

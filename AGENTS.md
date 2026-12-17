@@ -44,7 +44,8 @@ the same thing.
 | `channels_worker.go` | the worker's side: which channels get what, delivery log, test and import jobs, failure notices |
 | `credentials.go` | Settings → Credentials: seal and store (admins), test, delete; the state only, never a value |
 | `worker.go` | `rastreia worker`: goweb's `jobs.Runner` with rastreia's jobs (check, summary, tests, import) |
-| `api.go` | the read-only API `/api/v1` (findings, pending, products, health, cve) on goweb's `api.Router` behind `RequireToken`; `rastreia token ...` is in `main.go` |
+| `api.go` | the API's reads `/api/v1` (findings, pending, products, health, cve, config) on goweb's `api.Router` behind `RequireToken`; `rastreia token ...` is in `main.go` |
+| `api_write.go` | the API's writes (decision 0011): products (POST, PUT, DELETE; `products:write`) and "check now" (`checks:write`) behind goweb's `RequireScope`; 409 `managed_by_file` for the file's products |
 | `openapi.yaml` | the API's contract (OpenAPI 3.1), embedded and served at `/api/v1/openapi.json`; `TestAPIContract` holds it against the routes: change both together |
 | `products.go` | the products pages: list, form (validation, CPE search, Test), pause/delete of web products |
 | `server.go` | routes, sign-in (goweb: provider from CVE_WATCH_AUTH, events to the log), security headers, panic recovery, the panel and products pages, filters in the query string |
@@ -55,7 +56,7 @@ the same thing.
 | `internal/relnotes/` | copy of open/gcn/relnotes (update with its `sync.sh`, never by hand) |
 | `templates/`, `assets/` | pages; `assets/style.css` is a copy from open/gcn/ui (never edited here), `assets/rastreia.css` is ours |
 | `config.example.yaml` | example products, sources and notifiers (`config.example.toml`: the same in TOML; `TestYAMLMatchesTOML` keeps them equal) |
-| `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb; 0008: read-only API; 0009: PostgreSQL; 0010: YAML config, reloaded) |
+| `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb; 0008: read-only API; 0009: PostgreSQL; 0010: YAML config, reloaded; 0011: write API) |
 | `cve_watch/`, `tests/`, `pyproject.toml`, `contrib/` | the Python version, until it is retired |
 
 The schedule, job queue, sealed secrets, credentials store and notification transports are
@@ -95,11 +96,15 @@ the requests the notifiers send: it must not change unless the message is meant 
     (`TestCredentialsEndToEnd`). The worker's private key stays outside the shared data volume.
 12. **Products have two origins.** The config file's ones are rewritten by each run and read-only on
    the web; web ones are stored with who and when, merged into each run, and a name in the file
-   always wins. A new web product's first run is silent (`Product.Silent`). The panel writes
-   nothing else. Writes need `auth.Editor` and `a.CSRF`; every field is validated server-side.
+   always wins. A new web product's first run is silent (`Product.Silent`). The worker writes the
+   file's products at start and on each reload (`SyncFileProducts`), so their names are locked
+   at once. Panel writes need `auth.Editor` and `a.CSRF`; API writes, a token scope. Both go
+   through `checkProduct`: one set of rules.
 13. **Every page needs sign-in** (open/gcn/goweb, `a.Require(auth.Viewer, ...)`), except `/healthz`,
    `/assets/`, `/robots.txt` and the release notes (`TestPagesNeedSignIn`). Every `/api/` route
-   needs a token or a session (`RequireToken`, `TestAPINeedsToken`), only reads, and answers JSON. Never write sign-in code
+   needs a token or a session (`RequireToken`, `TestAPINeedsToken`) and answers JSON; a route that
+   writes needs a token with its scope, never a session (`RequireScope`, `TestAPIWritesNeedScope`),
+   and refuses what the config file sets with 409 `managed_by_file`. Never write sign-in code
    here: fix or extend goweb and `go get` it. Forms that change something need `a.CSRF`.
 14. **Tests stay offline** (fake upstreams with httptest); a behaviour change comes with a test.
     Both languages for every page text (`TestTextsInBothLanguages`).

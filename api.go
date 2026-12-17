@@ -35,6 +35,9 @@ func (s *server) apiRoutes(mux *http.ServeMux) *api.Router {
 	r.Handle("GET /products", guard(http.HandlerFunc(s.apiProducts)))
 	r.Handle("GET /health", guard(http.HandlerFunc(s.apiHealth)))
 	r.Handle("GET /cve/{id}", guard(http.HandlerFunc(s.apiCVE)))
+	r.Handle("GET /products/{name}", guard(http.HandlerFunc(s.apiProduct)))
+	r.Handle("GET /config", guard(http.HandlerFunc(s.apiConfig)))
+	s.writeRoutes(r)
 	if err := r.ServeSpec(openapiDoc); err != nil {
 		panic(err) // the embedded document is checked by the tests
 	}
@@ -190,27 +193,9 @@ func (s *server) apiProducts(w http.ResponseWriter, r *http.Request) {
 		s.apiFail(w, "products", err)
 		return
 	}
-	type apiProduct struct {
-		Name     string   `json:"name"`
-		Origin   string   `json:"origin"`
-		Paused   bool     `json:"paused"`
-		Findings int      `json:"findings"`
-		CPEs     []string `json:"cpes"`
-		Keywords []string `json:"keywords"`
-		Repos    []string `json:"github_repos"`
-		Debian   []string `json:"debian_packages"`
-		CNA      []string `json:"cna"`
-	}
-	nz := func(xs []string) []string {
-		if xs == nil {
-			return []string{}
-		}
-		return xs
-	}
 	out := []apiProduct{}
 	for _, p := range prods {
-		out = append(out, apiProduct{Name: p.Name, Origin: p.Origin, Paused: p.Paused, Findings: p.Count, CPEs: nz(p.CPEs),
-			Keywords: nz(p.Keywords), Repos: nz(p.GitHubRepos), Debian: nz(p.DebianPackages), CNA: nz(p.CNA)})
+		out = append(out, apiProductOf(p))
 	}
 	api.JSON(w, http.StatusOK, map[string]any{"version": version, "days": f.Days, "products": out})
 }

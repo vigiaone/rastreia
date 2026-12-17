@@ -2,10 +2,15 @@ openapi: 3.1.0
 info:
   title: rastreia API
   version: "1"
-  summary: Critical CVEs for the products you watch, read only.
+  summary: Critical CVEs for the products you watch; products and "check now" can be written.
   description: |
     The panel's data as JSON, for scripts, agents and the other apps of the family
-    (atualiza, updates, vigia). Read only: nothing here changes anything.
+    (atualiza, registra, vigia), and the writes the CLI, the MCP server and Terraform use
+    (decision 0011): products made outside the config file, and "check now".
+
+    Writes need a Bearer token holding the route's scope (`products:write`, `checks:write`);
+    a browser session never writes. What the config file sets is read-only: a write to it
+    answers 409 `managed_by_file`; change it in the file.
 
     Shape shared by every app of the family (open/gcn/goweb, package api, decision 0009):
     JSON objects that carry `version`; lists under their own name with `total`, `limit` and
@@ -126,6 +131,138 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "429": {$ref: "#/components/responses/TooMany"}
         "500": {$ref: "#/components/responses/Internal"}
+    post:
+      tags: [products]
+      operationId: createProduct
+      summary: Add a product (stored as "web"; its first check records, does not alert)
+      security:
+        - bearer: [products:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProductWrite"}
+      responses:
+        "201": {$ref: "#/components/responses/OneProduct"}
+        "400": {$ref: "#/components/responses/BadBody"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/Invalid"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/products/{name}:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: "The product's name, URL-encoded (QEMU%20%2F%20KVM). Matched without regard to case."
+        schema: {type: string, maxLength: 60}
+    get:
+      tags: [products]
+      operationId: getProduct
+      summary: One product, every field
+      responses:
+        "200": {$ref: "#/components/responses/OneProduct"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+    put:
+      tags: [products]
+      operationId: putProduct
+      summary: Replace a web product's settings (paused included); the name does not change
+      security:
+        - bearer: [products:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProductWrite"}
+      responses:
+        "200": {$ref: "#/components/responses/OneProduct"}
+        "400": {$ref: "#/components/responses/BadBody"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/Invalid"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+    delete:
+      tags: [products]
+      operationId: deleteProduct
+      summary: Remove a web product (its findings stay)
+      security:
+        - bearer: [products:write]
+      responses:
+        "204": {description: Removed.}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/checks:
+    post:
+      tags: [meta]
+      operationId: checkNow
+      summary: Queue a check now; the worker runs it
+      security:
+        - bearer: [checks:write]
+      responses:
+        "202":
+          description: Queued.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, queued, at]
+                properties:
+                  version: {type: string}
+                  queued: {type: boolean}
+                  at: {$ref: "#/components/schemas/Time"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/config:
+    get:
+      tags: [meta]
+      operationId: configStatus
+      summary: The config file as the worker last saw it
+      responses:
+        "200":
+          description: |
+            `reported` is false until a worker of 0.20 or later has written it; `stale` is true
+            when the worker has not reported for 5 minutes. `config.error` is the last refusal
+            (the config in force stays); `from_last_good` says the worker started on the copy
+            kept in the database because the file was refused.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, reported]
+                properties:
+                  version: {type: string}
+                  reported: {type: boolean}
+                  stale: {type: boolean}
+                  config:
+                    type: object
+                    properties:
+                      path: {type: string}
+                      format: {type: string, enum: [yaml, toml]}
+                      digest: {type: string}
+                      loaded_at: {$ref: "#/components/schemas/Time"}
+                      from_last_good: {type: boolean}
+                      products: {type: integer}
+                      error: {type: string}
+                      error_at: {$ref: "#/components/schemas/Time"}
+                      seen_at: {type: string, format: date-time}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
   /api/v1/cve/{id}:
     get:
       tags: [findings]
@@ -221,13 +358,15 @@ components:
       type: http
       scheme: bearer
       description: |
-        `cve-watch_<id>_<secret>`, made with `rastreia token add <name> [--days N]` in the
-        panel's container. Read only.
+        `cve-watch_<id>_<secret>`, made with `rastreia token add <name> [--days N]
+        --scope read --scope products:write` in the panel's container (scopes: `read`,
+        `products:write`, `checks:write`; a token with scopes reads only if it holds `read`).
+        Without any scope it only reads.
     session:
       type: apiKey
       in: cookie
       name: session
-      description: A signed-in browser session also reads, so the URLs open in a browser.
+      description: A signed-in browser session also reads, so the URLs open in a browser. It never writes.
   parameters:
     days:
       name: days
@@ -263,6 +402,46 @@ components:
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Problem"}
+    BadBody:
+      description: "Not one JSON object with known fields only (`bad_parameter`)."
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    Forbidden:
+      description: The token lacks the route's scope, or a browser session tried to write.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    NotFound:
+      description: No such product (`not_found`).
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    Conflict:
+      description: |
+        `managed_by_file`: the config file sets it, change it there. `name_taken`: a web product
+        has this name. `already_queued`: a check asked for by hand is waiting or running.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    Invalid:
+      description: |
+        `invalid`, with `fields`: one entry per field that did not pass, code `name`, `note`,
+        `cpe`, `text`, `repo`, `debian`, `cna`, `regex`, `too_many` or `nothing` (no CPE, keyword,
+        repo or KEV name to search with), or `immutable` (a PUT that renames).
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    OneProduct:
+      description: The product as stored.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [version, product]
+            properties:
+              version: {type: string}
+              product: {$ref: "#/components/schemas/Product"}
     Internal:
       description: Logged by the app; the answer never carries the detail.
       content:
@@ -287,7 +466,9 @@ components:
       properties:
         error:
           type: string
-          description: unauthorized, forbidden, too_many_attempts, unavailable, bad_parameter, bad_id, not_found, internal
+          description: >-
+            unauthorized, forbidden, too_many_attempts, unavailable, bad_parameter, bad_id,
+            not_found, invalid, managed_by_file, name_taken, already_queued, internal
         message: {type: string}
         fields:
           type: array
@@ -348,11 +529,41 @@ components:
       type: object
       properties:
         name: {type: string}
-        origin: {type: string, description: "file (config.toml) or web"}
+        origin: {type: string, enum: [file, web], description: "file: from the config file, read-only here. web: made on the panel or through the API."}
         paused: {type: boolean}
+        note: {type: string}
         findings: {type: integer, description: Findings in the window.}
         cpes: {type: array, items: {type: string}}
         keywords: {type: array, items: {type: string}}
         github_repos: {type: array, items: {type: string}}
+        kev: {type: array, items: {type: string}}
+        include: {type: array, items: {type: string}}
+        exclude: {type: array, items: {type: string}}
         debian_packages: {type: array, items: {type: string}}
         cna: {type: array, items: {type: string}}
+        created_by: {type: string, description: "Who made it: a panel account, or token:<name>."}
+        created_at: {$ref: "#/components/schemas/Time"}
+        updated_by: {type: string}
+        updated_at: {$ref: "#/components/schemas/Time"}
+    ProductWrite:
+      type: object
+      additionalProperties: false
+      description: |
+        The panel's rules: a name of 1-60 characters; at least one CPE, keyword, GitHub repo or
+        KEV name; at most 20 items per list, 200 characters each; regexes (kev, include,
+        exclude) that compile, matched without regard to case.
+      properties:
+        name: {type: string, maxLength: 60, description: Required on POST; on PUT absent or the same.}
+        note: {type: string, maxLength: 200}
+        paused: {type: boolean, default: false}
+        cpes:
+          type: array
+          maxItems: 20
+          items: {type: string, pattern: "^cpe:2\\.3:[aoh]:[^:\\s*?]+:[^:\\s*?]+$"}
+        keywords: {type: array, maxItems: 20, items: {type: string}}
+        github_repos: {type: array, maxItems: 20, items: {type: string, description: owner/repo}}
+        kev: {type: array, maxItems: 20, items: {type: string, description: "A regex on \"vendorProject product\" in CISA KEV."}}
+        include: {type: array, maxItems: 20, items: {type: string, description: A regex the description must match.}}
+        exclude: {type: array, maxItems: 20, items: {type: string, description: A regex that drops a CVE.}}
+        debian_packages: {type: array, maxItems: 20, items: {type: string}}
+        cna: {type: array, maxItems: 20, items: {type: string, description: An e-mail address or UUID as NVD names the publisher.}}

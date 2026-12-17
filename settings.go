@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"net/http"
+	"path"
 	"slices"
 	"strconv"
 	"time"
@@ -71,6 +72,9 @@ type settingsPage struct {
 	Msg        string
 	ErrKey     string
 	Tomorrow08 time.Time
+	Config     store.ConfigStatus // the config file as the worker reported it
+	ConfigOK   bool               // a report exists (a 0.20+ worker)
+	ConfigFile string             // the file's name, without the directory
 }
 
 func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
@@ -114,6 +118,11 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, status i
 		s.fail(w, r, "jobs", err)
 		return
 	}
+	if d.Config, d.ConfigOK, err = s.db.GetConfigStatus(); err != nil {
+		s.fail(w, r, "config status", err)
+		return
+	}
+	d.ConfigFile = path.Base(d.Config.Path)
 	if d.Pending {
 		p.Refresh = 5 // reload while a job is queued or running (no script needed)
 	}

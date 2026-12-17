@@ -436,18 +436,8 @@ ON CONFLICT(id) DO UPDATE SET
 	if _, err := tx.Exec(`DELETE FROM runs WHERE at < ?`, fmtTime(r.At.AddDate(-1, 0, -7))); err != nil {
 		return err
 	}
-	if len(r.Products) > 0 {
-		if _, err := tx.Exec(`DELETE FROM products WHERE origin = 'file'`); err != nil {
-			return err
-		}
-		for i, p := range r.Products {
-			detail := detailOf(p)
-			// a name in config.toml wins over a web product with the same name
-			if _, err := tx.Exec(`INSERT INTO products (name, position, origin, detail) VALUES (?,?,'file',?)
-  ON CONFLICT(name) DO UPDATE SET position = excluded.position, detail = excluded.detail, origin = 'file', paused = FALSE, seeded = TRUE`, p.Name, i, detail); err != nil {
-				return err
-			}
-		}
+	if err := syncFileProducts(tx, r.Products); err != nil {
+		return err
 	}
 	for _, name := range r.Seeded {
 		if _, err := tx.Exec(`UPDATE products SET seeded = TRUE WHERE name = ? AND origin = 'web'`, name); err != nil {
@@ -455,6 +445,40 @@ ON CONFLICT(id) DO UPDATE SET
 		}
 	}
 	return tx.Commit()
+}
+
+// SyncFileProducts writes the config file's products as they are now, outside a check: the
+// worker calls it at start and on each reload, so the panel and the API lock a name the file
+// has as soon as the file has it (decision 0011), not only after the next run.
+func (s *Store) SyncFileProducts(ps []*watch.Product) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // after Commit it is a no-op
+	if err := syncFileProducts(tx, ps); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// syncFileProducts replaces the "file" products with ps (none: left as they are, so a run
+// without the config's products changes nothing). A name in the file wins over a web product
+// with the same name: the row becomes the file's.
+func syncFileProducts(tx rtx, ps []*watch.Product) error {
+	if len(ps) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(`DELETE FROM products WHERE origin = 'file'`); err != nil {
+		return err
+	}
+	for i, p := range ps {
+		if _, err := tx.Exec(`INSERT INTO products (name, position, origin, detail) VALUES (?,?,'file',?)
+  ON CONFLICT(name) DO UPDATE SET position = excluded.position, detail = excluded.detail, origin = 'file', paused = FALSE, seeded = TRUE`, p.Name, i, detailOf(p)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // DayReport counts alerts and checks in [start, end), like the Python run log.

@@ -31,12 +31,22 @@ func TestWorkerReloadsConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, _ := conf.Current()
-	w := &worker{cfg: cfg, conf: conf, now: time.Now}
+	st, err := store.Open(filepath.Join(filepath.Dir(p), "r.db"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	w := &worker{cfg: cfg, conf: conf, st: st, now: time.Now}
+	w.syncConfig()
 
 	write("database: b.db\nproducts:\n  - name: nginx\n    keywords: [nginx]\n  - name: Go\n    keywords: [golang]\n")
 	w.reload()
 	if len(w.cfg.Products) != 2 || w.cfg.Database != "a.db" {
 		t.Fatalf("after a good file: %d products, database %q", len(w.cfg.Products), w.cfg.Database)
+	}
+	// the new file product is locked at once, before any check
+	if pr, err := st.GetProduct("Go"); err != nil || pr.Origin != "file" {
+		t.Fatalf("Go after reload: %+v %v", pr, err)
 	}
 
 	write("products:\n  - name: x\n    kev: [\"(\"]\n")
@@ -44,8 +54,10 @@ func TestWorkerReloadsConfig(t *testing.T) {
 	if len(w.cfg.Products) != 2 {
 		t.Fatal("a bad file replaced the config in force")
 	}
-	if _, st := conf.Current(); st.Err == nil {
-		t.Fatal("the refusal is not in the status")
+	w.publishConfig()
+	cs, ok, err := st.GetConfigStatus()
+	if err != nil || !ok || cs.Error == "" || cs.Format != "yaml" || cs.Products != 2 || cs.LoadedAt == nil {
+		t.Fatalf("published status: %+v ok=%v err=%v", cs, ok, err)
 	}
 }
 
