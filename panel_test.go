@@ -2,19 +2,19 @@ package main
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store/storetest"
 	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
 )
 
 // testDB is a real SQLite store with a few findings, written the way the checker writes.
 func testDB(t *testing.T) *store.Store {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "t.db")
+	path := storetest.Target(t)
 	w, err := store.Open(path, false)
 	if err != nil {
 		t.Fatal(err)

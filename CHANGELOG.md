@@ -2,6 +2,21 @@
 
 All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer](https://semver.org/).
 
+## 0.18.0 — 2026-12-17
+
+### Added
+- **PostgreSQL** (decision 0009): `CVE_WATCH_DB` takes a `postgres://` DSN; the checker, the
+  worker and the panel use it. Real types on PostgreSQL (booleans, timestamps), versioned
+  migrations. SQLite still works (tests, development).
+- `rastreia db import <file.db>`: copies a SQLite database (findings, runs, products, the
+  schedule and queue, credentials, channels, deliveries) into a fresh PostgreSQL database named by
+  `CVE_WATCH_DB`, in one transaction, and prints the rows on both sides.
+
+### Changed
+- `CVE_WATCH_DB` now wins over `database` in config.toml (a DSN carries a password). With
+  PostgreSQL, `CVE_WATCH_DATA` must be set (local accounts, API tokens).
+- open/gcn/goweb v0.9.0 → v0.11.0.
+
 ## 0.17.0 — 2026-12-16
 
 ### Changed

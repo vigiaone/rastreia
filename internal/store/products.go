@@ -114,7 +114,7 @@ func (s *Store) GetProduct(name string) (Product, error) {
 // CreateProduct adds a web product. Its first run records what exists without alerting.
 func (s *Store) CreateProduct(p *watch.Product, note, by string, at time.Time) error {
 	res, err := s.db.Exec(`INSERT INTO products (name, position, origin, detail, note, paused, seeded, created_by, created_at, updated_by, updated_at)
-VALUES (?, 0, 'web', ?, ?, 0, 0, ?, ?, ?, ?) ON CONFLICT(name) DO NOTHING`,
+VALUES (?, 0, 'web', ?, ?, FALSE, FALSE, ?, ?, ?, ?) ON CONFLICT(name) DO NOTHING`,
 		strings.TrimSpace(p.Name), detailOf(p), note, by, fmtTime(at), by, fmtTime(at))
 	if err != nil {
 		return err
@@ -156,7 +156,7 @@ func (s *Store) changeWeb(name, q string, args ...any) error {
 // WebProducts are the active web products for a run. A product never run before comes
 // back with Silent set: that run records its findings as seen instead of alerting.
 func (s *Store) WebProducts() ([]*watch.Product, error) {
-	rows, err := s.db.Query(`SELECT name, detail, seeded FROM products WHERE origin = 'web' AND paused = 0 ORDER BY lower(name)`)
+	rows, err := s.db.Query(`SELECT name, detail, seeded FROM products WHERE origin = 'web' AND NOT paused ORDER BY lower(name)`)
 	if err != nil && strings.Contains(err.Error(), "no such column") {
 		return nil, nil // a database from before web products, opened read-only (dry run): none yet
 	}

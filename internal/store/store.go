@@ -1,6 +1,7 @@
-// Package store keeps findings, runs and products in one SQLite file, next to goweb's
-// worker tables. The worker writes; the web server reads, and writes only what the panel
-// edits. WAL mode lets both use the file at once.
+// Package store keeps findings, runs and products in one database, next to goweb's worker
+// tables: PostgreSQL in production (a postgres:// DSN), or a SQLite file (tests, development,
+// and the source of `rastreia db import`). The worker writes; the web server reads, and writes
+// only what the panel edits. SQL is written once with ? and rebound for PostgreSQL (rdb).
 package store
 
 import (
@@ -13,14 +14,17 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/creds"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/dbkit"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/pgkit"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/sqlitekit"
 	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
 )
 
-// ts is how every time is stored: UTC, second precision, so text order is time order.
-const ts = "2006-01-02T15:04:05Z"
+// ts is how every time is written: UTC, second precision. SQLite keeps it as text (text order
+// is time order); PostgreSQL parses it into a timestamptz column. The meta values stay text.
+const ts = dbkit.TimeLayout
 
 func fmtTime(t time.Time) any {
 	if t.IsZero() {
@@ -29,13 +33,8 @@ func fmtTime(t time.Time) any {
 	return t.UTC().Format(ts)
 }
 
-func parse(s sql.NullString) time.Time {
-	if !s.Valid {
-		return time.Time{}
-	}
-	t, _ := time.Parse(ts, s.String)
-	return t
-}
+// parse reads a time column on either database (text on SQLite, timestamptz on PostgreSQL).
+func parse(s sql.NullString) time.Time { return dbkit.ParseTime(s) }
 
 const schema = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -96,6 +95,116 @@ CREATE TABLE IF NOT EXISTS products (
 );
 `
 
+// pgSchema is schema on PostgreSQL: real types (BOOLEAN, DOUBLE PRECISION, TIMESTAMPTZ), the
+// products columns that SQLite gets from AddColumns, and instr (SQLite's substring search, used
+// by the panel's search) as strpos. A released migration is never edited: add rastreia-2.
+var pgSchema = []pgkit.Migration{{Name: "rastreia-1", SQL: `
+CREATE FUNCTION instr(text, text) RETURNS integer LANGUAGE sql IMMUTABLE PARALLEL SAFE
+  AS $$ SELECT strpos($1, $2) $$;
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE findings (
+  id TEXT PRIMARY KEY,
+  product TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  score DOUBLE PRECISION NOT NULL DEFAULT 0,
+  severity TEXT NOT NULL DEFAULT '',
+  kev BOOLEAN NOT NULL DEFAULT FALSE,
+  kev_added TIMESTAMPTZ,
+  published TIMESTAMPTZ,
+  updated TIMESTAMPTZ,
+  fixed TEXT NOT NULL DEFAULT '[]',
+  unfixed BOOLEAN NOT NULL DEFAULT FALSE,
+  debian TEXT NOT NULL DEFAULT '[]',
+  urls TEXT NOT NULL DEFAULT '[]',
+  aliases TEXT NOT NULL DEFAULT '[]',
+  sources TEXT NOT NULL DEFAULT '[]',
+  first_seen TIMESTAMPTZ NOT NULL,
+  last_seen TIMESTAMPTZ NOT NULL,
+  notified_at TIMESTAMPTZ,
+  first_notified_at TIMESTAMPTZ,
+  notified_kev BOOLEAN NOT NULL DEFAULT FALSE,
+  notified_critical BOOLEAN NOT NULL DEFAULT FALSE,
+  reason TEXT NOT NULL DEFAULT '',
+  imported BOOLEAN NOT NULL DEFAULT FALSE
+);
+CREATE INDEX findings_when ON findings (coalesce(notified_at, first_seen));
+CREATE TABLE runs (
+  at TIMESTAMPTZ NOT NULL,
+  ok BOOLEAN NOT NULL,
+  errors TEXT NOT NULL DEFAULT '[]',
+  sources TEXT NOT NULL DEFAULT '[]',
+  matched INTEGER NOT NULL DEFAULT 0,
+  critical INTEGER NOT NULL DEFAULT 0,
+  new INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX runs_at ON runs (at);
+CREATE TABLE pending (
+  id TEXT PRIMARY KEY,
+  products TEXT NOT NULL DEFAULT '[]',
+  summary TEXT NOT NULL DEFAULT '',
+  score DOUBLE PRECISION NOT NULL DEFAULT 0,
+  severity TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '',
+  published TIMESTAMPTZ,
+  updated TIMESTAMPTZ,
+  first_seen TIMESTAMPTZ NOT NULL,
+  last_seen TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE products (
+  name TEXT PRIMARY KEY,
+  position INTEGER NOT NULL,
+  origin TEXT NOT NULL DEFAULT 'file',
+  detail TEXT NOT NULL DEFAULT '{}',
+  note TEXT NOT NULL DEFAULT '',
+  paused BOOLEAN NOT NULL DEFAULT FALSE,
+  seeded BOOLEAN NOT NULL DEFAULT TRUE,
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ,
+  updated_by TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ
+);
+`}}
+
+// Migrations are every PostgreSQL migration the store needs, goweb's first.
+func Migrations() []pgkit.Migration {
+	var m []pgkit.Migration
+	for _, x := range [][]pgkit.Migration{jobs.PostgresMigrations, creds.PostgresMigrations, notify.PostgresMigrations, pgSchema} {
+		m = append(m, x...)
+	}
+	return m
+}
+
+// IsDSN tells a PostgreSQL DSN from a SQLite path.
+func IsDSN(target string) bool {
+	return strings.HasPrefix(target, "postgres://") || strings.HasPrefix(target, "postgresql://")
+}
+
+// rdb and rtx rebind each query for the database (? to $n on PostgreSQL), so the SQL in this
+// package is written once.
+type rdb struct{ *sql.DB }
+
+func (d rdb) q(query string) string { return dbkit.Rebind(d.DB, query) }
+func (d rdb) Exec(query string, args ...any) (sql.Result, error) {
+	return d.DB.Exec(d.q(query), args...)
+}
+func (d rdb) Query(query string, args ...any) (*sql.Rows, error) {
+	return d.DB.Query(d.q(query), args...)
+}
+func (d rdb) QueryRow(query string, args ...any) *sql.Row { return d.DB.QueryRow(d.q(query), args...) }
+func (d rdb) Begin() (rtx, error) {
+	tx, err := d.DB.Begin()
+	return rtx{tx, d}, err
+}
+
+type rtx struct {
+	*sql.Tx
+	d rdb
+}
+
+func (t rtx) Exec(query string, args ...any) (sql.Result, error) {
+	return t.Tx.Exec(t.d.q(query), args...)
+}
+
 // The worker's tables come from goweb: the schedule and job queue (jobs), sealed
 // credentials (creds), notification channels and deliveries (notify). Embedded under
 // their own names so their methods are the store's.
@@ -105,16 +214,25 @@ type (
 	ChannelStore = notify.Store
 )
 
-// Store is the SQLite file.
+// Store is the database.
 type Store struct {
-	db *sql.DB
+	db rdb
 	*JobStore
 	*CredStore
 	*ChannelStore
 }
 
-// Open opens (and, unless readOnly, creates and migrates) the database.
-func Open(path string, readOnly bool) (*Store, error) {
+// Open opens (and, unless readOnly, creates and migrates) the database: target is a
+// postgres:// DSN or a SQLite file path.
+func Open(target string, readOnly bool) (*Store, error) {
+	if IsDSN(target) {
+		db, err := pgkit.Open(target, pgkit.Options{ReadOnly: readOnly}, Migrations()...)
+		if err != nil {
+			return nil, err
+		}
+		return wrap(db), nil
+	}
+	path := target
 	db, err := sqlitekit.Open(path, readOnly, schema, jobs.Schema, creds.Schema, notify.Schema)
 	if err != nil {
 		return nil, err
@@ -125,8 +243,15 @@ func Open(path string, readOnly bool) (*Store, error) {
 			return nil, fmt.Errorf("%s: %v", path, err)
 		}
 	}
-	return &Store{db: db, JobStore: &jobs.Store{DB: db}, CredStore: &creds.Store{DB: db}, ChannelStore: &notify.Store{DB: db}}, nil
+	return wrap(db), nil
 }
+
+func wrap(db *sql.DB) *Store {
+	return &Store{db: rdb{db}, JobStore: &jobs.Store{DB: db}, CredStore: &creds.Store{DB: db}, ChannelStore: &notify.Store{DB: db}}
+}
+
+// IsPostgres tells which database the store is on.
+func (s *Store) IsPostgres() bool { return dbkit.IsPostgres(s.db.DB) }
 
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
@@ -164,19 +289,19 @@ const pendingKeepDays = 120
 // recordPending stores the CVEs NVD has not analysed yet and drops the ones it has, unless
 // they score 9 or more: those stay until an alert covers them (the alert searches filter on
 // NVD's CVSS v3 severity, so a CVSS v4-only 9.2 can still be missed).
-func recordPending(tx *sql.Tx, r *watch.RunResult, at any) error {
+func recordPending(tx rtx, r *watch.RunResult, at any) error {
 	for _, p := range r.Pending {
 		if _, err := tx.Exec(`
 INSERT INTO pending (id, products, summary, score, severity, status, published, updated, first_seen, last_seen)
 VALUES (?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(id) DO UPDATE SET
   products  = excluded.products,
-  summary   = CASE WHEN excluded.summary <> '' THEN excluded.summary ELSE summary END,
+  summary   = CASE WHEN excluded.summary <> '' THEN excluded.summary ELSE pending.summary END,
   score     = excluded.score,
   severity  = excluded.severity,
   status    = excluded.status,
-  published = coalesce(published, excluded.published),
-  updated   = coalesce(excluded.updated, updated),
+  published = coalesce(pending.published, excluded.published),
+  updated   = coalesce(excluded.updated, pending.updated),
   last_seen = excluded.last_seen`,
 			p.ID, js(p.Products), p.Summary, p.Score, p.Severity, p.Status, fmtTime(p.Published), fmtTime(p.Updated), at, at); err != nil {
 			return fmt.Errorf("pending %s: %v", p.ID, err)
@@ -185,7 +310,8 @@ ON CONFLICT(id) DO UPDATE SET
 	for _, v := range r.Reviewed {
 		q, args := `DELETE FROM pending WHERE id = ?`, []any{v.ID}
 		if v.Score >= 9.0 {
-			q, args = `UPDATE pending SET status = ?, score = max(score, ?), last_seen = ? WHERE id = ?`, []any{v.Status, v.Score, at, v.ID}
+			q, args = `UPDATE pending SET status = ?, score = CASE WHEN score > ? THEN score ELSE ? END, last_seen = ? WHERE id = ?`,
+				[]any{v.Status, v.Score, v.Score, at, v.ID}
 		}
 		if _, err := tx.Exec(q, args...); err != nil {
 			return fmt.Errorf("pending %s: %v", v.ID, err)
@@ -254,21 +380,21 @@ INSERT INTO findings (id, product, summary, score, severity, kev, kev_added, pub
   fixed, unfixed, debian, urls, aliases, sources, first_seen, last_seen)
 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(id) DO UPDATE SET
-  summary   = CASE WHEN length(excluded.summary) > length(summary) THEN excluded.summary ELSE summary END,
-  score     = max(score, excluded.score),
-  severity  = CASE WHEN excluded.severity <> '' THEN excluded.severity ELSE severity END,
-  kev       = max(kev, excluded.kev),
-  kev_added = coalesce(kev_added, excluded.kev_added),
-  published = coalesce(published, excluded.published),
-  updated   = coalesce(excluded.updated, updated),
-  fixed     = CASE WHEN excluded.fixed <> '[]' THEN excluded.fixed ELSE fixed END,
+  summary   = CASE WHEN length(excluded.summary) > length(findings.summary) THEN excluded.summary ELSE findings.summary END,
+  score     = CASE WHEN excluded.score > findings.score THEN excluded.score ELSE findings.score END,
+  severity  = CASE WHEN excluded.severity <> '' THEN excluded.severity ELSE findings.severity END,
+  kev       = (findings.kev OR excluded.kev),
+  kev_added = coalesce(findings.kev_added, excluded.kev_added),
+  published = coalesce(findings.published, excluded.published),
+  updated   = coalesce(excluded.updated, findings.updated),
+  fixed     = CASE WHEN excluded.fixed <> '[]' THEN excluded.fixed ELSE findings.fixed END,
   unfixed   = excluded.unfixed,
-  debian    = CASE WHEN excluded.debian <> '[]' THEN excluded.debian ELSE debian END,
-  urls      = CASE WHEN excluded.urls <> '[]' THEN excluded.urls ELSE urls END,
-  aliases   = CASE WHEN excluded.aliases <> '[]' THEN excluded.aliases ELSE aliases END,
-  sources   = CASE WHEN excluded.sources <> '[]' THEN excluded.sources ELSE sources END,
+  debian    = CASE WHEN excluded.debian <> '[]' THEN excluded.debian ELSE findings.debian END,
+  urls      = CASE WHEN excluded.urls <> '[]' THEN excluded.urls ELSE findings.urls END,
+  aliases   = CASE WHEN excluded.aliases <> '[]' THEN excluded.aliases ELSE findings.aliases END,
+  sources   = CASE WHEN excluded.sources <> '[]' THEN excluded.sources ELSE findings.sources END,
   last_seen = excluded.last_seen,
-  imported  = 0`,
+  imported  = FALSE`,
 			f.ID, f.Product, f.Summary, f.Score, f.Severity, f.KEV, fmtTime(f.KEVAdded), fmtTime(f.Published),
 			fmtTime(f.Updated), js(f.Fixed), f.Unfixed, js(f.Debian), js(f.URLs), js(list(f.Aliases)),
 			js(list(f.Sources)), at, at)
@@ -312,13 +438,13 @@ ON CONFLICT(id) DO UPDATE SET
 			detail := detailOf(p)
 			// a name in config.toml wins over a web product with the same name
 			if _, err := tx.Exec(`INSERT INTO products (name, position, origin, detail) VALUES (?,?,'file',?)
-  ON CONFLICT(name) DO UPDATE SET position = excluded.position, detail = excluded.detail, origin = 'file', paused = 0, seeded = 1`, p.Name, i, detail); err != nil {
+  ON CONFLICT(name) DO UPDATE SET position = excluded.position, detail = excluded.detail, origin = 'file', paused = FALSE, seeded = TRUE`, p.Name, i, detail); err != nil {
 				return err
 			}
 		}
 	}
 	for _, name := range r.Seeded {
-		if _, err := tx.Exec(`UPDATE products SET seeded = 1 WHERE name = ? AND origin = 'web'`, name); err != nil {
+		if _, err := tx.Exec(`UPDATE products SET seeded = TRUE WHERE name = ? AND origin = 'web'`, name); err != nil {
 			return err
 		}
 	}
@@ -332,7 +458,7 @@ func (s *Store) DayReport(start, end time.Time) (watch.DayReport, error) {
 	if err := s.db.QueryRow(`SELECT count(*) FROM findings WHERE notified_at >= ? AND notified_at < ?`, a, b).Scan(&r.Alerts); err != nil {
 		return r, err
 	}
-	if err := s.db.QueryRow(`SELECT count(*), coalesce(sum(1 - ok), 0) FROM runs WHERE at >= ? AND at < ?`, a, b).Scan(&r.Runs, &r.Failed); err != nil {
+	if err := s.db.QueryRow(`SELECT count(*), coalesce(sum(CASE WHEN ok THEN 0 ELSE 1 END), 0) FROM runs WHERE at >= ? AND at < ?`, a, b).Scan(&r.Runs, &r.Failed); err != nil {
 		return r, err
 	}
 	rows, err := s.db.Query(`SELECT products FROM pending WHERE first_seen >= ? AND first_seen < ?`, a, b)
@@ -415,7 +541,7 @@ func (s *Store) ImportPythonState(path string) (int, error) {
 			product = "?"
 		}
 		res, err := tx.Exec(`INSERT INTO findings (id, product, score, kev, first_seen, last_seen, notified_at,
-  first_notified_at, notified_kev, notified_critical, reason, imported) VALUES (?,?,?,?,?,?,?,?,?,?,'imported',1)
+  first_notified_at, notified_kev, notified_critical, reason, imported) VALUES (?,?,?,?,?,?,?,?,?,?,'imported',TRUE)
   ON CONFLICT(id) DO NOTHING`, id, product, score, v.KEV, at, at, at, at, v.KEV, v.Critical)
 		if err != nil {
 			return 0, err

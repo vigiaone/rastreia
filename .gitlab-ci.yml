@@ -13,10 +13,17 @@ test:
   image: golang:1.26-alpine
   variables:
     CGO_ENABLED: "0"
+    POSTGRES_HOST_AUTH_METHOD: trust
+    GOWEB_TEST_POSTGRES: "postgres://postgres@postgres:5432/postgres?sslmode=disable"
+  services:
+    - name: postgres:17-alpine
+      alias: postgres
   script:
     - go vet ./...
     - test -z "$(gofmt -l .)"
     - go test -p 1 ./...
+    # the same tests on PostgreSQL (decision 0009)
+    - GOWEB_TEST_BACKEND=postgres go test -p 1 ./...
     - go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
     - "$(go env GOPATH)/bin/govulncheck ./..."
 

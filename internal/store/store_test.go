@@ -6,18 +6,26 @@ import (
 	"testing"
 	"time"
 
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store/storetest"
 	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
 )
 
+// open returns a store on the test's database (SQLite or PostgreSQL), and a scratch dir.
 func open(t *testing.T) (*Store, string) {
 	t.Helper()
-	dir := t.TempDir()
-	s, err := Open(filepath.Join(dir, "t.db"), false)
+	s, _ := openAt(t)
+	return s, t.TempDir()
+}
+
+func openAt(t *testing.T) (*Store, string) {
+	t.Helper()
+	target := storetest.Target(t)
+	s, err := Open(target, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	return s, dir
+	return s, target
 }
 
 // The Python state.json is imported once: sent ids stay sent, and the run log counts.
@@ -89,9 +97,9 @@ func TestRecordKeepsDetailsAndSentState(t *testing.T) {
 }
 
 func TestReadOnlyCannotWrite(t *testing.T) {
-	s, dir := open(t)
+	s, target := openAt(t)
 	s.Close()
-	ro, err := Open(filepath.Join(dir, "t.db"), true)
+	ro, err := Open(target, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,6 +142,9 @@ func TestWebProductsSeedAndFileWins(t *testing.T) {
 
 // A database from 0.3.0 (products without the web columns) is migrated on open.
 func TestMigrateOldProducts(t *testing.T) {
+	if storetest.Postgres() {
+		t.Skip("SQLite only: PostgreSQL databases start at rastreia-1, with every column")
+	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "old.db")
 	s, err := Open(path, false)

@@ -51,7 +51,7 @@ func (s *Store) Findings(f Filter) ([]Row, error) {
 		args = append(args, f.Product)
 	}
 	if f.OnlyKEV {
-		q += ` AND kev = 1`
+		q += ` AND kev`
 	}
 	if f.Query != "" {
 		q += ` AND (instr(lower(id), lower(?)) > 0 OR instr(lower(summary), lower(?)) > 0 OR instr(lower(aliases), lower(?)) > 0 OR instr(lower(product), lower(?)) > 0)`
@@ -245,8 +245,14 @@ WITH x AS (
   SELECT j.value AS product, p.id, p.summary, p.severity, p.status, p.products, p.score, p.published, p.first_seen,
     row_number() OVER (PARTITION BY j.value ORDER BY p.score DESC, coalesce(p.published, p.first_seen) DESC, p.id) AS rn,
     count(*) OVER (PARTITION BY j.value) AS n,
-    sum(p.score >= 9.0) OVER (PARTITION BY j.value) AS hi
-  FROM pending p, json_each(p.products) j`
+    sum(CASE WHEN p.score >= 9.0 THEN 1 ELSE 0 END) OVER (PARTITION BY j.value) AS hi
+  FROM pending p, `
+
+// eachProduct opens pending.products (a JSON list) into rows j(value), per database.
+const (
+	eachProductSQLite   = `json_each(p.products) j`
+	eachProductPostgres = `jsonb_array_elements_text(p.products::jsonb) AS j(value)`
+)
 
 const pendingGroupsTail = `
 )
@@ -257,7 +263,11 @@ WHERE rn <= ? ORDER BY product, rn`
 // rows (highest score first), in one query: a CVE naming two products is in both.
 func (s *Store) PendingGroups(query string, top int) ([]PendingGroup, error) {
 	where, args := pendingWhere(query)
-	q := pendingGroupsHead + where + pendingGroupsTail // #nosec G202 -- where is only constant fragments; values are bound
+	each := eachProductSQLite
+	if s.IsPostgres() {
+		each = eachProductPostgres
+	}
+	q := pendingGroupsHead + each + where + pendingGroupsTail // #nosec G202 -- constant fragments only; values are bound
 	rows, err := s.db.Query(q, append(args, max(top, 1))...)
 	if err != nil {
 		return nil, err

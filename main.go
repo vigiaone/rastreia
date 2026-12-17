@@ -5,6 +5,7 @@
 //	rastreia -c config.toml --daily-summary [--dry-run]
 //	rastreia worker -c config.toml   (the schedule and queue; replaces cron)
 //	rastreia serve            (settings from CVE_WATCH_* variables)
+//	rastreia db import <file.db>   (copy a SQLite database into CVE_WATCH_DB, a fresh PostgreSQL)
 //
 // See README.md.
 package main
@@ -46,7 +47,7 @@ type config struct {
 	listen string         // address to listen on, host:port; ":8080" listens on every address
 	lang   string         // language when the browser asks for neither pt nor en
 	family string         // bolha (yellow) or gcn (red): the look, see VISUAL.md
-	db     string         // the SQLite file the checker writes
+	db     string         // the database the checker writes: a postgres:// DSN or a SQLite file
 	data   string         // where local accounts live (CVE_WATCH_DATA, default: the database's directory)
 	tz     *time.Location // dates on the pages, and where "today" starts
 	auth   auth.Config    // sign-in, from CVE_WATCH_AUTH and friends (open/gcn/goweb)
@@ -68,7 +69,10 @@ func loadConfig() (config, error) {
 		family: env("CVE_WATCH_FAMILY", "gcn"),
 		db:     env("CVE_WATCH_DB", "cve-watch.db"),
 	}
-	c.data = env("CVE_WATCH_DATA", filepath.Dir(c.db))
+	var err error
+	if c.data, err = dataDir(c.db); err != nil {
+		return c, err
+	}
 	c.keys = watch.Keys{NVD: os.Getenv("CVE_WATCH_NVD_API_KEY"), GitHub: os.Getenv("CVE_WATCH_GITHUB_TOKEN")}
 	tz, err := time.LoadLocation(env("CVE_WATCH_TZ", "UTC"))
 	if err != nil {
@@ -160,6 +164,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "worker" {
 		os.Exit(runWorker(os.Args[2:], os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "db" {
+		os.Exit(dbCommand(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "serve" {
 		serve()
 		return
@@ -170,8 +177,11 @@ func main() {
 // users manages the panel's local accounts (CVE_WATCH_AUTH=local):
 // rastreia user add ana editor | passwd | level | disable | enable | totp-reset | delete | list
 func users(args []string) int {
-	db := env("CVE_WATCH_DB", "cve-watch.db")
-	l, err := auth.LocalFromEnv("CVE_WATCH", os.Getenv, env("CVE_WATCH_DATA", filepath.Dir(db)))
+	data, err := dataDir(env("CVE_WATCH_DB", "cve-watch.db"))
+	var l *auth.Local
+	if err == nil {
+		l, err = auth.LocalFromEnv("CVE_WATCH", os.Getenv, data)
+	}
 	if err == nil {
 		err = auth.RunCLI(l.Store, args, os.Stdin, os.Stdout)
 	}
@@ -195,7 +205,11 @@ func apiTokens(data string) (*auth.Tokens, error) {
 // tokens manages the API's tokens: rastreia token add <name> [--days N] [--by WHO] | list |
 // revoke <id>. add prints the token once: pipe it straight into the vault.
 func tokens(args []string) int {
-	t, err := apiTokens(env("CVE_WATCH_DATA", filepath.Dir(env("CVE_WATCH_DB", "cve-watch.db"))))
+	data, err := dataDir(env("CVE_WATCH_DB", "cve-watch.db"))
+	var t *auth.Tokens
+	if err == nil {
+		t, err = apiTokens(data)
+	}
 	if err == nil {
 		err = auth.RunTokenCLI(t, args, os.Stdout)
 	}
@@ -243,7 +257,7 @@ func check(args []string, out, errw io.Writer) int {
 	// an in-memory copy (with the Python state imported) that is thrown away.
 	dbPath, readOnly := cfg.Database, false
 	if *dry {
-		if fileExists(cfg.Database) {
+		if store.IsDSN(cfg.Database) || fileExists(cfg.Database) {
 			readOnly = true
 		} else {
 			dbPath = ":memory:"
@@ -281,6 +295,48 @@ func check(args []string, out, errw io.Writer) int {
 // parseTemplates loads the pages with the helpers they use.
 func parseTemplates() (*template.Template, error) {
 	return template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html")
+}
+
+// dataDir is where local accounts and API tokens live: CVE_WATCH_DATA, or the SQLite file's
+// directory. With PostgreSQL there is no such directory, so CVE_WATCH_DATA is required.
+func dataDir(db string) (string, error) {
+	if d := os.Getenv("CVE_WATCH_DATA"); d != "" {
+		return d, nil
+	}
+	if store.IsDSN(db) {
+		return "", errors.New("CVE_WATCH_DATA must be set when CVE_WATCH_DB is a PostgreSQL DSN")
+	}
+	return filepath.Dir(db), nil
+}
+
+// dbCommand: rastreia db import <file.db> copies a SQLite database into CVE_WATCH_DB (a fresh
+// PostgreSQL; the DSN stays in the environment, never on the command line).
+func dbCommand(args []string, out, errw io.Writer) int {
+	if len(args) != 2 || args[0] != "import" {
+		fmt.Fprintln(errw, "usage: rastreia db import <file.db>   (target: CVE_WATCH_DB=postgres://...)")
+		return 2
+	}
+	target := os.Getenv("CVE_WATCH_DB")
+	if !store.IsDSN(target) {
+		fmt.Fprintln(errw, "CVE_WATCH_DB must be the PostgreSQL DSN to import into")
+		return 2
+	}
+	if !fileExists(args[1]) {
+		fmt.Fprintf(errw, "%s: no such file\n", args[1])
+		return 2
+	}
+	st, err := store.Open(target, false)
+	if err != nil {
+		fmt.Fprintln(errw, err)
+		return 1
+	}
+	defer st.Close()
+	if err := st.ImportSQLite(args[1], out); err != nil {
+		fmt.Fprintln(errw, "import:", err)
+		return 1
+	}
+	fmt.Fprintln(out, "import done")
+	return 0
 }
 
 func fileExists(p string) bool {

@@ -112,6 +112,11 @@ func LoadConfig(path string) (*Config, error) {
 			return nil, fmt.Errorf("%s: unknown keys: %s", path, strings.Join(bad, ", "))
 		}
 	}
+	// CVE_WATCH_DB wins over the file: a PostgreSQL DSN carries a password, and secrets never
+	// go in config.toml (rule 1). The web server reads the same variable.
+	if v := os.Getenv("CVE_WATCH_DB"); v != "" {
+		c.Database = v
+	}
 	if c.Database == "" {
 		c.Database = "cve-watch.db"
 	}

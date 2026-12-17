@@ -3,7 +3,8 @@
 One Go binary with two jobs. The **checker** (`rastreia -c config.toml`, from cron) reads NVD,
 CISA KEV, GitHub security advisories and, optionally, the Debian security tracker, keeps only
 critical findings (CVSS 9+ or in KEV) for the products in `config.toml`, sends each one once to
-Mastodon, Mattermost, Slack, ntfy and/or e-mail, and stores everything in SQLite. The **panel**
+Mastodon, Mattermost, Slack, ntfy and/or e-mail, and stores everything in PostgreSQL (SQLite for
+tests and development; decision 0009). The **panel**
 (`rastreia serve`) shows what is stored, read-only. The [README](README.md) documents
 configuration, secrets and scheduling. It follows open/gcn/go-app-template.
 
@@ -16,6 +17,9 @@ production; then it goes. Do not change behaviour in one without the other until
 gofmt -l .                  # must print nothing
 go vet ./...
 go test -p 1 ./...          # what CI runs (no -race: CI builds with CGO_ENABLED=0)
+# then the same on PostgreSQL (CI does both); locally, a throwaway server:
+#   docker run -d --name pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:17-alpine
+GOWEB_TEST_POSTGRES='postgres://postgres@127.0.0.1:55432/postgres?sslmode=disable' GOWEB_TEST_BACKEND=postgres go test -p 1 ./...
 go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 && "$(go env GOPATH)/bin/govulncheck" ./...
 ~/storage/bin/sec-check .   # the CI security gates, locally
 go run . -c config.toml --dry-run --since 30d      # real sources, sends nothing, writes nothing
@@ -46,11 +50,11 @@ the same thing.
 | `i18n.go` | every page text in pt and en |
 | `version.go` | version `X.Y.Z-BUILD` from `VERSION` + CI build number; releases from `CHANGELOG.md` |
 | `internal/watch/` | the checker: `config.go` (config.toml, checked at load), `model.go` (`Product`, `Finding`), `sources.go` (NVD, KEV, GHSA; `FetchPending`: CVEs NVD has not analysed yet, panel only), `enrich.go` (NVD details, Debian), `notify.go` (the text of alerts and summaries per channel kind; sending is goweb/notify's), `format.go` (alert text), `run.go` (`Check`, `Why`, heartbeat), `summary.go` (daily summary), `http.go` (the one HTTP helper) |
-| `internal/store/` | SQLite (opened with goweb/sqlitekit, with goweb's jobs, creds and notify tables embedded): schema, `Record` (one transaction per run), the Python `state.json` import, the `pending` table (CVEs not analysed yet), the panel's queries, web products (`products.go`) |
+| `internal/store/` | PostgreSQL or SQLite (goweb's pgkit/sqlitekit, with goweb's jobs, creds and notify tables embedded): both schemas (`rastreia-1` on PostgreSQL), `rdb` (rebinds `?`), `Record` (one transaction per run), the Python `state.json` import, `ImportSQLite` (`rastreia db import`), the `pending` table (CVEs not analysed yet), the panel's queries, web products (`products.go`); `storetest/` picks the test database |
 | `internal/relnotes/` | copy of open/gcn/relnotes (update with its `sync.sh`, never by hand) |
 | `templates/`, `assets/` | pages; `assets/style.css` is a copy from open/gcn/ui (never edited here), `assets/rastreia.css` is ours |
 | `config.example.toml` | example products, sources and notifiers |
-| `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb; 0008: read-only API) |
+| `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb; 0008: read-only API; 0009: PostgreSQL) |
 | `cve_watch/`, `tests/`, `pyproject.toml`, `contrib/` | the Python version, until it is retired |
 
 The schedule, job queue, sealed secrets, credentials store and notification transports are
@@ -100,6 +104,9 @@ the requests the notifiers send: it must not change unless the message is meant 
     Both languages for every page text (`TestTextsInBothLanguages`).
 15. **Container**: static binary, distroless nonroot (65532), read-only root, no capabilities.
 16. Code, comments, commits, README in English; pages in pt and en.
+17. **Both databases** (0009): SQL written once with `?`; what one database lacks is bridged in the
+    schema or behind `IsPostgres`, with a test that runs on both (`storetest.Target`). Upserts
+    name the target table's columns. A released PostgreSQL migration is never edited.
 
 ## Releasing
 

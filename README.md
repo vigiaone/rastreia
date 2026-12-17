@@ -343,10 +343,18 @@ standard text.
 
 ## State
 
-One SQLite file (`database`, default `cve-watch.db`) keeps every critical finding with its details, what was
-sent and when, and the run log. The checker writes it, the panel reads it (WAL mode lets both run at once).
-If `state_file` points to the Python version's `state.json`, the first run imports it once. Run with `--init`
-on a new file to record what exists today without alerting.
+One database keeps every critical finding with its details, what was sent and when, the run log, the
+schedule and queue, credentials and channels. In production it is PostgreSQL: `CVE_WATCH_DB` holds the DSN
+(it wins over `database` in config.toml, so the password never goes in the file) and `CVE_WATCH_DATA` the
+directory of accounts and API tokens. Without it, a SQLite file (`database`, default `cve-watch.db`; WAL
+mode lets the checker and the panel use it at once). If `state_file` points to the Python version's
+`state.json`, the first run imports it once. Run with `--init` on a new database to record what exists
+today without alerting.
+
+To move from SQLite to PostgreSQL (decision 0009): stop the worker and the panel, back up the file, then
+`CVE_WATCH_DB=postgres://... rastreia db import /data/cve-watch.db` into a fresh database. It copies every
+table in one transaction, prints the rows read and written per table, and refuses a database that already
+has data. The SQLite file is only read: going back is starting the old image with the old settings.
 
 ## Limitations
 
