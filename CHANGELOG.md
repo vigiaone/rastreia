@@ -13,6 +13,10 @@ All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer]
 - `GET /products/{name}` and `GET /config` (the config file as the worker last saw it).
 - The settings page shows the config file: its name, products and when it was read, or that it
   was refused (the reason, for administrators).
+- **Partial fix** signal: when the vendor or one Debian release already has a fix and another
+  line does not (bookworm still "not yet", say), the panel says "partial fix" instead of "no
+  fix", with its own legend entry; the API adds `partial_fix`. The "no fix only" filter still
+  shows both.
 
 ### Changed
 - `GET /products` returns every field of a product (note, kev, include, exclude, who and when).

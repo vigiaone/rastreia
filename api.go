@@ -66,21 +66,22 @@ func apiFilters(r *http.Request) (filters, bool) {
 }
 
 type apiFinding struct {
-	ID        string   `json:"id"`
-	Product   string   `json:"product"`
-	Summary   string   `json:"summary"`
-	Score     float64  `json:"score"`
-	Severity  string   `json:"severity,omitempty"`
-	KEV       bool     `json:"kev"`
-	NoFix     bool     `json:"no_fix_yet"`
-	Fixed     []string `json:"fixed"`
-	Debian    []string `json:"debian"`
-	Sources   []string `json:"sources"`
-	URLs      []string `json:"urls"`
-	Published *string  `json:"published"`
-	KEVAdded  *string  `json:"kev_added"`
-	When      *string  `json:"alerted_or_seen"`
-	Reason    string   `json:"reason"` // new | kev | critical | init | imported; "" = not sent
+	ID         string   `json:"id"`
+	Product    string   `json:"product"`
+	Summary    string   `json:"summary"`
+	Score      float64  `json:"score"`
+	Severity   string   `json:"severity,omitempty"`
+	KEV        bool     `json:"kev"`
+	NoFix      bool     `json:"no_fix_yet"`
+	PartialFix bool     `json:"partial_fix"`
+	Fixed      []string `json:"fixed"`
+	Debian     []string `json:"debian"`
+	Sources    []string `json:"sources"`
+	URLs       []string `json:"urls"`
+	Published  *string  `json:"published"`
+	KEVAdded   *string  `json:"kev_added"`
+	When       *string  `json:"alerted_or_seen"`
+	Reason     string   `json:"reason"` // new | kev | critical | init | imported; "" = not sent
 }
 
 func findingOf(r store.Row) apiFinding {
@@ -91,7 +92,7 @@ func findingOf(r store.Row) apiFinding {
 		return xs
 	}
 	return apiFinding{ID: r.ID, Product: r.Product, Summary: r.Summary, Score: r.Score, Severity: r.Severity, KEV: r.KEV,
-		NoFix: r.Open(), Fixed: nz(r.Fixed), Debian: nz(r.Debian), Sources: nz(r.Sources), URLs: nz(r.URLs),
+		NoFix: r.Open(), PartialFix: r.Partial(), Fixed: nz(r.Fixed), Debian: nz(r.Debian), Sources: nz(r.Sources), URLs: nz(r.URLs),
 		Published: api.Time(r.Published), KEVAdded: api.Time(r.KEVAdded), When: api.Time(r.When), Reason: r.Reason}
 }
 

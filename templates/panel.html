@@ -46,7 +46,7 @@
         <div class="sum"{{if .Summary}} title="{{.Summary}}"{{end}}>{{if .Summary}}{{.Summary}}{{else if .Imported}}<span class="small">{{$T.no_details}}</span>{{end}}</div></td>
       <td>{{.Product}}</td>
       <td><span class="score{{if lt .Score 9.0}} high{{end}}">{{score .Score}}</span></td>
-      <td>{{if .KEV}}<span class="pill danger">{{$T.kev}}</span> {{end}}{{if .Open}}<span class="pill warn">{{$T.open}}</span>{{end}}</td>
+      <td>{{if .KEV}}<span class="pill danger">{{$T.kev}}</span> {{end}}{{if .Partial}}<span class="pill warn" title="{{$T.lg_partial}}">{{$T.partial}}</span>{{else if .Open}}<span class="pill warn" title="{{$T.lg_open}}">{{$T.open}}</span>{{end}}</td>
       <td class="v">{{day .Published $tz $lang}}</td>
       <td class="v">{{day .When $tz $lang}}<br>{{if .Reason}}<span class="pill {{reasonClass .Reason}}">{{t $T (printf "why_%s" .Reason)}}</span>{{else}}<span class="pill warn">{{$T.not_sent}}</span>{{end}}</td>
       <td class="fix">{{join .Fixed ", "}}{{if and .Fixed .Debian}} · {{end}}{{join .Debian " · "}}</td>
@@ -103,6 +103,7 @@
   <div><dt><span class="score">9.8</span></dt><dd>{{$T.lg_score}}</dd></div>
   <div><dt><span class="score high">7.5</span> <span class="pill danger">{{$T.kev}}</span></dt><dd>{{$T.lg_kev}}</dd></div>
   <div><dt><span class="pill warn">{{$T.open}}</span></dt><dd>{{$T.lg_open}}</dd></div>
+  <div><dt><span class="pill warn">{{$T.partial}}</span></dt><dd>{{$T.lg_partial}}</dd></div>
   <div><dt><span class="pill accent">{{$T.why_new}}</span> <span class="pill info">{{$T.why_kev}}</span> <span class="pill">{{$T.why_critical}}</span></dt><dd>{{$T.lg_why}}</dd></div>
   <div><dt>{{$T.col_fix}}</dt><dd>{{$T.lg_fix}}</dd></div>
 </dl>

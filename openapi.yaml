@@ -503,7 +503,8 @@ components:
         score: {type: number, description: CVSS base score.}
         severity: {type: string}
         kev: {type: boolean}
-        no_fix_yet: {type: boolean}
+        no_fix_yet: {type: boolean, description: Some affected line has no fixed version yet.}
+        partial_fix: {type: boolean, description: "no_fix_yet, but another line already has a fix (vendor version or a Debian release)."}
         fixed: {type: array, items: {type: string}, description: Fixed versions upstream.}
         debian: {type: array, items: {type: string}, description: Debian tracker status per release.}
         sources: {type: array, items: {type: string}}

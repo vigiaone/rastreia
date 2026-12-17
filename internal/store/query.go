@@ -29,6 +29,23 @@ func (r Row) Open() bool {
 	return false
 }
 
+// Partial is true when the finding is Open but some line already has a fix: a vendor version,
+// or a Debian release with a fixed package. The panel then says "partial fix", not "no fix".
+func (r Row) Partial() bool {
+	if !r.Open() {
+		return false
+	}
+	if len(r.Fixed) > 0 {
+		return true
+	}
+	for _, d := range r.Debian {
+		if !strings.HasSuffix(d, " not yet") {
+			return true
+		}
+	}
+	return false
+}
+
 // Filter narrows the list. Since is required; the rest are optional.
 type Filter struct {
 	Since    time.Time
