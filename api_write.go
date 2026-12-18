@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -215,6 +216,12 @@ func (s *server) apiProductCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if errors.Is(err, store.ErrNameTaken) {
 		api.Error(w, http.StatusConflict, "name_taken", "a product with this name already exists")
+		return
+	}
+	if errors.Is(err, store.ErrTooManyProducts) {
+		api.Fail(w, http.StatusUnprocessableEntity, api.Problem{Error: api.CodeInvalid,
+			Message: fmt.Sprintf("there are already %d products made on the web, the most allowed", store.MaxWebProducts),
+			Fields:  []api.FieldError{{Field: "name", Code: "products_full"}}})
 		return
 	}
 	if err != nil {

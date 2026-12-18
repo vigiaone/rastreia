@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -31,12 +32,31 @@ type Keys struct{ NVD, GitHub string }
 // ErrTooSlow: the sources did not answer in time.
 var ErrTooSlow = errors.New("the sources took too long")
 
+// ErrBusy: another test is running in this process; one at a time.
+var ErrBusy = errors.New("another test is running")
+
+// PreviewParallel is how many searches of a test run at once: NVD allows 5 requests in
+// 30 s without a key, and the worker's own checks share the address.
+const PreviewParallel = 3
+
+// previewLock lets one test run at a time per process, so repeated clicks cannot pile up
+// searches against NVD.
+var previewLock = make(chan struct{}, 1)
+
 // RunPreview runs the product against NVD, KEV and GitHub for PreviewDays, the sources
-// (and each NVD search) at the same time. When ctx ends, it returns what has arrived and
-// names the sources still running as too slow: NVD's CPE search alone can take 20 s.
+// (and each NVD search) PreviewParallel at a time. When ctx ends, it returns what has
+// arrived and names the sources still running as too slow: NVD's CPE search alone can
+// take 20 s. Every request and wait stops with ctx, and RunPreview returns only once
+// they have: nothing it started outlives it. A second test while one runs gets ErrBusy.
 func RunPreview(ctx context.Context, p *Product, k Keys) (*Preview, error) {
 	if err := p.compile(); err != nil {
 		return nil, err
+	}
+	select {
+	case previewLock <- struct{}{}:
+		defer func() { <-previewLock }()
+	default:
+		return nil, ErrBusy
 	}
 	since := now().AddDate(0, 0, -PreviewDays)
 	type job struct {
@@ -64,9 +84,26 @@ func RunPreview(ctx context.Context, p *Product, k Keys) (*Preview, error) {
 	}
 	results := make(chan result, len(jobs))
 	cfgs := map[string]Table{"nvd": {"max_age_days": int64(3650)}, "kev": {}, "ghsa": {}}
+	jctx, stop := context.WithCancel(ctx)
+	slots := make(chan struct{}, PreviewParallel)
+	var wg sync.WaitGroup
+	defer func() { stop(); wg.Wait() }() // every job has ended before the lock is let go
 	for i, j := range jobs {
+		wg.Add(1)
 		go func() {
-			found, err := fetchWithKeys(j.src, j.p, since, cfgs[j.src], k)
+			defer wg.Done()
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+			case <-jctx.Done():
+				results <- result{i, nil, jctx.Err()}
+				return
+			}
+			if jctx.Err() != nil { // a free slot and the end can come together
+				results <- result{i, nil, jctx.Err()}
+				return
+			}
+			found, err := fetchWithKeys(jctx, j.src, j.p, since, cfgs[j.src], k)
 			results <- result{i, found, err}
 		}()
 	}
@@ -76,6 +113,9 @@ func RunPreview(ctx context.Context, p *Product, k Keys) (*Preview, error) {
 	for range jobs {
 		select {
 		case r := <-results:
+			if ctx.Err() != nil && r.err != nil { // cut short by the end of the test: too slow
+				continue
+			}
 			done[r.i] = true
 			if r.err != nil {
 				pv.Errors = append(pv.Errors, fmt.Sprintf("%s: %v", jobs[r.i].name, r.err))
@@ -133,9 +173,10 @@ func RunPreview(ctx context.Context, p *Product, k Keys) (*Preview, error) {
 	return pv, nil
 }
 
-// fetchWithKeys runs one source with the panel's keys (passed in, never from config.toml).
-func fetchWithKeys(name string, p *Product, since time.Time, cfg Table, k Keys) ([]*Finding, error) {
-	c := Table{}
+// fetchWithKeys runs one source with the panel's keys (passed in, never from config.toml)
+// and its context, so the requests stop when the test does.
+func fetchWithKeys(ctx context.Context, name string, p *Product, since time.Time, cfg Table, k Keys) ([]*Finding, error) {
+	c := Table{ctxField: ctx}
 	for key, v := range cfg {
 		c[key] = v
 	}
@@ -180,19 +221,13 @@ func SearchCPE(ctx context.Context, keyword, nvdKey string) ([]CPEHit, error) {
 			} `json:"cpe"`
 		} `json:"products"`
 	}
-	type res struct{ err error }
-	done := make(chan res, 1)
-	go func() {
-		done <- res{getJSON(nvdCPEAPI+"?"+q.Encode(), req{headers: headers, timeout: 20 * time.Second, retries: 2,
-			retryOn: []int{403, 429, 503}}, &data)}
-	}()
-	select {
-	case r := <-done:
-		if r.err != nil {
-			return nil, r.err
+	// the request and its retries stop with ctx: nothing outlives the page
+	if err := getJSON(nvdCPEAPI+"?"+q.Encode(), req{ctx: ctx, headers: headers, timeout: 20 * time.Second, retries: 2,
+		retryOn: []int{403, 429, 503}}, &data); err != nil {
+		if ctx.Err() != nil {
+			return nil, ErrTooSlow
 		}
-	case <-ctx.Done():
-		return nil, ErrTooSlow
+		return nil, err
 	}
 	hits := map[string]*CPEHit{}
 	var order []string

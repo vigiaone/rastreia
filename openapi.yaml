@@ -135,6 +135,9 @@ paths:
       tags: [products]
       operationId: createProduct
       summary: Add a product (stored as "web"; its first check records, does not alert)
+      description: |
+        At most 100 products made on the web (panel and API together; the config file's do
+        not count). Past that: 422 with field `name`, code `products_full`.
       security:
         - bearer: [products:write]
       requestBody:
@@ -428,7 +431,8 @@ components:
       description: |
         `invalid`, with `fields`: one entry per field that did not pass, code `name`, `note`,
         `cpe`, `text`, `repo`, `debian`, `cna`, `regex`, `too_many` or `nothing` (no CPE, keyword,
-        repo or KEV name to search with), or `immutable` (a PUT that renames).
+        repo or KEV name to search with), `products_full` (a POST past the 100 web products), or
+        `immutable` (a PUT that renames).
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Problem"}

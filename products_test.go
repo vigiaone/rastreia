@@ -2,13 +2,16 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
 	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
 )
 
@@ -274,5 +277,46 @@ func TestProductCNARoundTrip(t *testing.T) {
 	}
 	if _, body := get(t, ts.URL+"/products/form?name="+url.QueryEscape(ps[0].Name)); !strings.Contains(body, "security@golang.org") {
 		t.Error("the form shows the CNAs back")
+	}
+}
+
+// busyTester answers like a process where another test is running.
+type busyTester struct{ fakeTester }
+
+func (busyTester) Preview(context.Context, *watch.Product) (*watch.Preview, error) {
+	return nil, watch.ErrBusy
+}
+
+// A second "Test" while one runs is told to wait, in the page's language.
+func TestProductsTestBusy(t *testing.T) {
+	ts := testServerAs(t, "gcn", "editor")
+	lastServer.tester = busyTester{}
+	v := forgejo()
+	v.Set("action", "test")
+	res, body := post(t, ts.URL+"/products/save", v)
+	if res.StatusCode != http.StatusTooManyRequests || !strings.Contains(body, translations["en"]["e_busy"]) {
+		t.Fatalf("busy: %d", res.StatusCode)
+	}
+}
+
+// The panel refuses a product past the cap on web products, saying why.
+func TestProductsCapOnPanel(t *testing.T) {
+	ts := testServerAs(t, "gcn", "editor")
+	for i := range store.MaxWebProducts {
+		if err := lastDB.CreateProduct(&watch.Product{Name: fmt.Sprintf("p%03d", i), Keywords: []string{"x"}}, "", "g", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, body := post(t, ts.URL+"/products/save", forgejo())
+	if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, translations["en"]["e_products_full"]) {
+		t.Fatalf("past the cap: %d", res.StatusCode)
+	}
+	if ps, _ := lastDB.WebProducts(); len(ps) != store.MaxWebProducts {
+		t.Fatalf("%d web products", len(ps))
+	}
+	for _, lang := range []string{"pt", "en"} { // the text names the real number
+		if !strings.Contains(translations[lang]["e_products_full"], strconv.Itoa(store.MaxWebProducts)) {
+			t.Errorf("%s: e_products_full does not say %d", lang, store.MaxWebProducts)
+		}
 	}
 }

@@ -3,14 +3,17 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
 )
 
 // scopedToken makes a token holding the given scopes (none = read only).
@@ -295,5 +298,20 @@ func TestAPIProductPutBodies(t *testing.T) {
 	}
 	if code, v := apiGet(t, u, tok); code != 200 || productOf(v)["name"] != "Forgejo" {
 		t.Fatalf("name changed: %v", v)
+	}
+}
+
+// The API refuses a product past the cap on web products: 422, field name, code products_full.
+func TestAPIProductsCap(t *testing.T) {
+	ts := testServerAs(t, "gcn", "admin")
+	tok := scopedToken(t, "terraform", auth.ScopeRead, scopeProducts)
+	for i := range store.MaxWebProducts {
+		if err := lastDB.CreateProduct(&watch.Product{Name: fmt.Sprintf("p%03d", i), Keywords: []string{"x"}}, "", "g", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, v := apiDo(t, "POST", ts.URL+"/api/v1/products", tok, forgejoJSON, false)
+	if code != 422 || !strings.Contains(asText(v), `"code":"products_full"`) || !strings.Contains(asText(v), `"field":"name"`) {
+		t.Fatalf("past the cap: %d %s", code, asText(v))
 	}
 }

@@ -21,7 +21,7 @@ func Label(f *Finding) string {
 	switch {
 	case f.Score > 0:
 		bits = append(bits, fmt.Sprintf("CVSS %.1f", f.Score))
-	case f.Severity != "":
+	case severityShape.MatchString(f.Severity):
 		bits = append(bits, strings.ToUpper(f.Severity))
 	default:
 		bits = append(bits, "no score")
@@ -33,6 +33,42 @@ func Label(f *Finding) string {
 		bits = append(bits, "KEV: exploited in the wild")
 	}
 	return strings.Join(bits, ", ")
+}
+
+// Feed fields that are not prose (advisory IDs, versions, severity) reach the alerts only
+// in their expected shape: no space, newline or control character, no "/" or "@", so a
+// feed entry can never add a line, a link or a mention, or break a request header (the ID
+// is Mastodon's Idempotency-Key).
+var (
+	idShape       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+	idHead        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}`)
+	versionShape  = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+~:_-]{0,63}$`)
+	debianShape   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30} (not yet|[0-9A-Za-z][0-9A-Za-z.+~:_-]{0,63})$`)
+	severityShape = regexp.MustCompile(`^[A-Za-z]{1,20}$`)
+)
+
+// SafeID is an advisory ID as it may appear in an alert: CVE-…, GHSA-… pass as they are;
+// of anything else only the leading letters, digits, "-" and "_" (at most 64) are kept.
+func SafeID(id string) string {
+	if idShape.MatchString(id) {
+		return id
+	}
+	if head := idHead.FindString(id); head != "" {
+		return head
+	}
+	return "unknown-id"
+}
+
+// safeItems keeps the items in shape; the rest are left out (a feed's odd value never
+// shows, and with none left the line says the fix is unknown).
+func safeItems(xs []string, shape *regexp.Regexp) []string {
+	var out []string
+	for _, x := range xs {
+		if shape.MatchString(x) {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 const zwsp = "​"
@@ -108,7 +144,7 @@ func firstLine(s string) string {
 // FormatItem is the plain-text alert body. maxLen (0 = none) caps the whole item; the
 // summary shrinks so the date, fix and link always fit.
 func FormatItem(f *Finding, maxSummary, maxLen int) string {
-	title := Defang(fmt.Sprintf("%s: %s (%s)", f.Product, f.ID, Label(f)))
+	title := Defang(fmt.Sprintf("%s: %s (%s)", f.Product, SafeID(f.ID), Label(f)))
 	var tail []string
 	link := ""
 	if refs := safeRefs(f.URLs); len(refs) > 0 {
@@ -150,7 +186,10 @@ func FormatMarkdown(f *Finding, maxLen int) string {
 	if why != "" {
 		sub += " · " + why
 	}
-	ids := append([]string{f.ID}, f.SortedAliases()...)
+	ids := []string{SafeID(f.ID)}
+	for _, a := range f.SortedAliases() {
+		ids = append(ids, SafeID(a))
+	}
 	for _, b := range strings.Split(Label(f), ", ") {
 		ids = append(ids, strings.ReplaceAll(b, "KEV: exploited in the wild", "CISA KEV (exploited in the wild)"))
 	}
@@ -218,12 +257,13 @@ func DateLine(f *Finding) string {
 // FixLine is "fix: upstream 1.2.3 · debian trixie 1.2.3-1", or says it is unknown.
 func FixLine(f *Finding, maxItems int) string {
 	var parts []string
+	fixed, debian := safeItems(f.Fixed, versionShape), safeItems(f.Debian, debianShape)
 	switch {
-	case len(f.Fixed) > 0:
-		shown := f.Fixed[:min(maxItems, len(f.Fixed))]
+	case len(fixed) > 0:
+		shown := fixed[:min(maxItems, len(fixed))]
 		more, tail := "", ""
-		if len(f.Fixed) > maxItems {
-			more = fmt.Sprintf(" (+%d)", len(f.Fixed)-maxItems)
+		if len(fixed) > maxItems {
+			more = fmt.Sprintf(" (+%d)", len(fixed)-maxItems)
 		}
 		if f.Unfixed {
 			tail = ", some lines unfixed"
@@ -232,8 +272,8 @@ func FixLine(f *Finding, maxItems int) string {
 	case f.Unfixed:
 		parts = append(parts, "no upstream fix yet")
 	}
-	if len(f.Debian) > 0 {
-		parts = append(parts, "debian "+strings.Join(f.Debian, ", "))
+	if len(debian) > 0 {
+		parts = append(parts, "debian "+strings.Join(debian, ", "))
 	}
 	if len(parts) == 0 {
 		return "fix: unknown, check the advisory"

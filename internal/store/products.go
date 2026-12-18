@@ -66,6 +66,14 @@ func (d detail) product(name string) watch.Product {
 // ErrNameTaken: a product with that name already exists (in the file or on the web).
 var ErrNameTaken = errors.New("a product with this name already exists")
 
+// MaxWebProducts caps the products made on the panel or through the API: each one costs
+// every check its own NVD, KEV and GitHub searches, so an endless list would hold the
+// alerts back for hours. Products in the config file do not count.
+const MaxWebProducts = 100
+
+// ErrTooManyProducts: MaxWebProducts web products exist already.
+var ErrTooManyProducts = errors.New("too many products made on the web")
+
 // ErrNotWeb: the product does not exist or comes from config.toml (not editable here).
 var ErrNotWeb = errors.New("no such product made on the web")
 
@@ -113,6 +121,13 @@ func (s *Store) GetProduct(name string) (Product, error) {
 
 // CreateProduct adds a web product. Its first run records what exists without alerting.
 func (s *Store) CreateProduct(p *watch.Product, note, by string, at time.Time) error {
+	var web int
+	if err := s.db.QueryRow(`SELECT count(*) FROM products WHERE origin = 'web'`).Scan(&web); err != nil {
+		return err
+	}
+	if web >= MaxWebProducts {
+		return ErrTooManyProducts
+	}
 	res, err := s.db.Exec(`INSERT INTO products (name, position, origin, detail, note, paused, seeded, created_by, created_at, updated_by, updated_at)
 VALUES (?, 0, 'web', ?, ?, FALSE, FALSE, ?, ?, ?, ?) ON CONFLICT(name) DO NOTHING`,
 		strings.TrimSpace(p.Name), detailOf(p), note, by, fmtTime(at), by, fmtTime(at))

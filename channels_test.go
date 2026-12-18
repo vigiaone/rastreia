@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/seal"
 	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
 )
@@ -264,3 +266,46 @@ func TestChannelSecretBoundToDestination(t *testing.T) {
 		t.Fatalf("test job: %+v", jobs[0])
 	}
 }
+
+// The delivery log (open to every signed-in user) keeps the transport's "HTTP n from
+// scheme://host" or a short reason: never the dial text with the resolved address and port,
+// nor an SMTP server's reply.
+func TestDeliveryErrorIsShort(t *testing.T) {
+	for in, want := range map[string]string{
+		"HTTP 404 from https://chat.example": "HTTP 404 from https://chat.example",
+		"missing secret: token":              "missing secret: token",
+		"https://chat.example: dial tcp 10.0.0.5:8443: connect: connection refused":           "https://chat.example: connection refused",
+		"https://chat.example: lookup chat.example on 10.0.0.53:53: no such host":             "https://chat.example: host not found",
+		"https://chat.example: dial tcp 169.254.169.254:443: i/o timeout":                     "https://chat.example: timed out",
+		"https://chat.example: tls: failed to verify certificate: x509: certificate is valid": "https://chat.example: TLS certificate not accepted",
+		"email: dial tcp 192.168.1.9:2525: connect: connection refused":                       "e-mail: connection refused",
+		"email: 550 5.1.1 <ops@mx.internal.lan>: Recipient address rejected":                  "e-mail: the server answered 550",
+		"email: auth: 535 5.7.8 Error: authentication failed: bad user on db.internal":        "e-mail: the server answered 535",
+		"email: something odd at 10.9.8.7:25":                                                 "e-mail: failed",
+	} {
+		if got := deliveryError(errorString(in)); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+	// a real transport against a closed port: the reason stays, the dial text goes
+	defer func(old func(time.Duration)) { notify.Sleep = old }(notify.Sleep)
+	notify.Sleep = func(time.Duration) {}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	n, err := watch.NewChannel("mattermost", notify.Values{"webhook_url": "http://" + addr + "/hooks/SECRET"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = n.SendText("s", "t", "k")
+	if got := deliveryError(err); got != "http://"+addr+": connection refused" || strings.Contains(got, "dial") {
+		t.Fatalf("%v -> %q", err, got)
+	}
+}
+
+type errorString string
+
+func (e errorString) Error() string { return string(e) }

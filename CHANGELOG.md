@@ -2,6 +2,25 @@
 
 All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer](https://semver.org/).
 
+## 0.20.3 — 2026-12-18
+
+### Security
+- The product "Test" button runs at most 3 searches at a time, one test at a time per process
+  (a second one is told to try again in a moment), and every request, retry and wait stops
+  when the test does: repeated clicks can no longer pile up requests against NVD. A product
+  with many CPEs and keywords now shows more of them as too slow within the 25 s budget.
+- At most 100 products made on the panel or through the API (the config file's do not
+  count); past that the panel says so and the API answers 422 `products_full`.
+- Failure notices, "source unavailable" notices and the daily summary neutralise what people
+  typed, as alerts do: "@" never mentions anyone, and on Mattermost a product name never
+  becomes a link or formatting (the panel's link stays clickable).
+- A feed's advisory IDs, fixed versions and severity reach the alerts only in their expected
+  shape, so a feed entry cannot add a line, a link or a mention, and an odd ID no longer
+  stops a Mastodon batch.
+- The delivery log and a channel test's result keep "HTTP 404 from https://host" or a short
+  reason (timed out, connection refused, the SMTP server answered 550); the full error, with
+  addresses and replies, goes only to the worker's log.
+
 ## 0.20.2 — 2026-12-18
 
 ### Security

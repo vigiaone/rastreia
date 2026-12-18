@@ -339,15 +339,19 @@ func (s *server) handleProductSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		pv, err := s.tester.Preview(ctx, pr)
+		status := http.StatusOK
 		if err != nil {
 			log.Printf("product test %q: %v", pr.Name, err)
 			d.ErrKey = "e_upstream"
-			if errors.Is(err, watch.ErrTooSlow) {
+			switch {
+			case errors.Is(err, watch.ErrTooSlow):
 				d.ErrKey = "e_slow"
+			case errors.Is(err, watch.ErrBusy): // one test at a time per process
+				d.ErrKey, status = "e_busy", http.StatusTooManyRequests
 			}
 		}
 		d.Preview = pv
-		s.renderForm(w, r, http.StatusOK, d)
+		s.renderForm(w, r, status, d)
 		return
 	case "save":
 	default:
@@ -375,6 +379,10 @@ func (s *server) handleProductSave(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrNameTaken):
 		d.Errs = []fieldErr{{"name", "e_taken", ""}}
 		s.renderForm(w, r, http.StatusConflict, d)
+		return
+	case errors.Is(err, store.ErrTooManyProducts):
+		d.Errs = []fieldErr{{"name", "e_products_full", ""}}
+		s.renderForm(w, r, http.StatusUnprocessableEntity, d)
 		return
 	case errors.Is(err, store.ErrNotWeb):
 		s.renderError(w, r, http.StatusNotFound)

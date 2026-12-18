@@ -5,6 +5,7 @@ import (
 	"io"
 	"log"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -31,7 +32,8 @@ type recorder struct {
 func (r recorder) record(what string, err error) {
 	d := store.Delivery{At: r.now().UTC(), ChannelID: r.id, Channel: r.name, What: what, OK: err == nil}
 	if err != nil {
-		d.Error = err.Error() // notifiers only report scheme://host (watch.Where)
+		d.Error = deliveryError(err) // every signed-in user reads the log: no dial detail
+		log.Printf("delivery %q: %v", r.name, err)
 	}
 	if e := r.st.RecordDelivery(d); e != nil {
 		log.Printf("delivery: %v", e)
@@ -46,7 +48,7 @@ func (r recorder) Send(f []*watch.Finding) error {
 			ids = append(ids, "…")
 			break
 		}
-		ids = append(ids, x.ID)
+		ids = append(ids, watch.SafeID(x.ID))
 	}
 	r.record(fmt.Sprintf("%d alert(s) · %s", len(f), strings.Join(ids, ", ")), err)
 	return err
@@ -56,6 +58,64 @@ func (r recorder) SendText(subject, text, key string) error {
 	err := r.Notifier.SendText(subject, text, key)
 	r.record(subject, err)
 	return err
+}
+
+var (
+	httpStatusErr = regexp.MustCompile(`^HTTP \d{3} from [a-z][a-z0-9+.-]*://[^\s/@]+$`)
+	leadWhere     = regexp.MustCompile(`^([a-z][a-z0-9+.-]*://[^\s/@]+): `)
+	smtpReply     = regexp.MustCompile(`^email: (?:[a-z]+: )?([2-5]\d\d) `)
+)
+
+// safeErrs are a channel's own setup mistakes: they name a field or scheme://host only.
+var safeErrs = []string{"missing secret: ", "mattermost: webhook_url must be https (", "slack: webhook_url must be https (",
+	"ntfy: server must be https (", "email: host, from and to are required"}
+
+// deliveryError is what the delivery log (and a channel test's result) keeps of a failed
+// send: "HTTP 404 from https://host" as the transports say it, or scheme://host (or
+// "e-mail") and a short reason. Never the dial text, which carries the resolved address and
+// port, nor an SMTP server's reply: the log is open to every signed-in user, and it must not
+// map the worker's network. The full error goes to the worker's own log.
+func deliveryError(err error) string {
+	msg := err.Error()
+	if httpStatusErr.MatchString(msg) {
+		return msg
+	}
+	for _, p := range safeErrs {
+		if strings.HasPrefix(msg, p) && len(msg) <= 200 && !strings.ContainsAny(msg, "\r\n") {
+			return msg
+		}
+	}
+	where := ""
+	switch m := leadWhere.FindStringSubmatch(msg); {
+	case m != nil:
+		where = m[1] + ": "
+	case strings.HasPrefix(msg, "email: "):
+		where = "e-mail: "
+		if m := smtpReply.FindStringSubmatch(msg); m != nil {
+			return where + "the server answered " + m[1]
+		}
+	}
+	low := strings.ToLower(msg)
+	reason := "failed"
+	switch {
+	case strings.HasPrefix(msg, "email: auth: "):
+		reason = "authentication refused"
+	case strings.Contains(low, "timeout") || strings.Contains(low, "deadline exceeded"):
+		reason = "timed out"
+	case strings.Contains(low, "connection refused"):
+		reason = "connection refused"
+	case strings.Contains(low, "no such host"):
+		reason = "host not found"
+	case strings.Contains(low, "unreachable") || strings.Contains(low, "no route to host"):
+		reason = "network unreachable"
+	case strings.Contains(low, "connection reset") || strings.Contains(low, "eof"):
+		reason = "connection closed"
+	case strings.Contains(low, "x509") || strings.Contains(low, "certificate"):
+		reason = "TLS certificate not accepted"
+	case strings.Contains(low, "tls"):
+		reason = "TLS failed"
+	}
+	return where + reason
 }
 
 // channelNotifiers returns the panel's channels that receive what ("alerts", "summary",
@@ -130,7 +190,7 @@ func (w *worker) testChannel(payload, by string, out io.Writer) int {
 	}
 	text := fmt.Sprintf("🔔 rastreia: test message for channel %q, asked for by %s. Nothing to do.", c.Name, by)
 	if err := n.SendText("test", text, fmt.Sprintf("test-%d-%d", id, w.now().Unix())); err != nil {
-		fmt.Fprintf(out, "%s: %v\n", c.Name, err)
+		fmt.Fprintf(out, "%s: %s\n", c.Name, deliveryError(err)) // shown on the settings page
 		return 1
 	}
 	fmt.Fprintf(out, "%s: test sent\n", c.Name)

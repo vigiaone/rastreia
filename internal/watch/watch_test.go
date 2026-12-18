@@ -507,7 +507,7 @@ func TestWebProductFirstRunIsSilent(t *testing.T) {
 
 // A slow NVD search is reported as too slow; the searches that answered still count.
 func TestPreviewPartialWhenOneSearchIsSlow(t *testing.T) {
-	sleep = func(time.Duration) {}
+	defer NoRetryWaits()() // the test's waits stop with its context: stub those too
 	pub := time.Now().UTC().AddDate(0, 0, -3).Format("2006-01-02T15:04:05.000")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("virtualMatchString") != "" {

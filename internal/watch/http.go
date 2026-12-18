@@ -2,6 +2,7 @@ package watch
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,6 +32,7 @@ func Where(raw string) string {
 
 // request options; zero values mean the defaults below.
 type req struct {
+	ctx     context.Context // nil = no deadline (the worker); the panel's test passes its own
 	method  string
 	data    any // JSON body
 	headers map[string]string
@@ -44,6 +46,31 @@ var defaultRetryOn = []int{403, 429, 500, 502, 503, 504}
 
 // sleep is replaceable in tests.
 var sleep = time.Sleep
+
+// sleepCtx waits d or until ctx ends (replaceable in tests, like sleep).
+var sleepCtx = func(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// pause is sleep for a request with no context, and a wait that stops when ctx ends
+// otherwise: a test the panel gave up on must not go on waiting and retrying.
+func pause(ctx context.Context, d time.Duration) error {
+	if ctx == nil {
+		sleep(d)
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return sleepCtx(ctx, d)
+}
 
 // errHTTP is a final HTTP status error.
 type errHTTP struct {
@@ -106,7 +133,13 @@ func do(rawURL string, o req) (int, []byte, error) {
 				method = http.MethodPost
 			}
 		}
-		r, err := http.NewRequest(method, rawURL, rd)
+		ctx := o.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		} else if err := ctx.Err(); err != nil {
+			return 0, nil, err
+		}
+		r, err := http.NewRequestWithContext(ctx, method, rawURL, rd)
 		if err != nil {
 			return 0, nil, fmt.Errorf("%s: bad request", Where(rawURL))
 		}
@@ -124,21 +157,30 @@ func do(rawURL string, o req) (int, []byte, error) {
 			if last == nil {
 				last = err
 			}
-			sleep(time.Duration(3*(attempt+1)) * time.Second)
+			if o.ctx != nil && o.ctx.Err() != nil {
+				return 0, nil, o.ctx.Err()
+			}
+			if err := pause(o.ctx, time.Duration(3*(attempt+1))*time.Second); err != nil {
+				return 0, nil, err
+			}
 			continue
 		}
 		data, err := io.ReadAll(io.LimitReader(resp.Body, o.limit+1))
 		resp.Body.Close()
 		if resp.StatusCode >= 400 {
 			if slices.Contains(o.retryOn, resp.StatusCode) && attempt+1 < o.retries {
-				sleep(time.Duration(6*(attempt+1)) * time.Second)
+				if err := pause(o.ctx, time.Duration(6*(attempt+1))*time.Second); err != nil {
+					return 0, nil, err
+				}
 				continue
 			}
 			return resp.StatusCode, nil, &errHTTP{resp.StatusCode, Where(rawURL)}
 		}
 		if err != nil {
 			last = err
-			sleep(time.Duration(3*(attempt+1)) * time.Second)
+			if err := pause(o.ctx, time.Duration(3*(attempt+1))*time.Second); err != nil {
+				return 0, nil, err
+			}
 			continue
 		}
 		if int64(len(data)) > o.limit {
@@ -182,7 +224,8 @@ func parseTime(s string) (time.Time, error) {
 // NoRetryWaits turns off the waits between retries until the returned func is called
 // (tests in other packages, which cannot reach sleep).
 func NoRetryWaits() (restore func()) {
-	old := sleep
+	old, oldCtx := sleep, sleepCtx
 	sleep = func(time.Duration) {}
-	return func() { sleep = old }
+	sleepCtx = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
+	return func() { sleep, sleepCtx = old, oldCtx }
 }

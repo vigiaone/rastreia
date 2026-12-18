@@ -1,6 +1,8 @@
 package store
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -308,5 +310,28 @@ func TestPendingLifecycle(t *testing.T) {
 	}
 	if _, total, _ = s.PendingCVEs("", "", 25, 0); total != 0 {
 		t.Fatalf("kept past %d days: %d", pendingKeepDays, total)
+	}
+}
+
+// The web products have a ceiling; the file's products do not count toward it.
+func TestWebProductsCapped(t *testing.T) {
+	s, _ := open(t)
+	at := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	if err := s.Record(&watch.RunResult{At: at, Products: []*watch.Product{{Name: "From the file"}}}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range MaxWebProducts {
+		if err := s.CreateProduct(&watch.Product{Name: fmt.Sprintf("p%03d", i), Keywords: []string{"x"}}, "", "g", at); err != nil {
+			t.Fatalf("product %d: %v", i, err)
+		}
+	}
+	if err := s.CreateProduct(&watch.Product{Name: "one too many", Keywords: []string{"x"}}, "", "g", at); !errors.Is(err, ErrTooManyProducts) {
+		t.Fatalf("past the cap: %v", err)
+	}
+	if err := s.DeleteProduct("p000"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateProduct(&watch.Product{Name: "room again", Keywords: []string{"x"}}, "", "g", at); err != nil {
+		t.Fatalf("after a delete: %v", err)
 	}
 }

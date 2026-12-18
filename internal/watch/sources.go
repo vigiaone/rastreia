@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"os"
@@ -109,15 +110,15 @@ func (c *nvdCVE) fixedIn(prefix string) []string {
 	return out
 }
 
-func nvdQuery(base string, params url.Values, apiKey string) ([]nvdCVE, error) {
+func nvdQuery(ctx context.Context, base string, params url.Values, apiKey string) ([]nvdCVE, error) {
 	var out []nvdCVE
-	err := nvdEach(base, params, apiKey, func(page []nvdCVE) { out = append(out, page...) })
+	err := nvdEach(ctx, base, params, apiKey, func(page []nvdCVE) { out = append(out, page...) })
 	return out, err
 }
 
 // nvdEach reads a query page by page and hands each page to fn, so a large read (every
-// CVE NVD changed in days) never sits whole in memory.
-func nvdEach(base string, params url.Values, apiKey string, fn func([]nvdCVE)) error {
+// CVE NVD changed in days) never sits whole in memory. ctx nil = no deadline (the worker).
+func nvdEach(ctx context.Context, base string, params url.Values, apiKey string, fn func([]nvdCVE)) error {
 	start := 0
 	headers := map[string]string{}
 	if apiKey != "" {
@@ -132,7 +133,7 @@ func nvdEach(base string, params url.Values, apiKey string, fn func([]nvdCVE)) e
 		q.Set("resultsPerPage", "2000")
 		var page nvdPage
 		// NVD answers transient 404/503 under load: retry those too.
-		err := getJSON(base+"?"+q.Encode(), req{headers: headers, timeout: 60 * time.Second, retries: 4,
+		err := getJSON(base+"?"+q.Encode(), req{ctx: ctx, headers: headers, timeout: 60 * time.Second, retries: 4,
 			retryOn: []int{403, 404, 429, 500, 502, 503, 504}}, &page)
 		if err != nil {
 			return err
@@ -144,10 +145,12 @@ func nvdEach(base string, params url.Values, apiKey string, fn func([]nvdCVE)) e
 		fn(cves)
 		start += page.ResultsPerPage
 		// Public rate limit is 5 requests / 30 s without a key, 50 with one.
+		wait := 6500 * time.Millisecond
 		if apiKey != "" {
-			sleep(time.Second)
-		} else {
-			sleep(6500 * time.Millisecond)
+			wait = time.Second
+		}
+		if err := pause(ctx, wait); err != nil {
+			return err
 		}
 		if start >= page.TotalResults || page.ResultsPerPage == 0 {
 			return nil
@@ -158,6 +161,17 @@ func nvdEach(base string, params url.Values, apiKey string, fn func([]nvdCVE)) e
 // keyField carries a key handed in by code (the panel's test), not by config.toml, which
 // refuses keys starting with "_".
 const keyField = "_key"
+
+// ctxField carries the panel's test context the same way, so every request and wait of a
+// test stops when the test does. The worker passes none.
+const ctxField = "_ctx"
+
+func ctxOf(cfg Table) context.Context {
+	if ctx, ok := cfg[ctxField].(context.Context); ok {
+		return ctx
+	}
+	return nil
+}
 
 func nvdKey(cfg Table) string {
 	if k, ok := cfg[keyField].(string); ok {
@@ -191,7 +205,7 @@ func fetchNVD(products []*Product, since time.Time, cfg Table) ([]*Finding, erro
 				}
 				params := url.Values{s.key: {s.val}, "cvssV3Severity": {"CRITICAL"},
 					"lastModStartDate": {frm.UTC().Format(nvdTime)}, "lastModEndDate": {to.UTC().Format(nvdTime)}}
-				cves, err := nvdQuery(cfg.Str("url", nvdAPI), params, apiKey)
+				cves, err := nvdQuery(ctxOf(cfg), cfg.Str("url", nvdAPI), params, apiKey)
 				if err != nil {
 					return nil, err
 				}
@@ -252,7 +266,7 @@ func FetchPending(products []*Product, since time.Time, cfg Table) ([]*Pending, 
 			to = t
 		}
 		params := url.Values{"lastModStartDate": {frm.UTC().Format(nvdTime)}, "lastModEndDate": {to.UTC().Format(nvdTime)}}
-		err := nvdEach(cfg.Str("url", nvdAPI), params, apiKey, func(cves []nvdCVE) {
+		err := nvdEach(ctxOf(cfg), cfg.Str("url", nvdAPI), params, apiKey, func(cves []nvdCVE) {
 			for i := range cves {
 				c := &cves[i]
 				if !cveID.MatchString(c.ID) {
@@ -297,7 +311,7 @@ func FetchPending(products []*Product, since time.Time, cfg Table) ([]*Pending, 
 
 // nvdLookup fetches one CVE by id (to fill score and date for KEV-only findings).
 func nvdLookup(id string, cfg Table) (*nvdCVE, error) {
-	res, err := nvdQuery(cfg.Str("url", nvdAPI), url.Values{"cveId": {id}}, nvdKey(cfg))
+	res, err := nvdQuery(ctxOf(cfg), cfg.Str("url", nvdAPI), url.Values{"cveId": {id}}, nvdKey(cfg))
 	if err != nil || len(res) == 0 {
 		return nil, err
 	}
@@ -321,7 +335,7 @@ type kevCatalog struct {
 
 func fetchKEV(products []*Product, since time.Time, cfg Table) ([]*Finding, error) {
 	var data kevCatalog
-	if err := getJSON(cfg.Str("url", kevFeed), req{timeout: 60 * time.Second}, &data); err != nil {
+	if err := getJSON(cfg.Str("url", kevFeed), req{ctx: ctxOf(cfg), timeout: 60 * time.Second}, &data); err != nil {
 		return nil, err
 	}
 	var findings []*Finding
@@ -416,7 +430,7 @@ func fetchGHSA(products []*Product, since time.Time, cfg Table) ([]*Finding, err
 				return nil, fmt.Errorf("product %q: github repo must be owner/repo, got %q", p.Name, repo)
 			}
 			var advs []ghsaAdvisory
-			if err := getJSON(fmt.Sprintf(cfg.Str("url", ghsaAPI), repo), req{headers: headers}, &advs); err != nil {
+			if err := getJSON(fmt.Sprintf(cfg.Str("url", ghsaAPI), repo), req{ctx: ctxOf(cfg), headers: headers}, &advs); err != nil {
 				return nil, err
 			}
 			for _, a := range advs {

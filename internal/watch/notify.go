@@ -146,7 +146,7 @@ func (c *Channel) Send(findings []*Finding) error {
 				}
 				text = head + FormatItem(f, limit, limit-runeLen(head))
 			}
-			if err := c.t.Send(ctx, notify.Message{Subject: f.ID, Text: text, Markdown: markdown, Language: "en", Key: "cve-watch-" + f.ID}); err != nil {
+			if err := c.t.Send(ctx, notify.Message{Subject: SafeID(f.ID), Text: text, Markdown: markdown, Language: "en", Key: "cve-watch-" + SafeID(f.ID)}); err != nil {
 				return err
 			}
 			if i < len(findings)-1 {
@@ -175,7 +175,7 @@ func (c *Channel) Send(findings []*Finding) error {
 	case "ntfy":
 		var ids []string
 		for _, f := range findings[:min(3, len(findings))] {
-			ids = append(ids, f.ID)
+			ids = append(ids, SafeID(f.ID))
 		}
 		more := ""
 		if len(findings) > 3 {
@@ -190,7 +190,7 @@ func (c *Channel) Send(findings []*Finding) error {
 	case "email":
 		var ids []string
 		for _, f := range findings[:min(3, len(findings))] {
-			ids = append(ids, f.ID)
+			ids = append(ids, SafeID(f.ID))
 		}
 		more := ""
 		if len(findings) > 3 {
@@ -218,23 +218,41 @@ func SlackEscape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
 }
 
-// SendText sends a plain message (summary, failure notice, test).
+// SendText sends a plain message (summary, failure notice, test). The text carries
+// product names people typed and lines of the check's output, so it is neutralised like
+// an alert: "@" defanged (no mention, no extra recipient of a direct message) and, on the
+// kinds that read markup, escaped. The channel's own mention is added after.
 func (c *Channel) SendText(subject, text, key string) error {
 	if c.err != nil {
 		return c.err
 	}
-	m := notify.Message{Subject: subject, Text: text, Key: "cve-watch-" + key}
+	m := notify.Message{Subject: subject, Text: Defang(text), Key: "cve-watch-" + key}
 	switch c.kind {
 	case "mastodon":
 		if mention := c.v.Str("mention", ""); mention != "" {
-			m.Text = mention + " " + text
+			m.Text = mention + " " + m.Text
 		}
+	case "mattermost":
+		m.Text = mmEscapeWords(m.Text)
 	case "email":
-		m.Text = text + "\n"
+		m.Text = text + "\n" // plain text: nothing reads markup or mentions
 	case "slack":
-		m.Text = SlackEscape(text)
+		m.Text = SlackEscape(m.Text)
 	}
 	return c.t.Send(context.Background(), m)
+}
+
+var word = regexp.MustCompile(`\S+`)
+
+// mmEscapeWords is MMEscape word by word: a bare https URL (the panel's link in the
+// summary) stays clickable wherever it is on the line, everything else is escaped.
+func mmEscapeWords(text string) string {
+	return word.ReplaceAllStringFunc(text, func(w string) string {
+		if bareURL.MatchString(w) {
+			return w
+		}
+		return mmSpecial.ReplaceAllString(w, `\$1`)
+	})
 }
 
 // mmSpecial and bareURL: see MMEscape.
