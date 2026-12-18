@@ -40,7 +40,7 @@ import (
 //go:embed templates/*.html
 var templateFS embed.FS
 
-//go:embed assets/*.css
+//go:embed assets/*.css assets/fonts
 var assetFS embed.FS
 
 // config holds the web server's settings. All of them come from CVE_WATCH_* environment

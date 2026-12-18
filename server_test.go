@@ -372,3 +372,19 @@ func TestFamily(t *testing.T) {
 		t.Error("CVE_WATCH_FAMILY=blue should fail")
 	}
 }
+
+// The Ubuntu font (open/gcn/ui 0.2+) is served from the image and the CSP lets it load.
+func TestFontsServed(t *testing.T) {
+	ts := testServer(t)
+	res, err := ts.Client().Get(ts.URL + "/assets/fonts/ubuntu-latin-400-normal.woff2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "font/woff2" {
+		t.Fatalf("font: %d %q", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	if !strings.Contains(res.Header.Get("Content-Security-Policy"), "font-src 'self'") {
+		t.Error("CSP without font-src 'self'")
+	}
+}

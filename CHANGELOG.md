@@ -2,6 +2,12 @@
 
 All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer](https://semver.org/).
 
+## 0.20.1 — 2026-12-18
+
+### Changed
+- The look is open/gcn/ui 0.3.0 (the Ubuntu font, served by the app; the period tabs).
+- The CSP allows the app's own fonts (`font-src 'self'`), checked by a test.
+
 ## 0.20.0 — 2026-12-17
 
 ### Added
