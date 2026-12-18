@@ -144,7 +144,7 @@ func checkProduct(p *watch.Product, note string) []fieldErr {
 	check("repos", p.GitHubRepos, repoRe.MatchString, "e_repo")
 	check("debian", p.DebianPackages, debianRe.MatchString, "e_debian")
 	check("cna", p.CNA, cnaRe.MatchString, "e_cna")
-	compiles := func(v string) bool { _, err := regexp.Compile("(?i)" + v); return err == nil }
+	compiles := func(v string) bool { _, err := watch.CompilePattern(v); return err == nil }
 	check("kev", p.KEV, compiles, "e_regex")
 	check("include", p.Include, compiles, "e_regex")
 	check("exclude", p.Exclude, compiles, "e_regex")

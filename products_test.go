@@ -132,6 +132,7 @@ func TestProductsValidation(t *testing.T) {
 	}{
 		{func(v url.Values) { v.Set("cpes", "forgejo") }, "not a cpe:2.3", 422},
 		{func(v url.Values) { v.Set("exclude", "(unclosed") }, "not a valid regular expression", 422},
+		{func(v url.Values) { v.Set("include", `\pL{1000}x`) }, "not a valid regular expression", 422}, // linear but huge: hours per round
 		{func(v url.Values) { v.Set("repos", "../../etc/passwd") }, "use owner/repo", 422},
 		{func(v url.Values) { v.Set("debian", "Bad Name") }, "not a valid source package", 422},
 		{func(v url.Values) { v.Set("cna", "golang team") }, "neither an e-mail address nor a UUID", 422},

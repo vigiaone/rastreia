@@ -2,6 +2,15 @@
 
 All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer](https://semver.org/).
 
+## 0.20.2 — 2026-12-18
+
+### Security
+- A product's include, exclude and KEV patterns may compile to at most 300 steps
+  (`watch.MaxPatternInsts`), from the panel, the API or the file: a pattern like `\pL{1000}x`
+  is linear but costs about 0.8 s per long advisory text, and twenty of them could stretch a
+  round to hours. The patterns in use need 17 to a few dozen.
+- A feed's links reach the alerts only as plain https URLs (no space, markup or "@").
+
 ## 0.20.1 — 2026-12-18
 
 ### Changed

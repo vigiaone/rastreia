@@ -6,6 +6,7 @@ package watch
 import (
 	"fmt"
 	"regexp"
+	"regexp/syntax"
 	"slices"
 	"strings"
 	"time"
@@ -100,10 +101,30 @@ func (p *Product) Pending(text, source string) bool {
 	return p.Mentioned(text)
 }
 
+// MaxPatternInsts caps a product pattern's compiled size: matching costs about the text's
+// length times this, so `\pL{1000}x` (linear, but about 0.8 s on 60k characters) cannot stretch a round to hours.
+const MaxPatternInsts = 300
+
+// CompilePattern compiles a product pattern (case-insensitive) within MaxPatternInsts.
+func CompilePattern(pat string) (*regexp.Regexp, error) {
+	parsed, err := syntax.Parse("(?i)"+pat, syntax.Perl)
+	if err != nil {
+		return nil, err
+	}
+	prog, err := syntax.Compile(parsed.Simplify())
+	if err != nil {
+		return nil, err
+	}
+	if len(prog.Inst) > MaxPatternInsts {
+		return nil, fmt.Errorf("pattern too large (%d steps, at most %d): use fewer or smaller repetitions", len(prog.Inst), MaxPatternInsts)
+	}
+	return regexp.Compile("(?i)" + pat)
+}
+
 func compileAll(name, field string, pats []string) ([]*regexp.Regexp, error) {
 	out := make([]*regexp.Regexp, 0, len(pats))
 	for _, pat := range pats {
-		re, err := regexp.Compile("(?i)" + pat)
+		re, err := CompilePattern(pat)
 		if err != nil {
 			return nil, fmt.Errorf("product %q: bad %s regex %q: %v", name, field, pat, err)
 		}

@@ -88,6 +88,18 @@ func truncate(s string, max int, trimRight func(string) string) string {
 
 func rstrip(s string) string { return strings.TrimRightFunc(s, unicode.IsSpace) }
 
+// safeRefs keeps the feed's links that are plain https URLs: no space, no markup, no "@"
+// (a feed's text never makes a mention, a link label or a line of its own in an alert).
+func safeRefs(urls []string) []string {
+	var out []string
+	for _, u := range urls {
+		if bareURL.MatchString(u) && !strings.Contains(u, "@") && len(u) <= 300 {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
 func firstLine(s string) string {
 	s = strings.ReplaceAll(strings.TrimSpace(s), "\r", "")
 	return strings.SplitN(s, "\n", 2)[0]
@@ -99,8 +111,8 @@ func FormatItem(f *Finding, maxSummary, maxLen int) string {
 	title := Defang(fmt.Sprintf("%s: %s (%s)", f.Product, f.ID, Label(f)))
 	var tail []string
 	link := ""
-	if len(f.URLs) > 0 {
-		link = f.URLs[0]
+	if refs := safeRefs(f.URLs); len(refs) > 0 {
+		link = refs[0]
 	}
 	for _, x := range []string{DateLine(f), Defang(FixLine(f, 5)), link} {
 		if x != "" {
@@ -154,8 +166,8 @@ func FormatMarkdown(f *Finding, maxLen int) string {
 	}
 	status := strings.Split(strings.TrimPrefix(FixLine(f, 5), "fix: "), " · ")
 	sections = append(sections, "## status\n\n"+bullets(status, func(x string) string { return MDEscape(Defang(x)) }))
-	if len(f.URLs) > 0 {
-		sections = append(sections, "## ref\n\n"+bullets(f.URLs[:min(2, len(f.URLs))], nil))
+	if refs := safeRefs(f.URLs); len(refs) > 0 {
+		sections = append(sections, "## ref\n\n"+bullets(refs[:min(2, len(refs))], nil))
 	}
 	head := "## Event\n\n🚨 " + kind + "\n\n" + sub + "\n\n## DESC\n\n"
 	tail := "\n\n" + strings.Join(sections, "\n\n")

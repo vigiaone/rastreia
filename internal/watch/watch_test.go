@@ -743,3 +743,21 @@ func TestSlackEscape(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// TestFeedLinksFiltered: a feed's links reach an alert only as plain https URLs, so a
+// hostile feed cannot mention someone, label a link or add lines.
+func TestFeedLinksFiltered(t *testing.T) {
+	n := time.Now()
+	f := &Finding{ID: "CVE-2026-1", Product: "p", Summary: "s", Score: 9.8, Published: n, Updated: n,
+		URLs: []string{"https://evil.example/@everyone", "https://x.example/a b\n## injected", "javascript:alert(1)", "https://ok.example/advisory/1"}}
+	for name, out := range map[string]string{"text": FormatItem(f, 280, 0), "markdown": FormatMarkdown(f, 2000)} {
+		if !strings.Contains(out, "https://ok.example/advisory/1") {
+			t.Errorf("%s: the good link is missing", name)
+		}
+		for _, bad := range []string{"@everyone", "injected", "javascript:"} {
+			if strings.Contains(out, bad) {
+				t.Errorf("%s: %q reached the alert", name, bad)
+			}
+		}
+	}
+}
