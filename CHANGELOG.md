@@ -2,6 +2,20 @@
 
 All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer](https://semver.org/).
 
+## 0.21.0 — 2026-12-19
+
+### Added
+- Optional sending of the findings to a central platform such as vigia.one: a `vigia_central`
+  table (`url`, `token_env`) in the config file. Every critical finding is queued in the
+  database when it is stored and the worker sends the queue, with retries, so nothing is lost
+  while the platform is away. Alerts are not affected: they go out once, as before, and a
+  missing token or a finding the platform could not take never stops a check.
+- `rastreia report-all -c rastreia.yaml` queues every stored finding for the platform (the
+  first time an installation reports).
+
+### Changed
+- A `*_env` setting that is not a variable name is refused without repeating its value.
+
 ## 0.20.3 — 2026-12-18
 
 ### Security

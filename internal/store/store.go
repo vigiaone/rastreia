@@ -19,6 +19,7 @@ import (
 	"gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/pgkit"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/report"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/sqlitekit"
 	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
 )
@@ -170,7 +171,7 @@ CREATE TABLE products (
 // end: pgkit applies them by name, and released ones never move.
 func Migrations() []pgkit.Migration {
 	var m []pgkit.Migration
-	for _, x := range [][]pgkit.Migration{jobs.PostgresMigrations, creds.PostgresMigrations, notify.PostgresMigrations, pgSchema, confkit.PostgresMigrations} {
+	for _, x := range [][]pgkit.Migration{jobs.PostgresMigrations, creds.PostgresMigrations, notify.PostgresMigrations, pgSchema, confkit.PostgresMigrations, report.PostgresMigrations} {
 		m = append(m, x...)
 	}
 	return m
@@ -222,6 +223,9 @@ type Store struct {
 	*JobStore
 	*CredStore
 	*ChannelStore
+	rep       *report.Store // the queue to a central platform (report.go)
+	reporting bool
+	kick      func()
 }
 
 // Open opens (and, unless readOnly, creates and migrates) the database: target is a
@@ -235,7 +239,7 @@ func Open(target string, readOnly bool) (*Store, error) {
 		return wrap(db), nil
 	}
 	path := target
-	db, err := sqlitekit.Open(path, readOnly, schema, jobs.Schema, creds.Schema, notify.Schema, confkit.Schema)
+	db, err := sqlitekit.Open(path, readOnly, schema, jobs.Schema, creds.Schema, notify.Schema, confkit.Schema, report.Schema)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +253,8 @@ func Open(target string, readOnly bool) (*Store, error) {
 }
 
 func wrap(db *sql.DB) *Store {
-	return &Store{db: rdb{db}, JobStore: &jobs.Store{DB: db}, CredStore: &creds.Store{DB: db}, ChannelStore: &notify.Store{DB: db}}
+	return &Store{db: rdb{db}, JobStore: &jobs.Store{DB: db}, CredStore: &creds.Store{DB: db}, ChannelStore: &notify.Store{DB: db},
+		rep: &report.Store{DB: db}}
 }
 
 // LastGood keeps the last config file the worker accepted, so a restart on a broken file starts
@@ -444,7 +449,20 @@ ON CONFLICT(id) DO UPDATE SET
 			return err
 		}
 	}
-	return tx.Commit()
+	ids := make([]string, 0, len(r.Critical))
+	for _, f := range r.Critical {
+		ids = append(ids, f.ID)
+	}
+	if err := s.queueFindings(tx, ids); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if len(ids) > 0 {
+		s.kicked()
+	}
+	return nil
 }
 
 // SyncFileProducts writes the config file's products as they are now, outside a check: the

@@ -100,8 +100,16 @@ func runWorker(args []string, errw io.Writer) int {
 	} else {
 		log.Printf("CVE_WATCH_WORKER_KEY is not set: credentials cannot be saved on the panel (the *_env ones are used)")
 	}
+	rep, err := newReporter(cfg, st, os.Getenv)
+	if err != nil { // sending is optional: the alerts keep running without it
+		log.Printf("report: not sending to the central platform: %v", err)
+	}
 	if *once {
 		return w.tick(context.Background())
+	}
+	if rep != nil {
+		go rep.Run(context.Background())
+		log.Printf("report: sending the findings to %s", cfg.Central().URL)
 	}
 	log.Printf("rastreia %s worker started", version)
 	w.runner().Run(context.Background())
@@ -168,6 +176,11 @@ func (w *worker) reload() {
 	if next.Database != w.cfg.Database {
 		log.Printf("config: database changed; it takes effect on restart")
 		next.Database = w.cfg.Database
+	}
+	if next.Central() != w.cfg.Central() {
+		// the sender and its token are set up at start
+		log.Printf("config: vigia_central changed; it takes effect on restart")
+		next.VigiaCentral = w.cfg.VigiaCentral
 	}
 	w.cfg = next
 	log.Printf("config %s reloaded: %d products", before.Path, len(next.Products))

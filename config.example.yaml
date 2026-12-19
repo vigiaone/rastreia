@@ -16,6 +16,12 @@ first_run_days: 30
 heartbeat:
   url_env: CVEWATCH_KUMA_PUSH_URL
 
+# Optional: send the findings to a central platform (vigia.one or one of your own). The
+# worker sends; the token is named by a variable starting with VIGIA_CENTRAL_.
+# vigia_central:
+#   url: https://app.vigia.one
+#   token_env: VIGIA_CENTRAL_TOKEN
+
 # Optional once-a-day message (the worker's daily job): when no critical alert was sent the day
 # before, say so; when a check failed or none ran, say that instead. Texts take {date}, {runs},
 # {failed}; also date_format, ok, panel_url and pending (see README).

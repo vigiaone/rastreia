@@ -169,6 +169,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "config" {
 		os.Exit(configCommand(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "report-all" {
+		os.Exit(reportAll(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "db" {
 		os.Exit(dbCommand(os.Args[2:], os.Stdout, os.Stderr))
 	}
@@ -293,6 +296,9 @@ func check(args []string, out, errw io.Writer) int {
 	if err != nil {
 		fmt.Fprintf(errw, "web products: %v\n", err)
 		return 1
+	}
+	if !*dry {
+		queueIfSet(cfg, st)
 	}
 	return watch.Check(cfg, st, watch.Options{DryRun: *dry, Init: *initRun, Since: since.d, Extra: extra}, out, errw)
 }

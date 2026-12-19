@@ -182,6 +182,22 @@ worker also sends a "source unavailable" notice. Create a
 **push monitor** in Uptime Kuma with an interval a bit longer than your schedule (e.g. 7 h for a 6 h cron),
 and export its URL. Without a `[heartbeat]` section, rastreia runs without one.
 
+## Central platform (optional)
+
+rastreia works on its own. To also see its findings on a central platform such as
+[vigia.one](https://app.vigia.one), with other tools' data, per organization, add:
+
+```yaml
+vigia_central:
+  url: https://app.vigia.one
+  token_env: VIGIA_CENTRAL_TOKEN   # the installation's token, made on the platform
+```
+
+Each critical finding is queued in the database when it is stored, and the worker sends the
+queue, retrying while the platform is away. Alerts don't change: they go out once, whatever the
+platform does. `rastreia report-all -c rastreia.yaml` queues every finding already stored (the
+first time). A change takes effect when the worker restarts. Only the Go version sends.
+
 ## Daily summary (optional)
 
 Silence is ambiguous: no alert can mean "nothing critical" or "the watcher is broken". Run

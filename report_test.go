@@ -1,0 +1,99 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+
+	"gitlab.gutocarvalho.net/open/gcn/goweb/report"
+	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
+)
+
+// fakePlatform is the receiving side of goweb/report: it counts the findings it got.
+func fakePlatform(t *testing.T) (*httptest.Server, func() []string) {
+	t.Helper()
+	var mu sync.Mutex
+	var keys []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/ingest/v1/rastreia" || r.Header.Get("Authorization") != "Bearer vo1_test-token" {
+			http.Error(w, "no", http.StatusUnauthorized)
+			return
+		}
+		var b report.Batch
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&b); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		mu.Lock()
+		for _, it := range b.Items {
+			keys = append(keys, it.Kind+":"+it.Key)
+		}
+		mu.Unlock()
+		w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), keys...) }
+}
+
+// A check sends its alert once and queues the finding; the reporter sends it to the platform;
+// report-all queues it again and sending it alerts nobody (decision 0012: alerts are notify's).
+func TestReportingNeverAlerts(t *testing.T) {
+	w, posts := testWorker(t)
+	plat, got := fakePlatform(t)
+	t.Setenv("VIGIA_CENTRAL_TOKEN", "vo1_test-token")
+	w.cfg.VigiaCentral = &watch.Central{URL: plat.URL, TokenEnv: "VIGIA_CENTRAL_TOKEN"}
+	rep, err := newReporter(w.cfg, w.st, func(k string) string {
+		if k == "VIGIA_CENTRAL_TOKEN" {
+			return "vo1_test-token"
+		}
+		return ""
+	})
+	if err != nil || rep == nil {
+		t.Fatalf("reporter: %v", err)
+	}
+	if code := w.tick(context.Background()); code != 0 {
+		t.Fatalf("tick: %d", code)
+	}
+	if *posts != 1 {
+		t.Fatalf("alerts after the check: %d", *posts)
+	}
+	ctx := context.Background()
+	if _, err := rep.SendOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if k := got(); len(k) != 1 || k[0] != "finding:CVE-2026-4" {
+		t.Fatalf("platform got %v", k)
+	}
+	n, err := w.st.ReportAll(ctx)
+	if err != nil || n != 1 {
+		t.Fatalf("report-all: %d %v", n, err)
+	}
+	if _, err := rep.SendOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(got()) != 2 || *posts != 1 {
+		t.Fatalf("after report-all: platform %v, alerts %d", got(), *posts)
+	}
+	// another check: the finding is known, no new alert; it is queued again with its last_seen
+	if code := w.tick(context.Background()); code != 0 {
+		t.Fatalf("tick: %d", code)
+	}
+	if *posts != 1 {
+		t.Fatalf("alerts after a second check: %d", *posts)
+	}
+}
+
+func TestNewReporterOff(t *testing.T) {
+	w, _ := testWorker(t)
+	if rep, err := newReporter(w.cfg, w.st, func(string) string { return "" }); rep != nil || err != nil {
+		t.Fatalf("%v %v", rep, err)
+	}
+	w.cfg.VigiaCentral = &watch.Central{URL: "https://app.vigia.example", TokenEnv: "VIGIA_CENTRAL_TOKEN"}
+	if _, err := newReporter(w.cfg, w.st, func(string) string { return "" }); err == nil {
+		t.Fatal("started without the token")
+	}
+}

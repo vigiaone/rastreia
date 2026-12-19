@@ -1,0 +1,197 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"log"
+	"math"
+	"regexp"
+	"strings"
+
+	"gitlab.gutocarvalho.net/open/gcn/goweb/report"
+)
+
+// Reporting to a central platform (goweb/report, its decision 0013; vigia_central in
+// rastreia.yaml). When on, Record queues each critical finding it stored, as stored (after
+// the merge with what was there), in the same transaction; the worker's Reporter sends the
+// queue. Alerts are a separate path (notify): queueing never sends an alert.
+
+// Report is the queue on this database.
+func (s *Store) Report() *report.Store { return s.rep }
+
+// EnableReporting makes Record queue findings; kick (may be nil) wakes the sender after a
+// commit that queued something.
+func (s *Store) EnableReporting(kick func()) { s.reporting, s.kick = true, kick }
+
+func (s *Store) kicked() {
+	if s.reporting && s.kick != nil {
+		s.kick()
+	}
+}
+
+// queryer is a transaction or the database, with ? rebound.
+type queryer interface {
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+type txq struct{ t rtx }
+
+func (q txq) QueryRow(query string, args ...any) *sql.Row {
+	return q.t.Tx.QueryRow(q.t.d.q(query), args...)
+}
+
+// findingItem is the queue item for finding id, read from the findings table. A database
+// error is returned; a row the platform would refuse (a shape out of its limits) is cut to
+// fit, and one that cannot be sent at all comes back with ok false: it is skipped and logged,
+// never a reason to roll back the run (Record runs after the alerts went out, and a rolled
+// back run would alert again).
+func findingItem(q queryer, id string) (it report.Item, ok bool, err error) {
+	var f report.RastreiaFinding
+	var kevAdded, published, updated, first, last sql.NullString
+	var fixed, urls, sources string
+	err = q.QueryRow(`SELECT product, summary, score, severity, kev, kev_added, published, updated, fixed, unfixed,
+  urls, sources, first_seen, last_seen FROM findings WHERE id = ?`, id).Scan(&f.Product, &f.Summary, &f.Score, &f.Severity,
+		&f.KEV, &kevAdded, &published, &updated, &fixed, &f.Unfixed, &urls, &sources, &first, &last)
+	if err != nil {
+		return report.Item{}, false, fmt.Errorf("finding %s: %v", id, err)
+	}
+	f.KEVAdded, f.Published, f.Updated, f.FirstSeen, f.LastSeen = parse(kevAdded), parse(published), parse(updated), parse(first), parse(last)
+	for _, l := range []struct {
+		raw string
+		to  *[]string
+	}{{fixed, &f.Fixed}, {urls, &f.URLs}, {sources, &f.Sources}} {
+		if err := json.Unmarshal([]byte(l.raw), l.to); err != nil {
+			log.Printf("report: finding %s skipped: %v", id, err)
+			return report.Item{}, false, nil
+		}
+	}
+	if !findingID.MatchString(id) || fitFinding(&f) != nil {
+		log.Printf("report: finding %s skipped: not in the platform's shape", id)
+		return report.Item{}, false, nil
+	}
+	data, err := json.Marshal(f)
+	if err != nil {
+		log.Printf("report: finding %s skipped: %v", id, err)
+		return report.Item{}, false, nil
+	}
+	it = report.Item{Kind: report.KindRastreiaFinding, Key: id, At: f.LastSeen, Data: data}
+	if err := it.Check(); err != nil {
+		log.Printf("report: finding %s skipped: %v", id, err)
+		return report.Item{}, false, nil
+	}
+	return it, true, nil
+}
+
+// The platform's limits for a finding (vigia-one's checkRastreiaFinding): what is past them
+// is cut here, so the platform never refuses (and drops) one of ours.
+var (
+	findingID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`)
+	sourceRe  = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,15}$`)
+)
+
+func fitFinding(f *report.RastreiaFinding) error {
+	f.Product = cut(strings.ToValidUTF8(f.Product, ""), 200)
+	if f.Product == "" || f.LastSeen.IsZero() {
+		return fmt.Errorf("no product or last_seen")
+	}
+	f.Summary = cut(strings.ToValidUTF8(f.Summary, ""), 4000)
+	f.Severity = cut(strings.ToValidUTF8(f.Severity, ""), 16)
+	if math.IsNaN(f.Score) || f.Score < 0 {
+		f.Score = 0
+	}
+	f.Score = min(f.Score, 10)
+	var fixed []string
+	for _, v := range f.Fixed {
+		if v = cut(strings.ToValidUTF8(v, ""), 100); v != "" && len(fixed) < 50 {
+			fixed = append(fixed, v)
+		}
+	}
+	f.Fixed = fixed
+	var urls []string
+	for _, u := range f.URLs {
+		if len(u) <= 2000 && (strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://")) && len(urls) < 20 {
+			urls = append(urls, u)
+		}
+	}
+	f.URLs = urls
+	var srcs []string
+	for _, x := range f.Sources {
+		if sourceRe.MatchString(x) && len(srcs) < 8 {
+			srcs = append(srcs, x)
+		}
+	}
+	f.Sources = srcs
+	return nil
+}
+
+// cut keeps at most n bytes of s, on a rune boundary.
+func cut(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && s[n]&0xC0 == 0x80 {
+		n--
+	}
+	return s[:n]
+}
+
+// queueFindings queues the findings ids through tx (Record's transaction).
+func (s *Store) queueFindings(tx rtx, ids []string) error {
+	if !s.reporting {
+		return nil
+	}
+	for _, id := range ids {
+		it, ok, err := findingItem(txq{tx}, id)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		if err := s.rep.Enqueue(context.Background(), tx.Tx, it); err != nil {
+			return fmt.Errorf("queue %s: %v", id, err)
+		}
+	}
+	return nil
+}
+
+// ReportAll queues every stored finding (the first time an installation reports, or after
+// the platform lost its data). Nothing is alerted.
+func (s *Store) ReportAll(ctx context.Context) (int, error) {
+	rows, err := s.db.Query(`SELECT id FROM findings ORDER BY id`)
+	if err != nil {
+		return 0, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	on := s.reporting
+	s.reporting = true
+	err = s.queueFindings(tx, ids)
+	s.reporting = on
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	s.kicked()
+	return len(ids), nil
+}

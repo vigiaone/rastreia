@@ -11,6 +11,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/confkit"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/report"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -93,6 +94,23 @@ type Config struct {
 	Enrich       map[string]Table  `toml:"enrich" yaml:"enrich,omitempty"`
 	Notifiers    map[string]Table  `toml:"notifiers" yaml:"notifiers,omitempty"`
 	Products     []*Product        `toml:"products" yaml:"products,omitempty"`
+	// VigiaCentral sends the stored findings to a central platform (goweb/report, decision
+	// 0012); the token only by the name of its variable, which starts with VIGIA_CENTRAL_
+	VigiaCentral *Central `toml:"vigia_central" yaml:"vigia_central,omitempty"`
+}
+
+// Central is the vigia_central table: the platform's URL and the variable with the token.
+type Central struct {
+	URL      string `toml:"url" yaml:"url"`
+	TokenEnv string `toml:"token_env" yaml:"token_env"`
+}
+
+// Central is the settings of vigia_central (zero = reporting off).
+func (c *Config) Central() report.Settings {
+	if c.VigiaCentral == nil {
+		return report.Settings{}
+	}
+	return report.Settings{URL: c.VigiaCentral.URL, TokenEnv: c.VigiaCentral.TokenEnv}
 }
 
 // IsYAML tells a YAML config file from a TOML one, by its name.
@@ -163,6 +181,9 @@ func (c *Config) check(path string) (*Config, error) {
 	}
 	if len(c.Products) == 0 {
 		return nil, fmt.Errorf("%s: no products", path)
+	}
+	if err := c.Central().Check("vigia_central"); err != nil {
+		return nil, fmt.Errorf("%s: %v", path, err)
 	}
 	seen := map[string]bool{}
 	for _, p := range c.Products {
