@@ -101,6 +101,17 @@ marked as sent and the next run retries.
 
 ## Install
 
+### Docker image
+
+Public: pulling needs no account. The image is
+[`registry.gutocarvalho.net/images/rastreia`](https://gitlab.gutocarvalho.net/images/rastreia/container_registry).
+Each build is tagged `X.Y.Z-BUILD` (immutable: pin this one), `X.Y.Z` and `latest`; the
+versions are in the [CHANGELOG](CHANGELOG.md).
+
+```sh
+docker pull registry.gutocarvalho.net/images/rastreia:latest
+```
+
 With Docker (the image is `registry.gutocarvalho.net/images/rastreia`; pin an `X.Y.Z-BUILD` tag):
 
 ```sh
