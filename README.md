@@ -664,7 +664,7 @@ them (decisions [0004](docs/decisions/0004-worker-and-queue.md) and
 GitLab CI ([`.gitlab-ci.yml`](.gitlab-ci.yml)) runs on every push and merge request:
 
 - Blocking: `test` (`go vet`, `gofmt`, the Go tests and `govulncheck`); `test:py3.11` and `test:py3.13`
-  (the Python version, while it is still in the repository); `gitleaks` (secrets committed to the repository) and `trivy`
+  (the Python version, while it is still in the repository); `betterleaks` and `trufflehog` (secrets committed to the repository) and `trivy`
   (critical vulnerabilities with a fix, secrets, misconfigurations), from the shared security stage
   in `open/gcn/ci-templates` (file `security.yml`, on `main` and merge requests).
 - Informative (reported, not blocking): `semgrep`, `yamllint` and `poutine` (security of the CI
@@ -686,6 +686,9 @@ GOWEB_TEST_POSTGRES='postgres://postgres@127.0.0.1:55432/postgres?sslmode=disabl
 
 [`AGENTS.md`](AGENTS.md) is the guide for changing rastreia, by hand or with a coding agent: the
 commands, a map of the code and the rules a change must keep, with the tests that guard each one.
+
+Before opening a merge request, run `scripts/pre-pr.sh`: it runs every check of the pipeline
+locally, with only Docker and git. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
 
 ## Versions
 

@@ -11,6 +11,9 @@ configuration, secrets and scheduling. It follows open/gcn/go-app-template.
 The Python version (`cve_watch/`, `tests/`) stays until the Go checker has replaced it in
 production; then it goes. Do not change behaviour in one without the other until then.
 
+Before a merge request, run `scripts/pre-pr.sh` (the pipeline's gates, locally, in Docker) and follow
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Commands
 
 ```sh
@@ -21,7 +24,7 @@ go test -p 1 ./...          # what CI runs (no -race: CI builds with CGO_ENABLED
 #   docker run -d --name pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:17-alpine
 GOWEB_TEST_POSTGRES='postgres://postgres@127.0.0.1:55432/postgres?sslmode=disable' GOWEB_TEST_BACKEND=postgres go test -p 1 ./...
 go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 && "$(go env GOPATH)/bin/govulncheck" ./...
-~/storage/bin/sec-check .   # the CI security gates, locally
+scripts/pre-pr.sh           # every CI gate, locally (Docker only); --quick while iterating
 go run . -c config.toml --dry-run --since 30d      # real sources, sends nothing, writes nothing
 go run . config check config.example.yaml          # validate a config file (YAML or TOML)
 # the panel on :8080 with a local account (see rastreia.env.example):
