@@ -46,6 +46,7 @@ the same thing.
 | `worker.go` | `rastreia worker`: goweb's `jobs.Runner` with rastreia's jobs (check, summary, tests, import) |
 | `report.go`, `internal/store/report.go` | sending to a central platform (decision 0012): `vigia_central`, the worker's goweb `report.Reporter`, `report-all`; `Record` queues each critical finding in its transaction. Never through notify (`TestReportingNeverAlerts`); only the Go version sends |
 | `api.go` | the API's reads `/api/v1` (findings, pending, products, health, cve, config) on goweb's `api.Router` behind `RequireToken`; `rastreia token ...` is in `main.go` |
+| `apidocs_test.go` | `/api-docs`, the menu's API page: goweb `apidocs` (`handleAPIDocs` in `server.go`), people's own read tokens (goweb 0014) |
 | `api_write.go` | the API's writes (decision 0011): products (POST, PUT, DELETE; `products:write`) and "check now" (`checks:write`) behind goweb's `RequireScope`; 409 `managed_by_file` for the file's products |
 | `openapi.yaml` | the API's contract (OpenAPI 3.1), embedded and served at `/api/v1/openapi.json`; `TestAPIContract` holds it against the routes: change both together |
 | `products.go` | the products pages: list, form (validation, CPE search, Test), pause/delete of web products |

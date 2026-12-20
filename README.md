@@ -310,7 +310,11 @@ or it lists one that does not exist.
 
 ### Make a token
 
-On the host, in the panel's container (the tokens live in `CVE_WATCH_DATA`, next to the accounts):
+Signed in, open **API** in the menu (`/api-docs`): name the token, pick 1, 7 or 30 days and copy
+it (it shows once); your tokens are listed there and you revoke them there. Those read only
+(goweb decision 0014). The page also documents every route, signed in or not.
+
+For a write scope, or a longer lifetime, on the host, in the panel's container (the tokens live in `CVE_WATCH_DATA`, next to the accounts):
 
 ```sh
 # prints the token once: send it straight to the vault, never to the terminal or a file

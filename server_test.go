@@ -175,7 +175,7 @@ func TestSecurityHeadersEverywhere(t *testing.T) {
 // The strict CSP only works if no page has inline scripts, styles or event handlers.
 func TestPagesHaveNothingInline(t *testing.T) {
 	ts := testServerAs(t, "gcn", "editor")
-	for _, path := range []string{"/", "/products", "/products/form", "/settings", "/settings/credentials", "/settings/notifications", "/settings/notifications/form?kind=mastodon", "/release-notes", "/nope"} {
+	for _, path := range []string{"/", "/products", "/products/form", "/settings", "/settings/credentials", "/settings/notifications", "/settings/notifications/form?kind=mastodon", "/release-notes", "/api-docs", "/nope"} {
 		_, body := get(t, ts.URL+path)
 		for _, bad := range []string{"<script>", "<style", " style=", " onclick=", " onload="} {
 			if strings.Contains(body, bad) {

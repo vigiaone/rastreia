@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/apidocs"
 	"html/template"
 	"io/fs"
 	"log"
@@ -108,6 +109,11 @@ func (s *server) routes() http.Handler {
 	mux.Handle("POST /settings/run", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleSettingsRun))))
 	mux.Handle("POST /products/state", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleProductState))))
 	mux.HandleFunc("GET /release-notes", s.handleNotes)
+	mux.HandleFunc("GET /api-docs", s.handleAPIDocs)
+	if s.auth != nil {
+		mux.Handle("POST /api-docs", s.auth.CSRF(http.HandlerFunc(s.handleAPIDocs)))
+	}
+	apidocs.Register(mux)
 	mux.Handle("GET /release-notes.json", relnotes.JSONHandler("rastreia", version, releases))
 	s.apiRoutes(mux)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -169,6 +175,7 @@ type page struct {
 	CSRF     template.HTML  // hidden field for the sign-out form
 	TZ       *time.Location // dates are shown in the schedule's zone (else CVE_WATCH_TZ)
 	Refresh  int            // seconds; reload the page (while a job runs)
+	APIPage  *apidocs.Page  // /api-docs (goweb apidocs)
 }
 
 func (s *server) newPage(w http.ResponseWriter, r *http.Request) page {
@@ -503,6 +510,32 @@ func health(runs []store.Run) []sourceHealth {
 		}
 	}
 	return out
+}
+
+// handleAPIDocs is the API page (goweb apidocs, its decision 0014): the documentation for
+// everyone and, signed in at viewer or more, the person's own read tokens. Write scopes stay
+// on the command line (rastreia token add ... --scope products:write).
+func (s *server) handleAPIDocs(w http.ResponseWriter, r *http.Request) {
+	p := s.newPage(w, r)
+	p.Nav = "api"
+	base := s.cfg.auth.BaseURL
+	o := apidocs.Options{App: "rastreia", Kicker: "rastreia", BaseURL: base, Lang: p.Lang, Lede: p.T["api_lede"],
+		Scopes: []apidocs.Def{{Name: "read", What: p.T["api_scope_read"]}, {Name: "products:write", What: p.T["api_scope_products"]}, {Name: "checks:write", What: p.T["api_scope_checks"]}},
+		Rule:   p.T["api_rule"],
+		Examples: []apidocs.Example{
+			{Title: p.T["api_ex_week"], Code: "TOKEN=cve-watch_…   # " + p.T["api_from_vault"] + "\nAPI=" + base + "/api/v1\ncurl -s -H \"Authorization: Bearer $TOKEN\" \"$API/findings?days=7\""},
+			{Title: p.T["api_ex_kev"], Code: "curl -s -H \"Authorization: Bearer $TOKEN\" \"$API/findings?kev=1&open=1\""}}}
+	var wt *auth.WebTokens
+	if s.auth != nil {
+		wt = &auth.WebTokens{Tokens: s.tokens}
+	}
+	ap, err := apidocs.New(w, r, s.auth, wt, openapiDoc, o)
+	if err != nil {
+		s.fail(w, r, "api docs", err)
+		return
+	}
+	p.APIPage = &ap
+	s.render(w, http.StatusOK, "apidocs.html", p)
 }
 
 func (s *server) handleNotes(w http.ResponseWriter, r *http.Request) {
