@@ -185,6 +185,8 @@ func main() {
 
 // users manages the panel's local accounts (CVE_WATCH_AUTH=local):
 // rastreia user add ana editor | passwd | level | disable | enable | totp-reset | delete | list
+// Deleting or disabling an account also revokes the API tokens it made on the web, and a
+// new account under an old name starts with none (goweb 0015).
 func users(args []string) int {
 	data, err := dataDir(env("CVE_WATCH_DB", "cve-watch.db"))
 	var l *auth.Local
@@ -192,7 +194,10 @@ func users(args []string) int {
 		l, err = auth.LocalFromEnv("CVE_WATCH", os.Getenv, data)
 	}
 	if err == nil {
-		err = auth.RunCLI(l.Store, args, os.Stdin, os.Stdout)
+		l.Tokens, err = apiTokens(data)
+	}
+	if err == nil {
+		err = l.CLI().Run(args, os.Stdin, os.Stdout)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

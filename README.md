@@ -292,7 +292,8 @@ The panel's variables:
 | Variable | Default | What |
 |---|---|---|
 | `CVE_WATCH_DB` | `cve-watch.db` | a `postgres://` DSN (compose sets it) or a SQLite file (development); wins over `database` in the config |
-| `CVE_WATCH_DATA` | the SQLite file's directory | where `users.json` and `tokens.json` live; required with PostgreSQL (compose: `/data`) |
+| `CVE_WATCH_DATA` | the SQLite file's directory | where `users.json`, `tokens.json` and `sessions.json` live; required with PostgreSQL (compose: `/data`) |
+| `CVE_WATCH_SESSIONS_FILE` | `$CVE_WATCH_DATA/sessions.json` | the sessions ended by sign-out, so a copied cookie stays refused after a restart |
 | `CVE_WATCH_AUTH` | `mastodon` | `local`, `mastodon` or `oidc` (step 2) |
 | `CVE_WATCH_BASE_URL` | | the panel's public address (required) |
 | `CVE_WATCH_SECRET`, `CVE_WATCH_AUTH_KEY` | | 32+ characters each, different; changing `SECRET` signs everyone out |
@@ -625,7 +626,7 @@ To move from SQLite to PostgreSQL (decision 0009): stop the worker and the panel
 table in one transaction, prints the rows read and written per table, and refuses a database that already
 has data. The SQLite file is only read: going back is starting the old image with the old settings.
 
-Back up the PostgreSQL database and `./data/rastreia` (accounts and tokens). `docker compose down -v`
+Back up the PostgreSQL database and `./data/rastreia` (accounts, tokens and ended sessions). `docker compose down -v`
 does not remove `./data`: delete it yourself to start over.
 
 ## Limitations

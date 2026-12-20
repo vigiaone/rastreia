@@ -76,6 +76,11 @@ func newServer(cfg config, tmpl *template.Template, db database) (*server, error
 	if s.auth, err = auth.New(ac); err != nil {
 		return nil, err
 	}
+	// /admin/users revokes the API tokens a local account made when it is disabled or
+	// deleted, and a new account under an old name starts with none (goweb 0015).
+	if l, ok := s.auth.Local(); ok {
+		l.Tokens = s.tokens
+	}
 	return s, nil
 }
 

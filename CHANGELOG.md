@@ -2,6 +2,19 @@
 
 All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer](https://semver.org/).
 
+## 0.23.2 — 2026-12-20
+
+### Security
+- **Signing out now ends the session on the server.** Before, sign-out only cleared the
+  cookie in your browser, and a copy of it kept working until it expired. The ended sessions
+  are kept in `sessions.json` in the data directory (`CVE_WATCH_SESSIONS_FILE` to move it), so
+  they stay ended after a restart.
+- **A local account's API tokens end with it.** Deleting or disabling an account, on
+  `/admin/users` or with `rastreia user ...`, revokes the tokens it made on the API page, and
+  a new account under an old name starts with none.
+- goweb 0.25.0: `rastreia token add` without `--days` now warns on stderr that the token never
+  ends; the token alone still goes to stdout.
+
 ## 0.23.1 — 2026-12-20
 
 ### Fixed
