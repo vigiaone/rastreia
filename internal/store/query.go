@@ -138,10 +138,38 @@ ORDER BY coalesce(n, 0) DESC, lower(name)`, fmtTime(since))
 
 // Run is one check from the run log.
 type Run struct {
-	At      time.Time
-	OK      bool
-	Errors  []string
-	Sources []string
+	At       time.Time
+	OK       bool
+	Errors   []string
+	Sources  []string
+	Matched  int
+	Critical int
+	New      int
+}
+
+// RecentRuns is the latest limit checks, newest first, with their counts.
+func (s *Store) RecentRuns(limit int) ([]Run, error) {
+	rows, err := s.db.Query(`SELECT at, ok, errors, sources, matched, critical, new FROM runs ORDER BY at DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Run
+	for rows.Next() {
+		var r Run
+		var at sql.NullString
+		var errs, srcs sql.NullString
+		var matched, critical, fresh sql.NullInt64
+		if err := rows.Scan(&at, &r.OK, &errs, &srcs, &matched, &critical, &fresh); err != nil {
+			return nil, err
+		}
+		r.At = parse(at)
+		_ = json.Unmarshal([]byte(errs.String), &r.Errors)
+		_ = json.Unmarshal([]byte(srcs.String), &r.Sources)
+		r.Matched, r.Critical, r.New = int(matched.Int64), int(critical.Int64), int(fresh.Int64)
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // Runs lists the checks since a time, newest first.

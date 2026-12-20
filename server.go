@@ -27,6 +27,7 @@ type reader interface {
 	Products(since time.Time) ([]store.ProductCount, error)
 	Runs(since time.Time) ([]store.Run, error)
 	LastCheck() (store.Run, error)
+	RecentRuns(limit int) ([]store.Run, error)
 	PendingCVEs(product, query string, limit, offset int) ([]store.PendingRow, int, error)
 	PendingRun() (time.Time, error)
 	PendingGroups(query string, top int) ([]store.PendingGroup, error)

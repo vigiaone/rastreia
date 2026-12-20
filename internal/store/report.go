@@ -9,6 +9,7 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/report"
 )
@@ -155,6 +156,51 @@ func (s *Store) queueFindings(tx rtx, ids []string) error {
 		}
 	}
 	return nil
+}
+
+// sourceName is a source as the platform takes it (nvd, kev, ghsa, debian).
+var sourceName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,15}$`)
+
+// SetRoundSchedule sets the schedule the next rounds report (the worker, before each check);
+// 0 sends no round.
+func (s *Store) SetRoundSchedule(everyHours int) { s.roundEvery = everyHours }
+
+// queueRound queues the check being recorded as the platform's round, in the same
+// transaction: every recorded check sends one, news or not, so the platform can tell a
+// rastreia that stopped from one with nothing new; a check that fails before recording sends
+// nothing, and the platform sees the silence. Errors go as a count: their text can name hosts.
+func (s *Store) queueRound(tx rtx, r roundRun) (bool, error) {
+	if !s.reporting || s.roundEvery < 1 || s.roundEvery > 24 {
+		return false, nil
+	}
+	rd := report.RastreiaRound{At: r.At.UTC().Truncate(time.Second), EveryHours: s.roundEvery, OK: r.OK,
+		Errors: min(r.Errors, 10_000), Matched: r.Matched, Critical: r.Critical, New: min(r.New, r.Critical)}
+	for _, src := range r.Sources {
+		if sourceName.MatchString(src) && len(rd.Sources) < 8 {
+			rd.Sources = append(rd.Sources, src)
+		}
+	}
+	data, err := json.Marshal(rd)
+	if err != nil {
+		return false, err
+	}
+	it := report.Item{Kind: report.KindRastreiaRound, Key: report.RastreiaRoundKey, At: rd.At, Data: data}
+	if err := it.Check(); err != nil {
+		log.Printf("report: round skipped: %v", err)
+		return false, nil
+	}
+	if err := s.rep.Enqueue(context.Background(), tx.Tx, it); err != nil {
+		return false, fmt.Errorf("queue round: %v", err)
+	}
+	return true, nil
+}
+
+// roundRun is what a round says of the check being recorded.
+type roundRun struct {
+	At                             time.Time
+	OK                             bool
+	Errors, Matched, Critical, New int
+	Sources                        []string
 }
 
 // ReportAll queues every stored finding (the first time an installation reports, or after

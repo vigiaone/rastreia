@@ -6,8 +6,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/report"
 	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
@@ -65,7 +68,8 @@ func TestReportingNeverAlerts(t *testing.T) {
 	if _, err := rep.SendOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if k := got(); len(k) != 1 || k[0] != "finding:CVE-2026-4" {
+	// the finding, and the check itself as the round (every check sends one, news or not)
+	if k := got(); len(k) != 2 || !slices.Contains(k, "finding:CVE-2026-4") || !slices.Contains(k, "round:last") {
 		t.Fatalf("platform got %v", k)
 	}
 	n, err := w.st.ReportAll(ctx)
@@ -75,7 +79,7 @@ func TestReportingNeverAlerts(t *testing.T) {
 	if _, err := rep.SendOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(got()) != 2 || *posts != 1 {
+	if len(got()) != 3 || *posts != 1 {
 		t.Fatalf("after report-all: platform %v, alerts %d", got(), *posts)
 	}
 	// another check: the finding is known, no new alert; it is queued again with its last_seen
@@ -84,6 +88,36 @@ func TestReportingNeverAlerts(t *testing.T) {
 	}
 	if *posts != 1 {
 		t.Fatalf("alerts after a second check: %d", *posts)
+	}
+}
+
+// The round says when the check ran, the schedule and how it went, never the errors' text;
+// with no schedule set (the one-off checker) a check queues no round.
+func TestRoundIsQueuedWithTheCheck(t *testing.T) {
+	w, _ := testWorker(t)
+	w.st.EnableReporting(nil)
+	ctx := context.Background()
+	if code := w.tick(ctx); code != 0 {
+		t.Fatalf("tick: %d", code)
+	}
+	var data string
+	if err := w.st.Report().DB.QueryRow(`SELECT data FROM report_queue WHERE kind = 'round'`).Scan(&data); err != nil {
+		t.Fatalf("round not queued: %v", err)
+	}
+	var rd report.RastreiaRound
+	if err := json.Unmarshal([]byte(data), &rd); err != nil || rd.At.IsZero() || rd.EveryHours != 6 || len(rd.Sources) == 0 {
+		t.Fatalf("round %v %s", err, data)
+	}
+	if strings.Contains(data, "http") {
+		t.Errorf("error text in the round: %s", data)
+	}
+	w.st.Report().DB.Exec(`DELETE FROM report_queue`)
+	w.st.SetRoundSchedule(0)
+	if err := w.st.Record(&watch.RunResult{At: time.Now(), OK: true}); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := w.st.Report().Pending(ctx); n != 0 {
+		t.Fatalf("a check with no schedule queued %d", n)
 	}
 }
 

@@ -34,6 +34,7 @@ func (s *server) apiRoutes(mux *http.ServeMux) *api.Router {
 	r.Handle("GET /pending", guard(http.HandlerFunc(s.apiPending)))
 	r.Handle("GET /products", guard(http.HandlerFunc(s.apiProducts)))
 	r.Handle("GET /health", guard(http.HandlerFunc(s.apiHealth)))
+	r.Handle("GET /runs", guard(http.HandlerFunc(s.apiRuns)))
 	r.Handle("GET /cve/{id}", guard(http.HandlerFunc(s.apiCVE)))
 	r.Handle("GET /products/{name}", guard(http.HandlerFunc(s.apiProduct)))
 	r.Handle("GET /config", guard(http.HandlerFunc(s.apiConfig)))
@@ -199,6 +200,42 @@ func (s *server) apiProducts(w http.ResponseWriter, r *http.Request) {
 		out = append(out, apiProductOf(p))
 	}
 	api.JSON(w, http.StatusOK, map[string]any{"version": version, "days": f.Days, "products": out})
+}
+
+// apiRunItem is one check of the run log. Errors is a count: the text stays on the panel.
+type apiRunItem struct {
+	At       *string  `json:"at"`
+	OK       bool     `json:"ok"`
+	Errors   int      `json:"errors"`
+	Sources  []string `json:"sources"`
+	Matched  int      `json:"matched"`
+	Critical int      `json:"critical"`
+	New      int      `json:"new"`
+}
+
+// GET /api/v1/runs?limit=: the latest checks, newest first (at most 200), and the schedule.
+func (s *server) apiRuns(w http.ResponseWriter, r *http.Request) {
+	page, err := api.ParsePage(r)
+	if err != nil || page.Offset != 0 {
+		badParameter(w, "limit 1-200 (no offset: the latest checks only)")
+		return
+	}
+	runs, err := s.db.RecentRuns(page.Limit)
+	if err != nil {
+		s.apiFail(w, "runs", err)
+		return
+	}
+	out := []apiRunItem{}
+	for _, run := range runs {
+		srcs := run.Sources
+		if srcs == nil {
+			srcs = []string{}
+		}
+		out = append(out, apiRunItem{At: api.Time(run.At), OK: run.OK, Errors: len(run.Errors), Sources: srcs,
+			Matched: run.Matched, Critical: run.Critical, New: run.New})
+	}
+	sc, _ := s.schedule()
+	api.JSON(w, http.StatusOK, map[string]any{"version": version, "every_hours": sc.EveryHours, "minute": sc.Minute, "runs": out})
 }
 
 // GET /api/v1/health: the last check, the sources over the last 24 h, the last NVD read.

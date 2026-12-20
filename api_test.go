@@ -47,7 +47,7 @@ func apiGet(t *testing.T, url, token string) (int, map[string]any) {
 
 var lastServer *server
 
-var apiPaths = []string{"/api/v1/findings", "/api/v1/pending", "/api/v1/products", "/api/v1/health", "/api/v1/cve/CVE-2026-0001", "/api/v1/nothing"}
+var apiPaths = []string{"/api/v1/findings", "/api/v1/pending", "/api/v1/products", "/api/v1/health", "/api/v1/runs", "/api/v1/cve/CVE-2026-0001", "/api/v1/nothing"}
 
 // Every API route needs a token or a session; without one it is a JSON 401, never a
 // redirect to the sign-in page.
@@ -112,6 +112,21 @@ func TestAPIReads(t *testing.T) {
 	}
 	if code, v = apiGet(t, ts.URL+"/api/v1/health", tok); code != 200 || v["last_check"] == nil {
 		t.Fatalf("health: %v", v)
+	}
+	// the run log, newest first, errors as a count, with the schedule
+	if err := lastDB.Record(&watch.RunResult{At: now.Add(time.Minute), OK: false, Errors: []string{"nvd: HTTP 503 from https://x"}, Sources: []string{"nvd", "kev"}, Matched: 4}); err != nil {
+		t.Fatal(err)
+	}
+	code, v = apiGet(t, ts.URL+"/api/v1/runs?limit=1", tok)
+	rs, _ := v["runs"].([]any)
+	if code != 200 || len(rs) != 1 || v["every_hours"] == nil {
+		t.Fatalf("runs: %d %v", code, v)
+	}
+	if r := rs[0].(map[string]any); r["ok"] != false || r["errors"] != 1.0 || r["matched"] != 4.0 || len(r["sources"].([]any)) != 2 {
+		t.Fatalf("run: %v", r)
+	}
+	if code, _ = apiGet(t, ts.URL+"/api/v1/runs?offset=1", tok); code != 400 {
+		t.Fatalf("runs with an offset: %d", code)
 	}
 	if code, v = apiGet(t, ts.URL+"/api/v1/cve/cve-2026-123007", tok); code != 200 || v["pending"] == nil || v["id"] != "CVE-2026-123007" {
 		t.Fatalf("cve (pending, lower case id): %d %v", code, v)

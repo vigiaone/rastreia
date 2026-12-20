@@ -2,6 +2,18 @@
 
 All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer](https://semver.org/).
 
+## 0.23.0 — 2026-12-20
+
+### Added
+- **The round to vigia after every check** (goweb 0.24.0, kind `round`): when it ran, the
+  schedule, whether it went well, the error count (never the text), the sources asked and the
+  counts, queued in the same transaction that records the check. vigia now shows rastreia's
+  schedule and notices when the checks stop; before, rastreia only sent news, so a stopped
+  worker looked active. A check that fails before recording sends nothing.
+- **API: `GET /api/v1/runs?limit=`**, the latest checks from the run log, newest first (at most
+  200), with the schedule (`every_hours`, `minute`); errors as a count, the text stays on the
+  panel.
+
 ## 0.22.1 — 2026-12-20
 
 ### Changed

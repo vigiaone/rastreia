@@ -254,6 +254,7 @@ func (w *worker) check(_ *store.Job, sc watch.Schedule, buf io.Writer) int {
 		mute = true
 	}
 	var out bytes.Buffer
+	w.st.SetRoundSchedule(sc.EveryHours) // the check's record queues the platform's round
 	code := watch.Check(cfg, w.st, watch.Options{Extra: extra, Mute: mute, Notifiers: ns}, &out, &out)
 	buf.Write(out.Bytes())
 	if code != 0 {

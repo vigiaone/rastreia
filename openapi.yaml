@@ -343,6 +343,46 @@ paths:
                             last_error: {$ref: "#/components/schemas/Time"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/runs:
+    get:
+      tags: [meta]
+      operationId: listRuns
+      summary: The latest checks, newest first, and the schedule
+      description: |
+        One item per check from the run log: when it ran, whether it went well, how many
+        failures or sources unavailable (a count; the text stays on the panel), the sources
+        asked and the counts. `every_hours` and `minute` are the schedule. No offset: the
+        latest checks only.
+      parameters:
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The latest checks.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, every_hours, minute, runs]
+                properties:
+                  version: {type: string}
+                  every_hours: {type: integer, description: A check every N hours.}
+                  minute: {type: integer, description: The checks' minute.}
+                  runs:
+                    type: array
+                    items:
+                      type: object
+                      required: [at, ok, errors, sources, matched, critical, new]
+                      properties:
+                        at: {$ref: "#/components/schemas/Time"}
+                        ok: {type: boolean}
+                        errors: {type: integer}
+                        sources: {type: array, items: {type: string}}
+                        matched: {type: integer, description: CVEs that matched a watched product.}
+                        critical: {type: integer}
+                        new: {type: integer, description: Critical findings first recorded by this check.}
+        "400": {$ref: "#/components/responses/BadParameter"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "500": {$ref: "#/components/responses/Internal"}
   /api/v1/openapi.json:
     get:
       tags: [meta]

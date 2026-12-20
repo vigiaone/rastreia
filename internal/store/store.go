@@ -223,9 +223,10 @@ type Store struct {
 	*JobStore
 	*CredStore
 	*ChannelStore
-	rep       *report.Store // the queue to a central platform (report.go)
-	reporting bool
-	kick      func()
+	rep        *report.Store // the queue to a central platform (report.go)
+	reporting  bool
+	roundEvery int // the schedule a round reports (SetRoundSchedule); 0 = no round
+	kick       func()
 }
 
 // Open opens (and, unless readOnly, creates and migrates) the database: target is a
@@ -456,10 +457,15 @@ ON CONFLICT(id) DO UPDATE SET
 	if err := s.queueFindings(tx, ids); err != nil {
 		return err
 	}
+	queued, err := s.queueRound(tx, roundRun{At: r.At, OK: r.OK, Errors: len(r.Errors), Sources: r.Sources,
+		Matched: r.Matched, Critical: len(r.Critical), New: len(r.Marked)})
+	if err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	if len(ids) > 0 {
+	if len(ids) > 0 || queued {
 		s.kicked()
 	}
 	return nil
