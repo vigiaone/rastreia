@@ -2,6 +2,21 @@
 
 All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer](https://semver.org/).
 
+## 0.23.3 — 2026-12-20
+
+### Security
+goweb 0.26.0: notification webhooks no longer follow a redirect to another host; a demoted
+local account's API tokens end.
+- **Notification channels follow a redirect only on their own host.** A Mattermost, Slack,
+  ntfy or other HTTP channel address that answered with a redirect could send the worker to
+  an internal address, replaying the message on a 307. A redirect to another host, or from
+  https to http, now fails the delivery at once (no retries).
+- **Demoting a local account revokes its API tokens**, on `/admin/users` or with
+  `rastreia user level`, not only deleting or disabling it. A token also stops working while
+  its account is below the level it had when it made the token. Tokens made before this
+  version don't record that level: a demotion done before the upgrade leaves them working
+  until they expire (`rastreia token revoke <id>`, or make them again).
+
 ## 0.23.2 — 2026-12-20
 
 ### Security
