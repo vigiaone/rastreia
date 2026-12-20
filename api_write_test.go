@@ -162,15 +162,17 @@ func TestAPIProductValidation(t *testing.T) {
 	for body, want := range map[string]string{
 		`{"name":"X","keywords":["x"],"owner":"me"}`: "bad_parameter", // unknown field
 		`{"name":"X","keywords":["x"]}{"name":"Y"}`:  "bad_parameter", // two objects
-		`not json`:                             "bad_parameter",
-		`{"name":"","keywords":["x"]}`:         `"field":"name"`,
-		`{"name":"X"}`:                         `"code":"nothing"`,
-		`{"name":"X","kev":["("]}`:             `"code":"regex"`,
-		`{"name":"X","cpes":["nope"]}`:         `"code":"cpe"`,
-		`{"name":"X","github_repos":["a b"]}`:  `"field":"github_repos"`,
-		`{"name":"X","debian_packages":["A"]}`: `"field":"debian_packages"`,
-		`{"name":"X","keywords":[" padded"]}`:  `"code":"text"`,
-		`{"name":"X","keywords":[""]}`:         `"code":"text"`,
+		`not json`:                                "bad_parameter",
+		`{"name":"","keywords":["x"]}`:            `"field":"name"`,
+		`{"name":"X"}`:                            `"code":"nothing"`,
+		`{"name":"X","kev":["("]}`:                `"code":"regex"`,
+		`{"name":"X","cpes":["nope"]}`:            `"code":"cpe"`,
+		`{"name":"X","github_repos":["a b"]}`:     `"field":"github_repos"`,
+		`{"name":"X","github_repos":["../orgs"]}`: `"field":"github_repos"`,
+		`{"name":"X","github_repos":["a/."]}`:     `"field":"github_repos"`,
+		`{"name":"X","debian_packages":["A"]}`:    `"field":"debian_packages"`,
+		`{"name":"X","keywords":[" padded"]}`:     `"code":"text"`,
+		`{"name":"X","keywords":[""]}`:            `"code":"text"`,
 	} {
 		code, v := apiDo(t, "POST", base, tok, body, false)
 		if (code != 400 && code != 422) || !strings.Contains(asText(v), want) {

@@ -414,6 +414,23 @@ var patchedJunk = regexp.MustCompile(`[<>=v\s]`)
 // ghsaRepo is a GitHub owner/repo; anything else would change the API path.
 var ghsaRepo = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
+// GitHubRepo says repo is owner/repo: one slash, and neither part "." or "..", which the
+// API host would resolve (`../orgs` reaches /orgs with the token). The panel and the API
+// use it too, so a stored product never holds one.
+func GitHubRepo(repo string) bool {
+	if !ghsaRepo.MatchString(repo) {
+		return false
+	}
+	owner, name, _ := strings.Cut(repo, "/")
+	return owner != "." && owner != ".." && name != "." && name != ".."
+}
+
+// ghsaPath is owner/repo with each part escaped for the URL path.
+func ghsaPath(repo string) string {
+	owner, name, _ := strings.Cut(repo, "/")
+	return url.PathEscape(owner) + "/" + url.PathEscape(name)
+}
+
 func fetchGHSA(products []*Product, since time.Time, cfg Table) ([]*Finding, error) {
 	headers := map[string]string{"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
 	tok, given := cfg[keyField].(string)
@@ -426,11 +443,11 @@ func fetchGHSA(products []*Product, since time.Time, cfg Table) ([]*Finding, err
 	var findings []*Finding
 	for _, p := range products {
 		for _, repo := range p.GitHubRepos {
-			if !ghsaRepo.MatchString(repo) {
+			if !GitHubRepo(repo) {
 				return nil, fmt.Errorf("product %q: github repo must be owner/repo, got %q", p.Name, repo)
 			}
 			var advs []ghsaAdvisory
-			if err := getJSON(fmt.Sprintf(cfg.Str("url", ghsaAPI), repo), req{ctx: ctxOf(cfg), headers: headers}, &advs); err != nil {
+			if err := getJSON(fmt.Sprintf(cfg.Str("url", ghsaAPI), ghsaPath(repo)), req{ctx: ctxOf(cfg), headers: headers}, &advs); err != nil {
 				return nil, err
 			}
 			for _, a := range advs {

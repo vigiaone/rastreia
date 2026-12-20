@@ -59,7 +59,7 @@ func (c *Config) WithCredentials(creds map[string]string) (*Config, map[string]s
 // GitHub it also reads the token's scopes: any scope is refused (the sources only read
 // public advisories, and a token with scopes is a risk if it leaks).
 func CheckCredential(ctx context.Context, service, secret string, cfg *Config) (bool, string) {
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := newClient(20 * time.Second) // never follows a redirect to another host with the key
 	var r *http.Request
 	switch service {
 	case "nvd":

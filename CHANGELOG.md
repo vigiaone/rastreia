@@ -2,6 +2,25 @@
 
 All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer](https://semver.org/).
 
+## 0.23.1 — 2026-12-20
+
+### Fixed
+- **The Debian tracker no longer runs the worker out of memory.** The tracker is about
+  100 MB of JSON, and reading it whole took about 247 MiB, close to the worker's 256 MiB limit;
+  the worker could die before sending and recording a check's alerts, and again on every
+  retry. It is now read as it arrives, keeping only the packages and CVEs of your findings
+  (a few MB). The download is still capped (now 256 MiB) and timed out, and if the tracker
+  fails, alerts go out and are recorded without the Debian line, as before.
+- **Credentials never follow a redirect to another site.** A source that redirected to
+  another host (or from https to http) would have received the NVD API key there. Such a
+  redirect is now refused, with an error naming both hosts; no source we read does this.
+  Redirects on the same host (GitHub's renamed repositories) still work. The credential test
+  on Settings follows the same rule.
+- **GitHub repositories named `.` or `..` are refused.** `../orgs` was accepted as
+  owner/repo on the panel and through the API, and a check sent the GitHub token to another
+  API path with it. The panel and the API now refuse it, a check stops on one from the config
+  file, and each part is escaped in the request.
+
 ## 0.23.0 — 2026-12-20
 
 ### Added

@@ -141,7 +141,7 @@ func checkProduct(p *watch.Product, note string) []fieldErr {
 	}
 	check("cpes", p.CPEs, cpeRe.MatchString, "e_cpe")
 	check("keywords", p.Keywords, nil, "e_text")
-	check("repos", p.GitHubRepos, repoRe.MatchString, "e_repo")
+	check("repos", p.GitHubRepos, func(v string) bool { return repoRe.MatchString(v) && watch.GitHubRepo(v) }, "e_repo")
 	check("debian", p.DebianPackages, debianRe.MatchString, "e_debian")
 	check("cna", p.CNA, cnaRe.MatchString, "e_cna")
 	compiles := func(v string) bool { _, err := watch.CompilePattern(v); return err == nil }
