@@ -45,7 +45,7 @@ var templateFS embed.FS
 var assetFS embed.FS
 
 // config holds the web server's settings. All of them come from CVE_WATCH_* environment
-// variables (see .env.example); the checker reads config.toml instead.
+// variables (see rastreia.env.example); the checker reads config.toml instead.
 type config struct {
 	listen string         // address to listen on, host:port; ":8080" listens on every address
 	lang   string         // language when the browser asks for neither pt nor en

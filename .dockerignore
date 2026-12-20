@@ -1,0 +1,6 @@
+# kept out of the build context: compose's data and settings (README > Install)
+.git
+data/
+config/
+.env
+*.env

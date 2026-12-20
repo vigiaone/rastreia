@@ -14,7 +14,7 @@ first_run_days: 30
 # Optional but recommended: every real run pings this URL (Uptime Kuma push monitor or anything
 # accepting ?status=up|down&msg=), so you notice when the watcher stops running or a source breaks.
 heartbeat:
-  url_env: CVEWATCH_KUMA_PUSH_URL
+  url_env: CVEWATCH_HEARTBEAT_URL
 
 # Optional: send the findings to a central platform (vigia.one or one of your own). The
 # worker sends; the token is named by a variable starting with VIGIA_CENTRAL_.

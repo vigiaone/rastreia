@@ -1,10 +1,41 @@
 # rastreia
 
+Tells you when a **critical vulnerability** shows up in the software you actually run, and stays
+quiet the rest of the time. It reads trusted public sources every few hours, keeps only what is
+critical for the products you list, sends each finding **once** to Mastodon, Mattermost, Slack,
+ntfy and/or e-mail, and shows everything on a panel. The gutocarvalho.net install is
+[rastreia.gutocarvalho.net](https://rastreia.gutocarvalho.net) (sign-in only). rastreia is part
+of the **vigia** stack, next to [atualiza](https://gitlab.gutocarvalho.net/open/bolha/atualiza),
+[monitora](https://gitlab.gutocarvalho.net/open/gcn/monitora) and
+[registra](https://gitlab.gutocarvalho.net/open/bolha/registra), and can report to
+[vigia](https://gitlab.gutocarvalho.net/open/gcn/vigia), the stack's central dashboard.
+
 > Formerly **cve-watch** (renamed in 0.17.0). The settings keep the `CVE_WATCH_` prefix, the
 > default database file is still `cve-watch.db` and API tokens still read `cve-watch_<id>_<secret>`.
 
-A small watcher that tells you when a **critical vulnerability** shows up in the software
-you actually run, and stays quiet the rest of the time.
+## Contents
+
+- [How it works](#how-it-works)
+- [Sources](#sources)
+- [Notifiers](#notifiers)
+- [Install](#install)
+- [API](#api)
+- [The configuration file](#the-configuration-file)
+- [Heartbeat (optional, recommended)](#heartbeat-optional-recommended)
+- [Central platform (optional)](#central-platform-optional)
+- [Daily summary (optional)](#daily-summary-optional)
+- [Usage](#usage)
+- [Configuring products](#configuring-products)
+- [Adding a notifier](#adding-a-notifier)
+- [State](#state)
+- [Limitations](#limitations)
+- [Architecture](#architecture)
+- [Testing and security](#testing-and-security)
+- [Development](#development)
+- [Versions](#versions)
+- [License](#license)
+
+## How it works
 
 ```
 Rancher: CVE-2026-88804 (CVSS 9.4)
@@ -14,46 +45,24 @@ fix: upstream 2.15.2, 2.14.6, 2.13.10, 2.12.14, 2.11.18
 https://github.com/rancher/rancher/security/advisories/GHSA-992f-xh8r-jg2f
 ```
 
-It reads trusted public sources every few hours, keeps only what is critical for the products you list, and
-sends each finding **once** to Mastodon, Mattermost and/or e-mail.
-
 - **Critical only:** CVSS ≥ 9.0, rated CRITICAL by the vendor, or listed in the
   [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) catalog.
 - **Is there a fix?** Each alert shows the fixed upstream versions and, optionally, the Debian package status per release.
 - **When:** publication date and, for KEV entries, the date exploitation was confirmed (with "N days ago").
 - **No noise:** each vulnerability is sent once and sent again only if it gets worse (enters KEV or becomes critical).
-- **Configuration only:** products and channels live in one TOML file. Adding a product means adding a few lines, not code.
-- **One static binary:** written in Go, shipped as a distroless image. Runs from cron or a systemd timer.
-- **A panel:** `rastreia serve` shows everything found, by period (today to one year), product, KEV and fix status.
-
-> Until 0.2 rastreia (then called cve-watch) was Python (`cve_watch/`, still in the repository). 0.3 is the Go rewrite with the same
-> command line and `config.toml`; the first run imports the old `state.json`, so nothing is sent twice.
-
-## Contents
-
-- [Screenshots](#screenshots)
-- [Sources](#sources)
-- [Notifiers](#notifiers)
-- [Install](#install)
-- [Secrets](#secrets)
-- [Heartbeat (optional, recommended)](#heartbeat-optional-recommended)
-- [Daily summary (optional)](#daily-summary-optional)
-- [Usage](#usage)
-- [API (read only)](#api-read-only)
-- [Configuring products](#configuring-products)
-- [Adding a notifier](#adding-a-notifier)
-- [State](#state)
-- [Limitations](#limitations)
-- [Testing and security](#testing-and-security)
-- [License](#license)
-
-## Screenshots
+- **Configuration only:** products and channels live in one YAML file (or on the panel). Adding a product means adding a few lines, not code.
+- **Two containers:** a worker that keeps the schedule and runs the checks, and a panel
+  (`rastreia serve`) that shows everything found, by period (today to one year), product, KEV and fix status.
+  Both are one static Go binary in a distroless image, sharing a PostgreSQL database.
 
 | | |
 |---|---|
-| [![Panel](docs/screenshots/main.png)](docs/screenshots/main.png)<br>**Panel**: critical CVEs by period and product, sources' health | [![Products](docs/screenshots/products.png)](docs/screenshots/products.png)<br>**Products**: from config.toml and from the web, as examples or templates |
+| [![Panel](docs/screenshots/main.png)](docs/screenshots/main.png)<br>**Panel**: critical CVEs by period and product, sources' health | [![Products](docs/screenshots/products.png)](docs/screenshots/products.png)<br>**Products**: from the config file and from the web, as examples or templates |
 | [![Settings](docs/screenshots/settings.png)](docs/screenshots/settings.png)<br>**Settings → Schedule**: frequency, daily summary, holding alerts, check now | [![Accounts](docs/screenshots/manage-users.png)](docs/screenshots/manage-users.png)<br>**Accounts** (local sign-in, from open/gcn/goweb) |
 | [![Your account](docs/screenshots/account.png)](docs/screenshots/account.png)<br>**Your account**: password, TOTP, sign out everywhere | |
+
+> Until 0.2 rastreia (then called cve-watch) was Python (`cve_watch/`, still in the repository). 0.3 is the Go rewrite with the same
+> command line and `config.toml`; the first run imports the old `state.json`, so nothing is sent twice.
 
 ## Sources
 
@@ -96,33 +105,341 @@ with a link (NVD or the advisory); the summary is shortened so the link always f
 | `mattermost` | one incoming-webhook message per run (Slack-compatible payload) |
 | `email` | one SMTP message per run (STARTTLS on 587 or TLS on 465) |
 
+These are the config file's notifiers. The panel's Settings → Notifications adds channels of the
+same kinds plus Slack, ntfy and others (see [Notification channels](#notification-channels)).
 Notifiers are independent: one failing does not block the others. If **all** of them fail, findings are not
 marked as sent and the next run retries.
 
 ## Install
 
-### Docker image
+rastreia runs on any host with Docker. [`docker-compose.yml`](docker-compose.yml) brings everything
+it needs: PostgreSQL, the panel and the worker. Set aside half an hour; most of it is getting the
+tokens in step 3.
 
-Public: pulling needs no account. The image is
-[`registry.gutocarvalho.net/images/rastreia`](https://gitlab.gutocarvalho.net/images/rastreia/container_registry).
-Each build is tagged `X.Y.Z-BUILD` (immutable: pin this one), `X.Y.Z` and `latest`; the
-versions are in the [CHANGELOG](CHANGELOG.md).
+### 1. What you need
+
+- **One address behind HTTPS** for the panel (e.g. `rastreia.example.org`), from your reverse
+  proxy. The sign-in cookie needs HTTPS. The worker has no port.
+- **A way to sign in** (step 2), one of:
+  - a Mastodon instance where you can make an app (any account can; an admin assigns the roles),
+  - an OpenID Connect provider (Keycloak, Zitadel, Authentik...),
+  - or rastreia's own local accounts, with nothing outside.
+- **Somewhere to send alerts** (step 3), any of: a Mastodon bot account, a Mattermost or Slack
+  incoming webhook, an SMTP account, an ntfy topic.
+- Optional, free: an [NVD API key](https://nvd.nist.gov/developers/request-an-api-key) (a check
+  drops from ~6 min to ~1 min) and a GitHub token. Nothing in rastreia is paid.
 
 ```sh
-docker pull registry.gutocarvalho.net/images/rastreia:latest
+git clone https://gitlab.gutocarvalho.net/open/gcn/rastreia.git && cd rastreia
+cp .env.example .env                    # passwords, image, host port: read by docker compose
+cp rastreia.env.example rastreia.env    # the panel: sign-in and address (step 2)
+cp worker.env.example worker.env        # the worker: its key and the secrets (step 3)
+mkdir -p config && cp config.example.yaml config/rastreia.yaml   # products, sources, notifiers
 ```
 
-With Docker (the image is `registry.gutocarvalho.net/images/rastreia`; pin an `X.Y.Z-BUILD` tag):
+Fill `.env`: each password with `openssl rand -hex 24`. In `rastreia.env`, set
+`CVE_WATCH_BASE_URL` to the panel's address and `CVE_WATCH_SECRET` and `CVE_WATCH_AUTH_KEY` to two
+different values from `openssl rand -hex 32`. In `config/rastreia.yaml`, list your products (see
+[Configuring products](#configuring-products)); the example watches a typical Linux and
+Kubernetes stack. Its Mastodon notifier is on and points at `mastodon.example`: fill it in
+(step 3) or set its `enabled: false`.
+
+### 2. Sign-in: local accounts, Mastodon or OIDC
+
+Every page needs a signed-in person. Each one gets one of three levels:
+
+| Level | Can |
+|---|---|
+| viewer | see the panel, the products, the settings and the API page; make their own read tokens |
+| editor | also add, change and pause products on the web, and "check now" |
+| admin | also change the schedule, the notification channels, the saved credentials and (local) the accounts |
+
+Pick one provider with `CVE_WATCH_AUTH` in `rastreia.env`.
+
+**a. Local accounts** (`CVE_WATCH_AUTH=local`, the example's default). rastreia keeps the accounts
+in `/data/users.json`. Administrators must set up TOTP at their first sign-in
+(`CVE_WATCH_TOTP_LEVEL` changes who needs it). You make the first administrator after step 4.
+
+**b. Mastodon** (`CVE_WATCH_AUTH=mastodon`). People sign in with their account on an instance, and
+their role on it gives the level.
+1. Roles: in *Administration → Roles* on the instance, see the names of the roles that should get
+   in (e.g. Owner, Admin, Moderator), spelled exactly as the instance spells them. Accounts whose
+   role is not listed can't sign in, and that includes every account with no role: to let
+   ordinary members see the panel, give them a role on the instance and list it. No role needs any permission: rastreia only reads the account's role.
+2. The sign-in app. Register it once (the answer has `client_id` and `client_secret`). It asks for
+   `profile` only, and rastreia revokes the token as soon as it has read the role:
+
+```sh
+curl -F client_name=rastreia -F scopes=profile \
+  -F redirect_uris=https://rastreia.example.org/auth/callback \
+  https://example.social/api/v1/apps
+```
+
+3. In `rastreia.env`:
+
+```sh
+CVE_WATCH_AUTH=mastodon
+CVE_WATCH_INSTANCE=https://example.social
+CVE_WATCH_CLIENT_ID=...
+CVE_WATCH_CLIENT_SECRET=...
+CVE_WATCH_ROLES=Owner=admin,Admin=admin,Moderator=editor   # a bare name is a viewer
+```
+
+**c. OpenID Connect** (`CVE_WATCH_AUTH=oidc`). In your provider, make a confidential web client with
+the redirect URI `https://rastreia.example.org/auth/callback` and a claim with the person's groups
+(default `groups`). Then set `CVE_WATCH_OIDC_ISSUER`, `CVE_WATCH_CLIENT_ID`, `CVE_WATCH_CLIENT_SECRET`,
+`CVE_WATCH_ROLES` (group names this time) and, if the provider needs it to send the groups,
+`CVE_WATCH_OIDC_SCOPES="openid profile groups"`. Test the client by signing in after step 4.
+
+Sign-in comes from [open/gcn/goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb), the same as
+the rest of the stack; its README has every option.
+
+### 3. Sources and alert channels
+
+None of these is required for the stack to start; without any channel rastreia records findings
+and shows them on the panel, but tells no one. The config file never holds a secret: each setting
+that needs one ends in `_env` and names a variable, and the values go in `worker.env`, which only
+the worker reads:
+
+```yaml
+notifiers:
+  mastodon:
+    token_env: CVEWATCH_MASTODON_TOKEN   # "read the token from $CVEWATCH_MASTODON_TOKEN"
+```
+
+| Variable (the example's name) | Account | Scopes | For | Required |
+|---|---|---|---|---|
+| `CVE_WATCH_WORKER_KEY` | none: `openssl rand -hex 32` | | seals what admins save on the panel (credentials, channels); without it nothing can be saved there | recommended |
+| `NVD_API_KEY` | your e-mail on [NVD's form](https://nvd.nist.gov/developers/request-an-api-key) | | NVD's rate limit (a check takes ~1 min instead of ~6) | recommended |
+| `GITHUB_TOKEN` | any GitHub account | **none**: a classic token with no scopes, or a fine-grained one with public repositories read-only | GitHub's rate limit for the advisories; a token with any scope fails the panel's test | optional |
+| `CVEWATCH_MASTODON_TOKEN` | a bot account on any Mastodon instance (no role needed): *Preferences → Development → New application*, then "Your access token" | `write:statuses` | `mastodon` alerts, a DM to `mention` by default | for `mastodon` |
+| `CVEWATCH_MATTERMOST_WEBHOOK` | Mattermost: *Integrations → Incoming webhooks* (Slack's work too) | | `mattermost` alerts in a channel | for `mattermost` |
+| `CVEWATCH_SMTP_PASSWORD` | the sending mailbox | | `email` alerts | for `email` |
+| `CVEWATCH_HEARTBEAT_URL` | a push monitor (Uptime Kuma or anything taking `?status=up\|down&msg=`) | | says every run went well, or why not | optional |
+| `VIGIA_CENTRAL_TOKEN` | the central platform, for this install | | [Central platform](#central-platform-optional) | optional |
+
+The names are yours: the config names them, and `worker.env` holds the values. Turn on the
+notifiers you use in `config/rastreia.yaml` (the example has Mastodon on, pointing at
+`mastodon.example`: change it or set `enabled: false`). Credentials and channels can also be
+added later on the panel (Settings → Credentials and Notifications).
+
+**Test each token** before going on:
+
+```sh
+# NVD: 200 (a wrong key is refused)
+curl -s -o /dev/null -w '%{http_code}\n' -H "apiKey: $NVD_API_KEY" \
+  'https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=CVE-2021-44228'
+# GitHub: 200 with "limit": 5000, and the x-oauth-scopes header empty or absent
+curl -si -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/rate_limit | grep -iE '^x-oauth-scopes|"limit"' | head -2
+# Mastodon bot: 200 and the bot account
+curl -s -H "Authorization: Bearer $CVEWATCH_MASTODON_TOKEN" https://example.social/api/v1/accounts/verify_credentials
+# Mattermost: "ok", and a message in the channel
+curl -s -H 'Content-Type: application/json' -d '{"text": "rastreia test"}' "$CVEWATCH_MATTERMOST_WEBHOOK"
+# heartbeat: the monitor turns green
+curl -s "$CVEWATCH_HEARTBEAT_URL?status=up&msg=test"
+```
+
+After step 4, `docker compose run --rm worker -c /etc/rastreia/rastreia.yaml --test-notifiers`
+sends a fake alert through every enabled notifier.
+
+### 4. Start
+
+First PostgreSQL, then one check with `--init`: it records what is critical today **without
+alerting**. Skip it and the worker's first check sends every critical finding of the last 30 days
+(`first_run_days`). It reads every source, so it takes a few minutes (more without an NVD key):
+
+```sh
+docker compose up -d postgres
+docker compose run --rm worker -c /etc/rastreia/rastreia.yaml --init
+docker compose up -d
+docker compose logs rastreia worker   # "rastreia X listening on :8080" and "rastreia X worker started"
+curl -s http://127.0.0.1:8080/healthz # ok
+```
+
+PostgreSQL creates rastreia's role and database on its first boot, and rastreia makes its tables at
+start. Point your reverse proxy at `127.0.0.1:8080` (`RASTREIA_PORT` in `.env` changes it) for
+`CVE_WATCH_BASE_URL`, and set `CVE_WATCH_TRUSTED_PROXIES` to the proxy's address. Then:
+
+1. With local accounts, make the first administrator. It prints a password once; change it at the
+   first sign-in, where TOTP is set up too:
+
+   ```sh
+   docker compose exec rastreia /rastreia user add ana admin
+   ```
+
+2. Sign in. The panel lists the products; Settings → Schedule shows the worker's pulse and the
+   next check (every 6 h at minute 17 until you change it).
+3. Make an API token on **API** in the menu (`/api-docs`); see [API](#api).
+
+### Upgrading
+
+Read the [CHANGELOG](CHANGELOG.md), set `RASTREIA_IMAGE` in `.env` to the new release
+(`registry.gutocarvalho.net/images/rastreia:X.Y.Z-BUILD`) and run `docker compose up -d`. rastreia
+migrates its own tables at start (the panel and the worker can start together: migrations take a
+lock). The compose file's default is `latest`; pin the immutable `X.Y.Z-BUILD` in production.
+
+### Settings
+
+- [`rastreia.env.example`](rastreia.env.example): the panel's settings, each one commented.
+- [`worker.env.example`](worker.env.example): the worker's key and the secrets the config names.
+- [`.env.example`](.env.example): the database passwords, the image and the host port, read by
+  `docker-compose.yml`, which builds `CVE_WATCH_DB` from them.
+- [`config.example.yaml`](config.example.yaml): products, sources, notifiers, heartbeat, daily
+  summary; see [The configuration file](#the-configuration-file).
+
+The panel's variables:
+
+| Variable | Default | What |
+|---|---|---|
+| `CVE_WATCH_DB` | `cve-watch.db` | a `postgres://` DSN (compose sets it) or a SQLite file (development); wins over `database` in the config |
+| `CVE_WATCH_DATA` | the SQLite file's directory | where `users.json` and `tokens.json` live; required with PostgreSQL (compose: `/data`) |
+| `CVE_WATCH_AUTH` | `mastodon` | `local`, `mastodon` or `oidc` (step 2) |
+| `CVE_WATCH_BASE_URL` | | the panel's public address (required) |
+| `CVE_WATCH_SECRET`, `CVE_WATCH_AUTH_KEY` | | 32+ characters each, different; changing `SECRET` signs everyone out |
+| `CVE_WATCH_ROLES` | | mastodon and oidc: `Name=admin,Name=editor,Name` |
+| `CVE_WATCH_INSTANCE`, `CVE_WATCH_OIDC_ISSUER`, `CVE_WATCH_CLIENT_ID`, `CVE_WATCH_CLIENT_SECRET` | | the provider (step 2) |
+| `CVE_WATCH_TOTP_LEVEL` | `admin` | local: who must use TOTP, `viewer`, `editor`, `admin` or `off` |
+| `CVE_WATCH_TRUSTED_PROXIES` | | the reverse proxy's address, so rate limits see the real client |
+| `CVE_WATCH_LISTEN` | `:8080` | address inside the container; the healthcheck follows it |
+| `CVE_WATCH_TZ` | `UTC` | dates on the pages and where "today" starts |
+| `CVE_WATCH_LANG` | `en` | when the browser asks for neither `pt` nor `en` |
+| `CVE_WATCH_NVD_API_KEY`, `CVE_WATCH_GITHUB_TOKEN` | | optional, for the products page's Test button |
+| `CVE_WATCH_FAMILY` | `gcn` | the look: `gcn` (red) or `bolha` (yellow), see [VISUAL.md](VISUAL.md) |
+
+The worker reads `CVE_WATCH_DB`, `CVE_WATCH_WORKER_KEY` and the variables its config names
+(step 3).
+
+### Other ways to run
+
+**One-shot, with Docker.** Without the worker, from cron or a systemd timer, on a SQLite file
+(the image is public: pulling needs no account):
 
 ```sh
 mkdir -p /srv/rastreia && chown 65532 /srv/rastreia
-curl -o /srv/rastreia/rastreia.yaml https://gitlab.gutocarvalho.net/open/gcn/rastreia/-/raw/main/config.example.yaml
-# edit it: products, notifiers, and database: /data/cve-watch.db
-docker run --rm --env-file /etc/rastreia/secrets.env -v /srv/rastreia:/data \
-  registry.gutocarvalho.net/images/rastreia:<X.Y.Z-BUILD> -c /data/rastreia.yaml --dry-run --since 30d
+cp config.example.yaml /srv/rastreia/rastreia.yaml   # set database: /data/cve-watch.db
+docker run --rm --env-file worker.env -v /srv/rastreia:/data \
+  registry.gutocarvalho.net/images/rastreia:X.Y.Z-BUILD -c /data/rastreia.yaml --dry-run --since 30d
 ```
 
-From source (Go 1.26+): `go build -o rastreia .`
+With the worker up, use the one-shot only with `--dry-run` (two fetchers could send the same alert
+twice).
+
+**Kubernetes.** Two Deployments from the same image: `serve` (one port, 8080, behind your
+ingress, a volume for `CVE_WATCH_DATA`) and `worker -c /etc/rastreia/rastreia.yaml` (no port, the
+config in a ConfigMap mounted as a directory), the secrets in two Secrets through `envFrom` (the
+worker's never given to the panel), and a PostgreSQL you provide.
+
+**From source** (Go 1.26+): `go build -o rastreia .`, then `rastreia serve` and
+`rastreia worker -c rastreia.yaml` with the same variables.
+
+## API
+
+The panel's data as JSON, for scripts and agents, and a few writes (decision 0011): products made
+outside the config file, and "check now". Everything is under `/api/v1` on the panel's own
+address, on goweb's API standard (its `api` package and decision 0009), shared with the rest of
+the stack. **The contract is [`openapi.yaml`](openapi.yaml)** (OpenAPI 3.1), served at
+`/api/v1/openapi.json`; a test fails if a route is missing from it or it lists one that does not
+exist.
+
+### Getting a token
+
+Open **API** in the menu (`/api-docs`). The page documents every route from the contract, always,
+signed in or not. Signed in, the same page makes a token (`cve-watch_...`, with a name you pick),
+for 1, 7 or 30 days, shows it once, and lists and revokes your own tokens. Send it as
+`Authorization: Bearer cve-watch_...`. A signed-in browser session also reads the API (so the URLs
+open in a browser), but **never writes**.
+
+There are two kinds of token:
+- **Personal**: made on `/api-docs`, read only, as the person who made it (goweb decision 0014).
+- **Service**: made on the server, one per consumer (a script, Terraform, an MCP server). It can
+  hold write scopes and last longer, and shows as `token:<name>` on what it changes. It prints
+  once: send it straight to your vault, never to the terminal or a file. The file keeps only a
+  hash, so a lost token is revoked and made again, never recovered. Without `--days` it never
+  expires.
+
+```sh
+# read only
+docker compose exec -T rastreia /rastreia token add reports --days 365 --by ana | your-vault-cli store RASTREIA_TOKEN
+# also writes: name every scope, read included (a token with scopes reads only if it holds read)
+docker compose exec -T rastreia /rastreia token add terraform --days 90 --by ana \
+  --scope read --scope products:write --scope checks:write | your-vault-cli store RASTREIA_TF_TOKEN
+docker compose exec rastreia /rastreia token list          # id, name, scopes, created, expires, last used
+docker compose exec rastreia /rastreia token revoke <id>   # stops working at once
+```
+
+| Scope | Lets the token |
+|---|---|
+| `read` (every token without scopes, and personal ones) | read every route below |
+| `products:write` | add, change and remove products made on the web (never the config file's) |
+| `checks:write` | queue a check now |
+
+### Endpoints
+
+| | |
+|---|---|
+| `GET /api/v1/openapi.json` | The contract (OpenAPI 3.1), public; `/api-docs` shows it for people |
+| `GET /api/v1/health` | Health in goweb's common format (`app`, `version`, `status` ok/degraded/down, `checks`: `last_check`, `source:<name>`), plus the last check, each source over the last 24 h and the last NVD read |
+| `GET /api/v1/findings?days=30&product=&q=&kev=1&open=1` | Critical findings: id, product, summary, score, KEV, fixed versions, Debian status, sources, links, dates, why it was sent |
+| `GET /api/v1/pending?product=&q=` | CVEs NVD has not analysed yet, highest publisher score first, with the count per product and when NVD was last read |
+| `GET /api/v1/cve/{id}` | One CVE (or GHSA): its finding and/or its pending entry; 404 when rastreia has neither |
+| `GET /api/v1/products?days=30` | Every watched product: origin (file or web), paused, how it is searched, findings in the window |
+| `GET /api/v1/products/{name}` | One product, every field (name URL-encoded: `QEMU%20%2F%20KVM`; case does not matter) |
+| `POST /api/v1/products` | `products:write`. Add a product (201); stored as "web", by `token:<name>`; its first check records, does not alert |
+| `PUT /api/v1/products/{name}` | `products:write`. Replace a web product's settings, `paused` included (200); the name does not change |
+| `DELETE /api/v1/products/{name}` | `products:write`. Remove a web product (204); its findings stay |
+| `POST /api/v1/checks` | `checks:write`. Queue a check now (202); the worker runs it, one at a time |
+| `GET /api/v1/runs?limit=` | The latest checks, newest first (when, ok, error count, sources, counts), and the schedule |
+| `GET /api/v1/config` | The config file as the worker last saw it: format, products, when it was read, the last refusal |
+
+Product bodies are one JSON object with known fields only (`name`, `note`, `paused`, `cpes`,
+`keywords`, `github_repos`, `kev`, `include`, `exclude`, `debian_packages`, `cna`), checked by the
+panel's rules. Lists take `limit` (1 to 200, default 50) and `offset`, and say the `total`; `days`
+is 1 to 365 (default 30). Times are RFC 3339 in UTC (`null` when unknown). Text from the sources
+is JSON-escaped data. Answers are never cached (`no-store`).
+
+### Errors
+
+Errors come as `{"error": "code", "message": "..."}` (goweb's standard body; programs read
+`error`, the message is for people and 401 and 403 leave it out), plus `fields` when a body is
+invalid. Successful answers carry the app's `version`. An unknown path under `/api/` answers a
+JSON 404 (405 for a wrong method).
+
+| Status | Code | |
+|---|---|---|
+| 400 | `bad_parameter`, `bad_id` | A query parameter out of range, a body that is not a JSON product, an id that is not a CVE or GHSA |
+| 401 | `unauthorized` | No token, or a bad, expired or revoked one |
+| 403 | `forbidden` | The token lacks the route's scope, or a browser session tried to write |
+| 404 | `not_found` | No such CVE, product or route |
+| 405 | `method_not_allowed` | The route exists with another method |
+| 409 | `managed_by_file` | The product comes from the config file: change it there |
+| 409 | `name_taken` | A web product with that name already exists |
+| 409 | `already_queued` | A check asked for by hand is already waiting or running |
+| 422 | `invalid` | The body parsed but a field is wrong; `fields` says which |
+| 429 | `too_many_attempts` | Too many bad tokens from one address |
+| 500 | `internal` | Something failed on the server (the log says what); try again |
+| 503 | `unavailable` | The tokens file can't be read; try again |
+
+Behind a proxy, set `CVE_WATCH_TRUSTED_PROXIES` so the bad-token limit counts each client, not the
+proxy.
+
+### Examples
+
+```sh
+TOKEN=cve-watch_...         # from /api-docs, kept in your vault
+API=https://rastreia.example.org/api/v1
+
+curl -s -H "Authorization: Bearer $TOKEN" "$API/findings?days=7"
+curl -s -H "Authorization: Bearer $TOKEN" "$API/pending?product=nginx"
+curl -s -H "Authorization: Bearer $TOKEN" $API/cve/CVE-2021-44228
+curl -s -H "Authorization: Bearer $TOKEN" $API/health
+
+# a product made on the web (a token with products:write)
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "Example app", "github_repos": ["example/app"], "keywords": ["example-app"]}' $API/products
+
+# check now (checks:write)
+curl -s -X POST -H "Authorization: Bearer $TOKEN" $API/checks
+```
 
 ## The configuration file
 
@@ -145,44 +462,6 @@ schedule's time zone are read at start. Write the file atomically (to a temporar
 content after an `mv`). The panel does not read the file: products from it show there after the
 next check.
 
-## Secrets
-
-Secrets never go in the configuration file. Instead, every setting that needs one ends in `_env` (`token_env`,
-`webhook_url_env`, `password_env`, `api_key_env`, `url_env`), and its value is the **name of an environment
-variable**, not the secret itself:
-
-```yaml
-notifiers:
-  mastodon:
-    token_env: CVEWATCH_MASTODON_TOKEN   # "read the token from $CVEWATCH_MASTODON_TOKEN"
-```
-
-So the file holds no secrets and can be versioned or shared safely. You only need the variables for the
-features you enable:
-
-| Variable | Needed for | How to get it |
-|---|---|---|
-| `NVD_API_KEY` | optional, strongly recommended | [request one](https://nvd.nist.gov/developers/request-an-api-key) (free). A run drops from ~6 min to ~1 min |
-| `GITHUB_TOKEN` | optional | fine-grained token, public repositories read-only, no extra permissions |
-| `CVEWATCH_MASTODON_TOKEN` | `mastodon` | Preferences → Development → New application, scope `write:statuses` only. A dedicated bot account is a good idea |
-| `CVEWATCH_MATTERMOST_WEBHOOK` | `mattermost` | Integrations → Incoming webhooks |
-| `CVEWATCH_SMTP_PASSWORD` | `email` | password of the sending account |
-| `CVEWATCH_KUMA_PUSH_URL` | optional, recommended heartbeat | push monitor URL in [Uptime Kuma](https://github.com/louislam/uptime-kuma) (or any URL accepting `?status=up\|down&msg=`) |
-
-How you set the variables is up to you. The simplest is a single `env` file next to the config, readable only
-by the user that runs rastreia (`chmod 600 env`). Use plain `KEY=value` lines, which both the shell and
-systemd's `EnvironmentFile=` understand:
-
-```sh
-NVD_API_KEY=...
-GITHUB_TOKEN=...
-CVEWATCH_MASTODON_TOKEN=...
-CVEWATCH_MATTERMOST_WEBHOOK=https://chat.example/hooks/...
-CVEWATCH_KUMA_PUSH_URL=https://kuma.example/api/push/...
-```
-
-That is all: one `rastreia.yaml` and, optionally, one `env` file.
-
 ## Heartbeat (optional, recommended)
 
 A security watcher that dies quietly can be read as "nothing critical". With a heartbeat configured, every
@@ -191,7 +470,7 @@ that is only down for now (a timeout, a network error, HTTP 429 or 5xx after eve
 the run reports `up`, names the source in the message, and searches the same window again next time; the
 worker also sends a "source unavailable" notice. Create a
 **push monitor** in Uptime Kuma with an interval a bit longer than your schedule (e.g. 7 h for a 6 h cron),
-and export its URL. Without a `[heartbeat]` section, rastreia runs without one.
+and export its URL. Without a `heartbeat` section, rastreia runs without one.
 
 ## Central platform (optional)
 
@@ -212,7 +491,7 @@ first time). A change takes effect when the worker restarts. Only the Go version
 ## Daily summary (optional)
 
 Silence is ambiguous: no alert can mean "nothing critical" or "the watcher is broken". Run
-`--daily-summary` once a day and it looks at the previous day, in the `[daily_summary]` time zone:
+`--daily-summary` once a day and it looks at the previous day, in the `daily_summary` time zone:
 
 | Previous day | Message |
 |---|---|
@@ -224,8 +503,9 @@ Silence is ambiguous: no alert can mean "nothing critical" or "the watcher is br
 Then, even on a day with alerts, how many CVEs NVD has not analysed yet were first listed that day, per
 product ("- nginx: 16", counts only), and one link to them on the panel; set `panel_url` for the link.
 
-It reads the run log that normal runs keep in the state file (last 14 days), so it fetches nothing and is
-cheap. The texts are configurable, so the summary can be in any language.
+It reads the run log that normal runs keep (last 14 days), so it fetches nothing and is
+cheap. The texts are configurable, so the summary can be in any language. With the worker, the
+summary is part of the schedule (Settings → Schedule).
 
 ## Usage
 
@@ -235,7 +515,8 @@ rastreia -c rastreia.yaml --test-notifiers        # send a fake alert through ev
 rastreia -c rastreia.yaml --init                  # first run: record current findings, send nothing
 rastreia -c rastreia.yaml                         # normal run
 rastreia -c rastreia.yaml --daily-summary         # once a day: report on yesterday (add --dry-run to print)
-rastreia serve                                  # the panel (settings from CVE_WATCH_* variables)
+rastreia worker -c rastreia.yaml                  # the schedule and the queue (replaces cron)
+rastreia serve                                    # the panel (settings from CVE_WATCH_* variables)
 ```
 
 Without `--since`, a run looks back from the previous run, with two days of overlap because NVD scores arrive
@@ -248,8 +529,9 @@ notifier failed (a source that is only unavailable for now does not count: see H
 keeps the schedule in the database, queues the due checks and the daily summary, and runs them. The
 schedule is changed on the panel (Settings → Schedule): every 1, 3, 6, 12 or 24 hours at a given
 minute, the summary hour and time zone, holding alerts for maintenance, and "check now". The first
-start writes the default (every 6 h at minute 17, summary at 10:00). See
-[`docker-compose.yml`](docker-compose.yml) and decision [0004](docs/decisions/0004-worker-and-queue.md).
+start writes the default (every 6 h at minute 17, summary at 10:00) and runs a check at once
+when none has run yet. See [`docker-compose.yml`](docker-compose.yml) and decision
+[0004](docs/decisions/0004-worker-and-queue.md).
 
 The one-shot `rastreia -c rastreia.yaml [--dry-run]` still works; with the worker up, use it only
 with `--dry-run` (two fetchers could send the same alert twice).
@@ -260,7 +542,7 @@ Settings → Notifications lists the channels alerts go to: Mastodon (a DM or po
 account), Mattermost (or a Slack-compatible incoming webhook) and e-mail. Each one picks what it
 receives (critical alerts, the daily summary, a notice when a check fails), can send a test, and
 logs every delivery. Secrets are sealed for the worker and never shown back. While no channel exists
-there, the notifiers in `config.toml` are used; "Import from the config file" turns them into channels.
+there, the notifiers in the config file are used; "Import from the config file" turns them into channels.
 Kinds are declared as data, so adding Slack, Telegram, ntfy or a signed webhook needs no new page
 (decision [0006](docs/decisions/0006-notification-channels.md)).
 
@@ -275,128 +557,37 @@ Use a GitHub token with no scopes: one with any scope fails the test. Decision
 
 ### Panel
 
-`rastreia serve` reads the same SQLite file and serves a read-only panel in Portuguese and English: findings
+`rastreia serve` reads the same database and serves a panel in Portuguese and English: findings
 by period (today, 7 and 30 days, 6 months, 1 year), per product, with KEV, fix and Debian status, the health
 of each source and, at the end, the CVEs NVD has not analysed yet, grouped by product (10 each; the product
-filter shows all of them, 25 a page). Settings are in [`.env.example`](.env.example) and a compose file in
-[`docker-compose.yml`](docker-compose.yml).
+filter shows all of them, 25 a page).
 
 **Products on the web.** Editors and administrators add products on `/products` instead of editing
-`config.toml`: a form with CPEs (and a search in the NVD CPE dictionary), keywords, GitHub repos,
+the config file: a form with CPEs (and a search in the NVD CPE dictionary), keywords, GitHub repos,
 Debian packages and the KEV/include/exclude regexes, a **Test** button that runs the sources for the
-last 119 days without storing anything, and the equivalent `[[products]]` block. The checker merges
+last 119 days without storing anything, and the equivalent config block. The checker merges
 them into every run; a new product's first run records what exists without alerting. Products in
-`config.toml` stay there and are read-only on the web; a name in the file always wins.
+the config file stay there and are read-only on the web; a name in the file always wins.
 
-Every page needs a signed-in viewer. Sign-in comes from [open/gcn/goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb):
-`CVE_WATCH_AUTH=mastodon` (roles of a Mastodon instance), `oidc` (any OpenID Connect provider) or `local`
-(accounts kept by rastreia, with TOTP for administrators by default; `CVE_WATCH_TOTP_LEVEL=off`
-makes it optional for everyone, `viewer` or `editor` asks it from that level up). Local accounts are managed with
-`rastreia user add|passwd|level|disable|enable|totp-reset|delete|list`, and by administrators on
-`/admin/users`. The health check, the stylesheet and the release notes stay public.
-
-## API
-
-The panel's data as JSON, for scripts and agents, and a few writes (decision 0011): products
-made outside the config file, and "check now". Reading needs a token or a signed-in browser
-session (so the URLs also open in a browser); **writing needs a token with the route's scope**,
-never a session. Tokens come from [open/gcn/goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb)
-(its decisions 0008 and 0009) and never open a page or a form.
-
-The API follows the family's common style (goweb's `api` package, decision 0009 there), shared
-with atualiza and updates. **The contract is [`openapi.yaml`](openapi.yaml)** (OpenAPI 3.1),
-also served, public, at `GET /api/v1/openapi.json`; a test fails if a route is missing from it
-or it lists one that does not exist.
-
-### Make a token
-
-Signed in, open **API** in the menu (`/api-docs`): name the token, pick 1, 7 or 30 days and copy
-it (it shows once); your tokens are listed there and you revoke them there. Those read only
-(goweb decision 0014). The page also documents every route, signed in or not.
-
-For a write scope, or a longer lifetime, on the host, in the panel's container (the tokens live in `CVE_WATCH_DATA`, next to the accounts):
-
-```sh
-# prints the token once: send it straight to the vault, never to the terminal or a file
-docker exec rastreia-web /rastreia token add claude --days 365 --by guto \
-  | psono create CVEWATCH_API_TOKEN          # any vault CLI that reads stdin
-
-# a token that also writes products (Terraform, the CLI, the MCP server): name every scope,
-# read included (a token with scopes reads only if it holds "read")
-docker exec rastreia-web /rastreia token add terraform --days 90 --by guto \
-  --scope read --scope products:write --scope checks:write | psono create RASTREIA_TF_TOKEN
-
-docker exec rastreia-web /rastreia token list            # id, name, scopes, created, expires, last used
-docker exec rastreia-web /rastreia token revoke <id>     # stops working at once
-```
-
-The token reads `cve-watch_<id>_<secret>`. The file keeps only a hash of the secret, so a lost
-token is revoked and made again, never recovered. Without `--days` it never expires.
-
-### Call it
-
-```sh
-TOKEN="$(psono get CVEWATCH_API_TOKEN)"
-curl -s -H "Authorization: Bearer $TOKEN" "https://cve.example.org/api/v1/pending?product=nginx"
-```
-
-| Route | Returns |
-|---|---|
-| `GET /api/v1/findings?days=30&product=&q=&kev=1&open=1` | critical findings: id, product, summary, score, KEV, fixed versions, Debian status, sources, links, dates, why it was sent |
-| `GET /api/v1/pending?product=&q=` | CVEs NVD has not analysed yet, highest publisher score first, with the count per product and when NVD was last read |
-| `GET /api/v1/products?days=30` | every watched product: origin (file or web), paused, how it is searched, findings in the window |
-| `GET /api/v1/health` | the common health answer (`app`, `version`, `status` ok/degraded/down, `checks`: `last_check`, `source:<name>`), plus the last check, each source over the last 24 h and the last NVD read |
-| `GET /api/v1/cve/{id}` | one CVE (or GHSA): its finding and/or its pending entry; 404 when rastreia has neither |
-| `GET /api/v1/products/{name}` | one product, every field (name URL-encoded: `QEMU%20%2F%20KVM`; case does not matter) |
-| `GET /api/v1/config` | the config file as the worker last saw it: format, products, when it was read, the last refusal |
-| `GET /api/v1/openapi.json` | the contract, public (no token) |
-
-Writes (`products:write`; `checks:write` for the last one):
-
-| Route | Does |
-|---|---|
-| `POST /api/v1/products` | add a product (201); stored as "web", by `token:<name>`; its first check records, does not alert |
-| `PUT /api/v1/products/{name}` | replace a web product's settings, `paused` included (200); the name does not change |
-| `DELETE /api/v1/products/{name}` | remove a web product (204); no pause first, unlike the panel |
-| `POST /api/v1/checks` | queue a check now (202); the worker runs it; one at a time (409 `already_queued`) |
-
-Bodies are one JSON object with known fields only (`name`, `note`, `paused`, `cpes`, `keywords`,
-`github_repos`, `kev`, `include`, `exclude`, `debian_packages`, `cna`), checked by the panel's
-rules: a failure is `422 invalid` with one entry per field in `fields`. Products from the config
-file are read-only: a write answers `409 managed_by_file` (change the file); a web product with
-the same name, `409 name_taken`.
-
-
-- Lists take `limit` (1 to 200, default 50) and `offset`, and say the `total`.
-- `days` is 1 to 365 (default 30). Every answer carries the app's `version`.
-- Times are RFC 3339 in UTC (`null` when unknown). Text from the sources is JSON-escaped data.
-- Errors are JSON: `{"error": "<code>", "message": "<short English text>"}`. Codes:
-  - `400 bad_parameter` or `bad_id`
-  - `401 unauthorized`: no token, or a bad or expired one
-  - `403 forbidden`: the token lacks the route's scope (or a session tried to write)
-  - `404 not_found`
-  - `429 too_many_attempts`: repeated bad tokens from one address
-  - `503 unavailable`: the tokens file can't be read
-
-  Answers are never cached (`no-store`).
-- Behind a proxy, set `CVE_WATCH_TRUSTED_PROXIES` (as for the sign-in) so the bad-token limit
-  counts each client, not the proxy.
+Every page needs a signed-in viewer (see [Install, step 2](#2-sign-in-local-accounts-mastodon-or-oidc)).
+Local accounts are managed with `rastreia user add|passwd|level|disable|enable|totp-reset|delete|list`,
+and by administrators on `/admin/users`. The health check, the stylesheet and the release notes stay public.
 
 ## Configuring products
 
-Each `[[products]]` entry is plain data:
+Each entry under `products` is plain data:
 
-```toml
-[[products]]
-name = "Rancher"                                  # label used in alerts
-cpes = ["cpe:2.3:a:suse:rancher"]                 # NVD product identifiers (prefix match)
-keywords = []                                     # NVD free-text search, for products without a CPE
-github_repos = ["rancher/rancher"]                # repositories whose security advisories are read
-kev = ["Rancher"]                                 # regexes on "vendor product" in CISA KEV
-include = []                                      # regexes; if set, the description must match one
-exclude = []                                      # regexes; matching descriptions are dropped
-debian_packages = []                              # Debian source packages for the "fix: debian ..." part
-cna = []                                          # who publishes its CVEs (NVD sourceIdentifier), for the "not analysed yet" list
+```yaml
+products:
+  - name: Rancher                          # label used in alerts
+    cpes: [cpe:2.3:a:suse:rancher]         # NVD product identifiers (prefix match)
+    keywords: []                           # NVD free-text search, for products without a CPE
+    github_repos: [rancher/rancher]        # repositories whose security advisories are read
+    kev: [Rancher]                         # regexes on "vendor product" in CISA KEV
+    include: []                            # regexes; if set, the description must match one
+    exclude: []                            # regexes; matching descriptions are dropped
+    debian_packages: []                    # Debian source packages for the "fix: debian ..." part
+    cna: []                                # who publishes its CVEs (NVD sourceIdentifier), for the "not analysed yet" list
 ```
 
 A **CVE** identifies a vulnerability (`CVE-2026-88804`). A **CPE** identifies a product
@@ -413,16 +604,17 @@ RKE2, Harvester, Mastodon, Docker, nginx, ingress-nginx, Kubernetes, containerd 
 
 ## Adding a notifier
 
-Create `cve_watch/notifiers/<name>.py` with a `Notifier` subclass that sets `name` and implements
-`send(findings)`, then register it in `cve_watch/notifiers/__init__.py`. Its `[notifiers.<name>]` table is
-passed in as `self.cfg`. Use `secret(self.cfg, "token")` to read `token_env`, and `format_item(f)` for the
-standard text.
+Notification kinds are declared in [open/gcn/goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb)'s
+`notify` package (a `Kind` and its transport), then here a case in `Channel.Send`
+(`internal/watch/notify.go`) and a sample in `kindSamples`; `TestKindsContract` must pass. The
+panel's form is built from the kind's fields, so a new kind needs no page. See rule 10 in
+[AGENTS.md](AGENTS.md) and decisions 0006 and 0007.
 
 ## State
 
 One database keeps every critical finding with its details, what was sent and when, the run log, the
 schedule and queue, credentials and channels. In production it is PostgreSQL: `CVE_WATCH_DB` holds the DSN
-(it wins over `database` in config.toml, so the password never goes in the file) and `CVE_WATCH_DATA` the
+(it wins over `database` in the config file, so the password never goes in the file) and `CVE_WATCH_DATA` the
 directory of accounts and API tokens. Without it, a SQLite file (`database`, default `cve-watch.db`; WAL
 mode lets the checker and the panel use it at once). If `state_file` points to the Python version's
 `state.json`, the first run imports it once. Run with `--init` on a new database to record what exists
@@ -432,6 +624,9 @@ To move from SQLite to PostgreSQL (decision 0009): stop the worker and the panel
 `CVE_WATCH_DB=postgres://... rastreia db import /data/cve-watch.db` into a fresh database. It copies every
 table in one transaction, prints the rows read and written per table, and refuses a database that already
 has data. The SQLite file is only read: going back is starting the old image with the old settings.
+
+Back up the PostgreSQL database and `./data/rastreia` (accounts and tokens). `docker compose down -v`
+does not remove `./data`: delete it yourself to start over.
 
 ## Limitations
 
@@ -443,6 +638,26 @@ has data. The SQLite file is only read: going back is starting the old image wit
   KEV usually fill that gap, and the panel lists the ones NVD has not analysed (matched by name, so it has
   some noise: "Docker" also catches tools that ship a Docker image).
 - Alerts use NVD's CVSS v3 severity filter: a CVE rated critical only in CVSS v4 does not alert.
+
+## Architecture
+
+```
+NVD, CISA KEV, GitHub advisories, Debian tracker
+        │  (outbound HTTPS, every few hours)
+        ▼
+  rastreia worker ──▶ Mastodon / Mattermost / Slack / ntfy / e-mail, heartbeat URL
+        │      └────▶ vigia (optional, findings and each check)
+        ▼
+    PostgreSQL  ◀── rastreia serve (panel + /api/v1) ◀── people (sign-in) and API tokens
+```
+
+Go, one binary with two jobs, server-rendered pages with no JavaScript, and shared code from
+[goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb) (sign-in, API tokens, the job queue, sealed
+secrets, notification transports, PostgreSQL) and the look from
+[open/gcn/ui](https://gitlab.gutocarvalho.net/open/gcn/ui). The panel never runs a source or a
+notifier and never holds their secrets: it writes the schedule and queues jobs, and the worker runs
+them (decisions [0004](docs/decisions/0004-worker-and-queue.md) and
+[0005](docs/decisions/0005-sealed-secrets.md)).
 
 ## Testing and security
 
@@ -459,6 +674,24 @@ The tests use no network (fake upstreams). Two third-party Go modules: `github.c
 `modernc.org/sqlite`, checked by `govulncheck`. On `main`, CI builds and publishes the image.
 
 Please report vulnerabilities to contato@gutocarvalho.net.
+
+## Development
+
+```sh
+go test -p 1 ./...
+# the same on PostgreSQL, with a throwaway server:
+docker run -d --name pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:17-alpine
+GOWEB_TEST_POSTGRES='postgres://postgres@127.0.0.1:55432/postgres?sslmode=disable' GOWEB_TEST_BACKEND=postgres go test -p 1 ./...
+```
+
+[`AGENTS.md`](AGENTS.md) is the guide for changing rastreia, by hand or with a coding agent: the
+commands, a map of the code and the rules a change must keep, with the tests that guard each one.
+
+## Versions
+
+`X.Y.Z-BUILD`: `X.Y.Z` in `VERSION`, `BUILD` the pipeline number. The image is
+`registry.gutocarvalho.net/images/rastreia:X.Y.Z-BUILD` (public; also tagged `X.Y.Z` and
+`latest`); pin `X.Y.Z-BUILD` in production. What changed in each one: [CHANGELOG](CHANGELOG.md).
 
 ## License
 

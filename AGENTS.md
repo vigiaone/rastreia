@@ -24,7 +24,7 @@ go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 && "$(go env GOPATH)/bin/gov
 ~/storage/bin/sec-check .   # the CI security gates, locally
 go run . -c config.toml --dry-run --since 30d      # real sources, sends nothing, writes nothing
 go run . config check config.example.yaml          # validate a config file (YAML or TOML)
-# the panel on :8080 with a local account (see .env.example):
+# the panel on :8080 with a local account (see rastreia.env.example):
 CVE_WATCH_AUTH=local CVE_WATCH_BASE_URL=http://127.0.0.1:8080 CVE_WATCH_SECRET=... CVE_WATCH_AUTH_KEY=... go run . user add ana viewer
 CVE_WATCH_AUTH=local CVE_WATCH_BASE_URL=http://127.0.0.1:8080 CVE_WATCH_SECRET=... CVE_WATCH_AUTH_KEY=... go run . serve
 docker build --build-arg BUILD=local -t rastreia:local .
@@ -59,7 +59,8 @@ the same thing.
 | `templates/`, `assets/` | pages; `assets/style.css` is a copy from open/gcn/ui (never edited here), `assets/rastreia.css` is ours |
 | `config.example.yaml` | example products, sources and notifiers (`config.example.toml`: the same in TOML; `TestYAMLMatchesTOML` keeps them equal) |
 | `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb; 0008: read-only API; 0009: PostgreSQL; 0010: YAML config, reloaded; 0011: write API) |
-| `cve_watch/`, `tests/`, `pyproject.toml`, `contrib/` | the Python version, until it is retired |
+| `docker-compose.yml`, `.env.example`, `rastreia.env.example`, `worker.env.example`, `contrib/initdb/` | the install (README > Install): PostgreSQL with its first-boot role and database, the panel, the worker; `.env` is compose's, `rastreia.env` the panel's, `worker.env` the worker's (secrets the panel never gets). Tested from a clean copy: change them together with the README |
+| `cve_watch/`, `tests/`, `pyproject.toml`, `contrib/*.service`, `contrib/*.timer` | the Python version, until it is retired |
 
 The schedule, job queue, sealed secrets, credentials store and notification transports are
 open/gcn/goweb packages (`jobs`, `seal`, `creds`, `notify`, `sqlitekit`), shared with atualiza.

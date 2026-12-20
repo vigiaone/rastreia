@@ -10,7 +10,7 @@ first_run_days = 30          # look-back window when there is no state yet
 # accepting ?status=up|down&msg=), so you notice when the watcher stops running or a source breaks.
 # Remove this section to run without a heartbeat.
 [heartbeat]
-url_env = "CVEWATCH_KUMA_PUSH_URL"
+url_env = "CVEWATCH_HEARTBEAT_URL"
 
 # Optional: send the findings to a central platform (vigia.one or one of your own). The
 # worker sends; the token is named by a variable starting with VIGIA_CENTRAL_.
