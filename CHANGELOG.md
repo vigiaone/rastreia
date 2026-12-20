@@ -2,6 +2,13 @@
 
 All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer](https://semver.org/).
 
+## 0.22.1 — 2026-12-20
+
+### Changed
+- The API page's look: the routes legend in its own card (it now explains "public" too),
+  scopes and errors in color, and the examples colored like an editor. Copy still copies the
+  plain text.
+
 ## 0.22.0 — 2026-12-20
 
 ### Added
