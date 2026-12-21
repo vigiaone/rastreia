@@ -3,7 +3,7 @@
 # registry.gutocarvalho.net/images/rastreia with tags X.Y.Z-BUILD (immutable, pin this one), X.Y.Z and latest.
 # The Python version (cve_watch/) keeps its tests until the Go checker replaces it in production.
 include:
-  - project: 'open/gcn/ci-templates'
+  - project: 'open/base/ci-templates'
     file: '/security.yml'
     ref: main
 stages: [security, test, build]
