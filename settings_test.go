@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -110,5 +111,38 @@ func TestSettingsCSRF(t *testing.T) {
 	}
 	if _, ok, _ := lastDB.Schedule(); ok {
 		t.Fatal("saved from another site")
+	}
+}
+
+// TestFormBodyLimit: a form's body is capped (maxForm) before goweb's CSRF check reads it,
+// which alone would parse up to 1 MiB. The same form, small, goes through.
+func TestFormBodyLimit(t *testing.T) {
+	es := testServerAs(t, "gcn", "editor")
+	_, page := get(t, es.URL+"/settings")
+	m := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(page)
+	if m == nil {
+		t.Fatal("no CSRF field on the settings page")
+	}
+	send := func(pad int) *http.Response {
+		body := url.Values{"csrf": {m[1]}, "pad": {strings.Repeat("a", pad)}}.Encode()
+		req, _ := http.NewRequest(http.MethodPost, es.URL+"/settings/run", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded") // no Sec-Fetch-Site: the token is read from the body
+		c := *testClient
+		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		res, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res
+	}
+	if res := send(maxForm); res.StatusCode == http.StatusSeeOther {
+		t.Fatalf("a form over %d bytes was read: %d %s", maxForm, res.StatusCode, res.Header.Get("Location"))
+	}
+	if jobs, _ := lastDB.Jobs(5); len(jobs) != 0 {
+		t.Fatalf("an oversized form queued a check: %+v", jobs)
+	}
+	if res := send(10); res.Header.Get("Location") != "/settings?done=queued" {
+		t.Fatalf("a small form: %d %s", res.StatusCode, res.Header.Get("Location"))
 	}
 }

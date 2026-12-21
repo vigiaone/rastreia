@@ -103,21 +103,21 @@ func (s *server) routes() http.Handler {
 	mux.Handle("GET /{$}", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handlePanel)))
 	mux.Handle("GET /products", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handleProducts)))
 	mux.Handle("GET /products/form", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handleProductForm))) // read-only below editor
-	mux.Handle("POST /products/save", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleProductSave))))
+	mux.Handle("POST /products/save", s.auth.Require(auth.Editor, limitBody(s.auth.CSRF(http.HandlerFunc(s.handleProductSave)))))
 	mux.Handle("GET /settings", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handleSettings)))
-	mux.Handle("POST /settings/save", s.auth.Require(auth.Admin, s.auth.CSRF(http.HandlerFunc(s.handleSettingsSave))))
+	mux.Handle("POST /settings/save", s.auth.Require(auth.Admin, limitBody(s.auth.CSRF(http.HandlerFunc(s.handleSettingsSave)))))
 	mux.Handle("GET /settings/credentials", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handleCredentials)))
-	mux.Handle("POST /settings/credentials", s.auth.Require(auth.Admin, s.auth.CSRF(http.HandlerFunc(s.handleCredentialSave))))
+	mux.Handle("POST /settings/credentials", s.auth.Require(auth.Admin, limitBody(s.auth.CSRF(http.HandlerFunc(s.handleCredentialSave)))))
 	mux.Handle("GET /settings/notifications", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handleNotifications)))
 	mux.Handle("GET /settings/notifications/form", s.auth.Require(auth.Admin, http.HandlerFunc(s.handleChannelForm)))
-	mux.Handle("POST /settings/notifications/save", s.auth.Require(auth.Admin, s.auth.CSRF(http.HandlerFunc(s.handleChannelSave))))
-	mux.Handle("POST /settings/notifications/state", s.auth.Require(auth.Admin, s.auth.CSRF(http.HandlerFunc(s.handleChannelState))))
-	mux.Handle("POST /settings/run", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleSettingsRun))))
-	mux.Handle("POST /products/state", s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(s.handleProductState))))
+	mux.Handle("POST /settings/notifications/save", s.auth.Require(auth.Admin, limitBody(s.auth.CSRF(http.HandlerFunc(s.handleChannelSave)))))
+	mux.Handle("POST /settings/notifications/state", s.auth.Require(auth.Admin, limitBody(s.auth.CSRF(http.HandlerFunc(s.handleChannelState)))))
+	mux.Handle("POST /settings/run", s.auth.Require(auth.Editor, limitBody(s.auth.CSRF(http.HandlerFunc(s.handleSettingsRun)))))
+	mux.Handle("POST /products/state", s.auth.Require(auth.Editor, limitBody(s.auth.CSRF(http.HandlerFunc(s.handleProductState)))))
 	mux.HandleFunc("GET /release-notes", s.handleNotes)
 	mux.HandleFunc("GET /api-docs", s.handleAPIDocs)
 	if s.auth != nil {
-		mux.Handle("POST /api-docs", s.auth.CSRF(http.HandlerFunc(s.handleAPIDocs)))
+		mux.Handle("POST /api-docs", limitBody(s.auth.CSRF(http.HandlerFunc(s.handleAPIDocs))))
 	}
 	apidocs.Register(mux)
 	mux.Handle("GET /release-notes.json", relnotes.JSONHandler("rastreia", version, releases))
@@ -126,6 +126,17 @@ func (s *server) routes() http.Handler {
 		s.renderError(w, r, http.StatusNotFound)
 	})
 	return recoverPanics(securityHeaders(mux))
+}
+
+// maxForm caps a form's body before goweb's CSRF check reads it (that check alone allows
+// 1 MiB). The largest form here, a product, takes 64 KiB; handlers may cap tighter.
+const maxForm = 64 << 10
+
+func limitBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxForm)
+		next.ServeHTTP(w, r)
+	})
 }
 
 // securityHeaders go on every response. The CSP allows only the app's own files: no

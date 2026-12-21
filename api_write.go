@@ -13,6 +13,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/base/goweb/api"
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/jobs"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
@@ -331,7 +332,7 @@ func (s *server) apiProductDelete(w http.ResponseWriter, r *http.Request) {
 // it (rule 9). One manual check at a time: 409 already_queued.
 func (s *server) apiCheckNow(w http.ResponseWriter, r *http.Request) {
 	now := s.now().UTC()
-	err := s.sched.Enqueue("check", "check@manual", who(r), now, now)
+	err := s.sched.Enqueue("check", jobs.ManualKey("check"), who(r), now, now)
 	if errors.Is(err, store.ErrQueued) {
 		api.Error(w, http.StatusConflict, "already_queued", "a check asked for by hand is already waiting or running")
 		return

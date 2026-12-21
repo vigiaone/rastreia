@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/jobs"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
@@ -193,7 +194,7 @@ func (s *server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 // handleSettingsRun queues a check now (editors). One manual check at a time.
 func (s *server) handleSettingsRun(w http.ResponseWriter, r *http.Request) {
 	now := s.now().UTC()
-	err := s.sched.Enqueue("check", "check@manual", s.user(r).Name, now, now)
+	err := s.sched.Enqueue("check", jobs.ManualKey("check"), s.user(r).Name, now, now)
 	switch {
 	case errors.Is(err, store.ErrQueued):
 		http.Redirect(w, r, "/settings?done=already", http.StatusSeeOther)
