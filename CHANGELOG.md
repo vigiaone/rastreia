@@ -4,6 +4,17 @@ All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer]
 
 
 
+## 0.24.3 — 2026-12-21
+
+### Changed
+- Reporting to vigia plugs in from the `init` of its `report.go` files, as the go-app-template's
+  rule 12 says: the sender, `report-all` and the restart rule for `vigia_central` in
+  `report.go`, the queue table and what `Record` queues in `internal/store/report.go`, the
+  `vigia_central` type and check in `internal/watch/report.go`. The rest of the code only runs
+  hooks. Deleting the three files, their tests and the two marked lines leaves an app that
+  vets, builds and runs without goweb/report (`TestBuildsWithoutReport`). What is queued and
+  sent (findings and rounds), the settings and their errors are unchanged.
+
 ## 0.24.2 — 2026-12-21
 
 ### Fixed

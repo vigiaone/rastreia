@@ -19,7 +19,6 @@ import (
 	"gitlab.gutocarvalho.net/open/base/goweb/jobs"
 	"gitlab.gutocarvalho.net/open/base/goweb/notify"
 	"gitlab.gutocarvalho.net/open/base/goweb/pgkit"
-	"gitlab.gutocarvalho.net/open/base/goweb/report"
 	"gitlab.gutocarvalho.net/open/base/goweb/sqlitekit"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
@@ -171,7 +170,7 @@ CREATE TABLE products (
 // end: pgkit applies them by name, and released ones never move.
 func Migrations() []pgkit.Migration {
 	var m []pgkit.Migration
-	for _, x := range [][]pgkit.Migration{jobs.PostgresMigrations, creds.PostgresMigrations, notify.PostgresMigrations, pgSchema, confkit.PostgresMigrations, report.PostgresMigrations} {
+	for _, x := range [][]pgkit.Migration{jobs.PostgresMigrations, creds.PostgresMigrations, notify.PostgresMigrations, pgSchema, confkit.PostgresMigrations, optionalPG} {
 		m = append(m, x...)
 	}
 	return m
@@ -223,11 +222,18 @@ type Store struct {
 	*JobStore
 	*CredStore
 	*ChannelStore
-	rep        *report.Store // the queue to a central platform (report.go)
-	reporting  bool
-	roundEvery int // the schedule a round reports (SetRoundSchedule); 0 = no round
-	kick       func()
+	// the reporting state (report.go: the queue to a central platform)
+	rep reporting // remove this line with report.go
 }
+
+// The optional parts plug in from their own file's init (report.go does): their tables after
+// the store's own, and what they do in Record's transaction (each may return a function to
+// run after the commit).
+var (
+	optionalSQLite []string
+	optionalPG     []pgkit.Migration
+	recordHooks    []func(s *Store, tx rtx, r *watch.RunResult) (after func(), err error)
+)
 
 // Open opens (and, unless readOnly, creates and migrates) the database: target is a
 // postgres:// DSN or a SQLite file path.
@@ -240,7 +246,7 @@ func Open(target string, readOnly bool) (*Store, error) {
 		return wrap(db), nil
 	}
 	path := target
-	db, err := sqlitekit.Open(path, readOnly, schema, jobs.Schema, creds.Schema, notify.Schema, confkit.Schema, report.Schema)
+	db, err := sqlitekit.Open(path, readOnly, append([]string{schema, jobs.Schema, creds.Schema, notify.Schema, confkit.Schema}, optionalSQLite...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -254,8 +260,7 @@ func Open(target string, readOnly bool) (*Store, error) {
 }
 
 func wrap(db *sql.DB) *Store {
-	return &Store{db: rdb{db}, JobStore: &jobs.Store{DB: db}, CredStore: &creds.Store{DB: db}, ChannelStore: &notify.Store{DB: db},
-		rep: &report.Store{DB: db}}
+	return &Store{db: rdb{db}, JobStore: &jobs.Store{DB: db}, CredStore: &creds.Store{DB: db}, ChannelStore: &notify.Store{DB: db}}
 }
 
 // LastGood keeps the last config file the worker accepted, so a restart on a broken file starts
@@ -450,23 +455,21 @@ ON CONFLICT(id) DO UPDATE SET
 			return err
 		}
 	}
-	ids := make([]string, 0, len(r.Critical))
-	for _, f := range r.Critical {
-		ids = append(ids, f.ID)
-	}
-	if err := s.queueFindings(tx, ids); err != nil {
-		return err
-	}
-	queued, err := s.queueRound(tx, roundRun{At: r.At, OK: r.OK, Errors: len(r.Errors), Sources: r.Sources,
-		Matched: r.Matched, Critical: len(r.Critical), New: len(r.Marked)})
-	if err != nil {
-		return err
+	var after []func()
+	for _, h := range recordHooks { // optional parts (report.go)
+		f, err := h(s, tx, r)
+		if err != nil {
+			return err
+		}
+		if f != nil {
+			after = append(after, f)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	if len(ids) > 0 || queued {
-		s.kicked()
+	for _, f := range after {
+		f()
 	}
 	return nil
 }

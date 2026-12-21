@@ -16,6 +16,46 @@ import (
 // Reporting to a central platform (vigia_central in rastreia.yaml; goweb/report, decision
 // 0012). Every process that records findings queues them when the key is set; only the
 // worker sends (one sender per database). Queueing never alerts: alerts are notify's.
+//
+// It plugs in through init below (the hooks at the top of main.go); nothing else calls it.
+// The store's part (the queue table, what Record queues) is internal/store/report.go and the
+// config file's (vigia_central) internal/watch/report.go, each plugged in the same way. To
+// remove reporting: delete the three report.go files and their report_test.go, the lines
+// marked "remove this line with report.go" (TestBuildsWithoutReport does exactly that) and the
+// commented vigia_central keys in the example files.
+
+func init() {
+	commands["report-all"] = reportAll
+	checkerStores = append(checkerStores, queueIfSet)
+	workerStarts = append(workerStarts, startReporting)
+	configReloads = append(configReloads, keepCentral)
+	checkStarts = append(checkStarts, func(st *store.Store, everyHours int) { st.SetRoundSchedule(everyHours) })
+}
+
+// startReporting is the worker's sender: set up at start (queueing on, a bad token logged and
+// the alerts kept running without it), started once the worker is past -once.
+func startReporting(cfg *watch.Config, st *store.Store) func() {
+	rep, err := newReporter(cfg, st, os.Getenv)
+	if err != nil { // sending is optional: the alerts keep running without it
+		log.Printf("report: not sending to the central platform: %v", err)
+	}
+	if rep == nil {
+		return nil
+	}
+	return func() {
+		go rep.Run(context.Background())
+		log.Printf("report: sending the findings to %s", cfg.Central().URL)
+	}
+}
+
+// keepCentral keeps vigia_central as the worker started: the sender and its token are set up
+// at start.
+func keepCentral(now, next *watch.Config) {
+	if next.Central() != now.Central() {
+		log.Printf("config: vigia_central changed; it takes effect on restart")
+		next.VigiaCentral = now.VigiaCentral
+	}
+}
 
 // queueIfSet turns queueing on in st when cfg names a platform (the one-off checker: the
 // worker sends what it queued).

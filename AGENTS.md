@@ -37,13 +37,13 @@ docker build --build-arg BUILD=local -t rastreia:local .
 
 | Path | What it holds |
 |---|---|
-| `main.go` | command line (checker flags, `serve`, `-healthcheck`), panel config from CVE_WATCH_* env, the HTTP server |
+| `main.go` | command line (checker flags, `serve`, `-healthcheck`), panel config from CVE_WATCH_* env, the HTTP server; the optional parts' hooks (`commands`, `checkerStores`, `workerStarts`, `configReloads`, `checkStarts`) |
 | `settings.go` | Settings → Schedule: the schedule form (admins), "check now" (editors), worker state, latest jobs |
 | `notifications.go` | Settings → Notifications: channels list, form built from the kind's fields, test/on/off/delete, import, deliveries |
 | `channels_worker.go` | the worker's side: which channels get what, delivery log, test and import jobs, failure notices |
 | `credentials.go` | Settings → Credentials: seal and store (admins), test, delete; the state only, never a value |
 | `worker.go` | `rastreia worker`: goweb's `jobs.Runner` with rastreia's jobs (check, summary, tests, import) |
-| `report.go`, `internal/store/report.go` | sending to a central platform (decision 0012): `vigia_central`, the worker's goweb `report.Reporter`, `report-all`; `Record` queues each critical finding in its transaction. Never through notify (`TestReportingNeverAlerts`); only the worker sends |
+| `report.go`, `internal/store/report.go`, `internal/watch/report.go` | sending to a central platform (decision 0012), each plugged in from its file's `init` (rule 19): the worker's goweb `report.Reporter`, `report-all`, keeping `vigia_central` until a restart (`report.go`); the queue table and what `Record` queues in its transaction, each critical finding and the round (`internal/store/report.go`, through `recordHooks`); the `vigia_central` type and check (`internal/watch/report.go`, through `configChecks`). Never through notify (`TestReportingNeverAlerts`); only the worker sends |
 | `api.go` | the API's reads `/api/v1` (findings, pending, products, health, cve, config) on goweb's `api.Router` behind `RequireToken`; `rastreia token ...` is in `main.go` |
 | `apidocs_test.go` | `/api-docs`, the menu's API page: goweb `apidocs` (`handleAPIDocs` in `server.go`), people's own read tokens (goweb 0014) |
 | `api_write.go` | the API's writes (decision 0011): products (POST, PUT, DELETE; `products:write`) and "check now" (`checks:write`) behind goweb's `RequireScope`; 409 `managed_by_file` for the file's products |
@@ -117,6 +117,15 @@ the requests the notifiers send: it must not change unless the message is meant 
 18. **The config file is reloaded, never trusted blindly** (0010): the worker takes a changed
     file between jobs only if it loads; a refused file keeps the one in force. YAML and TOML
     decode into the same `Config` and go through the same checks.
+19. **Reporting to vigia stays in the `report.go` files** (the go-app-template's rule 12; decision
+    0012): `report.go`, `internal/store/report.go` and `internal/watch/report.go`, each plugged in
+    from its `init` through the hooks in `main.go`, `internal/store/store.go` and
+    `internal/watch/config.go`; nothing else calls them. Off without `vigia_central`; the token
+    variable must start with `VIGIA_CENTRAL_`. **To remove it**: delete the three `report.go`
+    files and their `report_test.go`, the lines marked `remove this line with report.go` and the
+    commented `vigia_central` keys in `config.example.yaml`, `config.example.toml` and
+    `worker.env.example` (`TestBuildsWithoutReport` does exactly that, then vets, builds and runs the app without
+    goweb/report).
 
 ## Releasing
 

@@ -79,7 +79,7 @@ func TestRecordQueuesFindings(t *testing.T) {
 		t.Fatalf("kicked without news: %d", kicks)
 	}
 	g := &watch.Finding{ID: "GHSA-aaaa-bbbb-cccc", Product: "php", Summary: "y", Score: 9.1}
-	s.reporting = false
+	s.rep.on = false
 	if err := s.Record(&watch.RunResult{At: now, OK: true, Critical: []*watch.Finding{g}}); err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestRecordQueuesFindings(t *testing.T) {
 	if q := queued(t, s); len(q) != 2 {
 		t.Fatalf("after report-all: %v", q)
 	}
-	if s.reporting {
+	if s.rep.on {
 		t.Fatal("report-all left reporting on")
 	}
 }

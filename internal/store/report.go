@@ -12,24 +12,64 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/base/goweb/report"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
 
 // Reporting to a central platform (goweb/report, its decision 0013; vigia_central in
 // rastreia.yaml). When on, Record queues each critical finding it stored, as stored (after
 // the merge with what was there), in the same transaction; the worker's Reporter sends the
 // queue. Alerts are a separate path (notify): queueing never sends an alert.
+//
+// It plugs in through init (the store's hooks); nothing else in the store calls it. Removing
+// reporting deletes this file with the other report.go files and the rep line in Store.
+
+func init() {
+	// the queue table, after the store's own (migrations only append)
+	optionalSQLite = append(optionalSQLite, report.Schema)
+	optionalPG = append(optionalPG, report.PostgresMigrations...)
+	recordHooks = append(recordHooks, queueRecord)
+}
+
+// reporting is the store's reporting state (Store.rep).
+type reporting struct {
+	on         bool
+	roundEvery int // the schedule a round reports (SetRoundSchedule); 0 = no round
+	kick       func()
+}
 
 // Report is the queue on this database.
-func (s *Store) Report() *report.Store { return s.rep }
+func (s *Store) Report() *report.Store { return &report.Store{DB: s.db.DB} }
 
 // EnableReporting makes Record queue findings; kick (may be nil) wakes the sender after a
 // commit that queued something.
-func (s *Store) EnableReporting(kick func()) { s.reporting, s.kick = true, kick }
+func (s *Store) EnableReporting(kick func()) { s.rep.on, s.rep.kick = true, kick }
 
 func (s *Store) kicked() {
-	if s.reporting && s.kick != nil {
-		s.kick()
+	if s.rep.on && s.rep.kick != nil {
+		s.rep.kick()
 	}
+}
+
+// queueRecord is Record's part (its hook): the run's critical findings and the run as the
+// platform's round, in its transaction; the sender is woken after the commit when something
+// may have been queued.
+func queueRecord(s *Store, tx rtx, r *watch.RunResult) (func(), error) {
+	ids := make([]string, 0, len(r.Critical))
+	for _, f := range r.Critical {
+		ids = append(ids, f.ID)
+	}
+	if err := s.queueFindings(tx, ids); err != nil {
+		return nil, err
+	}
+	queued, err := s.queueRound(tx, roundRun{At: r.At, OK: r.OK, Errors: len(r.Errors), Sources: r.Sources,
+		Matched: r.Matched, Critical: len(r.Critical), New: len(r.Marked)})
+	if err != nil {
+		return nil, err
+	}
+	if len(ids) > 0 || queued {
+		return s.kicked, nil
+	}
+	return nil, nil
 }
 
 // queryer is a transaction or the database, with ? rebound.
@@ -140,7 +180,7 @@ func cut(s string, n int) string {
 
 // queueFindings queues the findings ids through tx (Record's transaction).
 func (s *Store) queueFindings(tx rtx, ids []string) error {
-	if !s.reporting {
+	if !s.rep.on {
 		return nil
 	}
 	for _, id := range ids {
@@ -151,7 +191,7 @@ func (s *Store) queueFindings(tx rtx, ids []string) error {
 		if !ok {
 			continue
 		}
-		if err := s.rep.Enqueue(context.Background(), tx.Tx, it); err != nil {
+		if err := s.Report().Enqueue(context.Background(), tx.Tx, it); err != nil {
 			return fmt.Errorf("queue %s: %v", id, err)
 		}
 	}
@@ -163,17 +203,17 @@ var sourceName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,15}$`)
 
 // SetRoundSchedule sets the schedule the next rounds report (the worker, before each check);
 // 0 sends no round.
-func (s *Store) SetRoundSchedule(everyHours int) { s.roundEvery = everyHours }
+func (s *Store) SetRoundSchedule(everyHours int) { s.rep.roundEvery = everyHours }
 
 // queueRound queues the check being recorded as the platform's round, in the same
 // transaction: every recorded check sends one, news or not, so the platform can tell a
 // rastreia that stopped from one with nothing new; a check that fails before recording sends
 // nothing, and the platform sees the silence. Errors go as a count: their text can name hosts.
 func (s *Store) queueRound(tx rtx, r roundRun) (bool, error) {
-	if !s.reporting || s.roundEvery < 1 || s.roundEvery > 24 {
+	if !s.rep.on || s.rep.roundEvery < 1 || s.rep.roundEvery > 24 {
 		return false, nil
 	}
-	rd := report.RastreiaRound{At: r.At.UTC().Truncate(time.Second), EveryHours: s.roundEvery, OK: r.OK,
+	rd := report.RastreiaRound{At: r.At.UTC().Truncate(time.Second), EveryHours: s.rep.roundEvery, OK: r.OK,
 		Errors: min(r.Errors, 10_000), Matched: r.Matched, Critical: r.Critical, New: min(r.New, r.Critical)}
 	for _, src := range r.Sources {
 		if sourceName.MatchString(src) && len(rd.Sources) < 8 {
@@ -189,7 +229,7 @@ func (s *Store) queueRound(tx rtx, r roundRun) (bool, error) {
 		log.Printf("report: round skipped: %v", err)
 		return false, nil
 	}
-	if err := s.rep.Enqueue(context.Background(), tx.Tx, it); err != nil {
+	if err := s.Report().Enqueue(context.Background(), tx.Tx, it); err != nil {
 		return false, fmt.Errorf("queue round: %v", err)
 	}
 	return true, nil
@@ -228,10 +268,10 @@ func (s *Store) ReportAll(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op after Commit
-	on := s.reporting
-	s.reporting = true
+	on := s.rep.on
+	s.rep.on = true
 	err = s.queueFindings(tx, ids)
-	s.reporting = on
+	s.rep.on = on
 	if err != nil {
 		return 0, err
 	}

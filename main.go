@@ -44,6 +44,22 @@ import (
 //go:embed templates/*.html
 var templateFS embed.FS
 
+// Optional parts plug in from their own file's init (report.go does), so removing a part is
+// deleting its files and the lines marked "remove this line with report.go"; nothing else
+// calls it.
+var (
+	// more commands, by their first argument (report.go: report-all)
+	commands = map[string]func(args []string, out, errw io.Writer) int{}
+	// the one-off checker opened st for a real run (not --dry-run)
+	checkerStores []func(cfg *watch.Config, st *store.Store)
+	// the worker starts; a returned function runs once past -once (report.go: the sender)
+	workerStarts []func(cfg *watch.Config, st *store.Store) func()
+	// a reloaded config file: keep in next what waits for a restart (report.go: vigia_central)
+	configReloads []func(now, next *watch.Config)
+	// before each scheduled check, with the schedule's interval in hours
+	checkStarts []func(st *store.Store, everyHours int)
+)
+
 //go:embed assets/*.css assets/fonts
 var assetFS embed.FS
 
@@ -173,8 +189,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "config" {
 		os.Exit(configCommand(os.Args[2:], os.Stdout, os.Stderr))
 	}
-	if len(os.Args) > 1 && os.Args[1] == "report-all" {
-		os.Exit(reportAll(os.Args[2:], os.Stdout, os.Stderr))
+	if len(os.Args) > 1 {
+		if cmd, ok := commands[os.Args[1]]; ok { // optional parts (report.go: report-all)
+			os.Exit(cmd(os.Args[2:], os.Stdout, os.Stderr))
+		}
 	}
 	if len(os.Args) > 1 && os.Args[1] == "db" {
 		os.Exit(dbCommand(os.Args[2:], os.Stdout, os.Stderr))
@@ -363,7 +381,9 @@ func check(args []string, out, errw io.Writer) int {
 		return 1
 	}
 	if !*dry {
-		queueIfSet(cfg, st)
+		for _, f := range checkerStores { // optional parts (report.go)
+			f(cfg, st)
+		}
 	}
 	return watch.Check(cfg, st, watch.Options{DryRun: *dry, Init: *initRun, Since: since.d, Extra: extra}, out, errw)
 }

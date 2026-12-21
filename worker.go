@@ -100,16 +100,17 @@ func runWorker(args []string, errw io.Writer) int {
 	} else {
 		log.Printf("CVE_WATCH_WORKER_KEY is not set: credentials cannot be saved on the panel (the *_env ones are used)")
 	}
-	rep, err := newReporter(cfg, st, os.Getenv)
-	if err != nil { // sending is optional: the alerts keep running without it
-		log.Printf("report: not sending to the central platform: %v", err)
+	var starts []func()
+	for _, h := range workerStarts { // optional parts (report.go)
+		if start := h(cfg, st); start != nil {
+			starts = append(starts, start)
+		}
 	}
 	if *once {
 		return w.tick(context.Background())
 	}
-	if rep != nil {
-		go rep.Run(context.Background())
-		log.Printf("report: sending the findings to %s", cfg.Central().URL)
+	for _, start := range starts {
+		start()
 	}
 	log.Printf("rastreia %s worker started", version)
 	w.runner().Run(context.Background())
@@ -177,10 +178,8 @@ func (w *worker) reload() {
 		log.Printf("config: database changed; it takes effect on restart")
 		next.Database = w.cfg.Database
 	}
-	if next.Central() != w.cfg.Central() {
-		// the sender and its token are set up at start
-		log.Printf("config: vigia_central changed; it takes effect on restart")
-		next.VigiaCentral = w.cfg.VigiaCentral
+	for _, keep := range configReloads { // optional parts (report.go)
+		keep(w.cfg, next)
 	}
 	w.cfg = next
 	log.Printf("config %s reloaded: %d products", before.Path, len(next.Products))
@@ -254,7 +253,9 @@ func (w *worker) check(_ *store.Job, sc watch.Schedule, buf io.Writer) int {
 		mute = true
 	}
 	var out bytes.Buffer
-	w.st.SetRoundSchedule(sc.EveryHours) // the check's record queues the platform's round
+	for _, f := range checkStarts { // optional parts (report.go: the check's record queues the platform's round)
+		f(w.st, sc.EveryHours)
+	}
 	code := watch.Check(cfg, w.st, watch.Options{Extra: extra, Mute: mute, Notifiers: ns}, &out, &out)
 	buf.Write(out.Bytes())
 	if code != 0 {
