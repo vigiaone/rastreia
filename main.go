@@ -14,7 +14,9 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -29,6 +31,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata" // distroless has no zoneinfo
@@ -183,27 +186,83 @@ func main() {
 	os.Exit(check(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// users manages the panel's local accounts (CVE_WATCH_AUTH=local):
+// users manages the panel's local accounts (CVE_WATCH_AUTH=local, or a local provider in
+// CVE_WATCH_AUTH_CONFIG):
 // rastreia user add ana editor | passwd | level | disable | enable | totp-reset | delete | list
 // Deleting or disabling an account also revokes the API tokens it made on the web, and a
 // new account under an old name starts with none (goweb 0015).
 func users(args []string) int {
-	data, err := dataDir(env("CVE_WATCH_DB", "cve-watch.db"))
-	var l *auth.Local
-	if err == nil {
-		l, err = auth.LocalFromEnv("CVE_WATCH", os.Getenv, data)
-	}
-	if err == nil {
-		l.Tokens, err = apiTokens(data)
-	}
-	if err == nil {
-		err = l.CLI().Run(args, os.Stdin, os.Stdout)
-	}
-	if err != nil {
+	if err := userCLI(args, os.Getenv, os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	return 0
+}
+
+func userCLI(args []string, getenv func(string) string, stdin io.Reader, stdout io.Writer) error {
+	data, err := dataDir(env("CVE_WATCH_DB", "cve-watch.db"))
+	if err != nil {
+		return err
+	}
+	l, err := localAccounts(getenv, data)
+	if err != nil {
+		return err
+	}
+	if l.Tokens, err = apiTokens(data); err != nil {
+		return err
+	}
+	return l.CLI().Run(args, stdin, stdout)
+}
+
+// localAccounts is the local provider the server signs in with, read the way the server
+// reads it: from CVE_WATCH_AUTH_CONFIG when it is set (its id, users_file and totp_level),
+// else from the CVE_WATCH_* variables. Building it from the variables alone while the file
+// defines it would manage another accounts file, or another TOTP level, than the panel's.
+func localAccounts(getenv func(string) string, data string) (*auth.Local, error) {
+	if strings.TrimSpace(getenv("CVE_WATCH_AUTH_CONFIG")) == "" {
+		return auth.LocalFromEnv("CVE_WATCH", getenv, data)
+	}
+	// Managing accounts uses neither the public address nor the cookie secret: the CLI
+	// does not need them set (a random secret can never equal CVE_WATCH_AUTH_KEY).
+	filler := make([]byte, 32)
+	if _, err := rand.Read(filler); err != nil {
+		return nil, err
+	}
+	cliEnv := func(k string) string {
+		v := getenv(k)
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+		switch k {
+		case "CVE_WATCH_BASE_URL":
+			return "https://cli.invalid"
+		case "CVE_WATCH_SECRET":
+			return hex.EncodeToString(filler)
+		}
+		return v
+	}
+	ac, err := auth.FromEnv("CVE_WATCH", cliEnv, data)
+	if err != nil {
+		return nil, err
+	}
+	if l, ok := localProvider(ac); ok {
+		return l, nil
+	}
+	return nil, errors.New("CVE_WATCH_AUTH_CONFIG has no local provider: accounts are managed at the provider")
+}
+
+// localProvider is the first local provider of a sign-in config, if it has one.
+func localProvider(ac auth.Config) (*auth.Local, bool) {
+	ps := ac.Providers
+	if len(ps) == 0 && ac.Provider != nil {
+		ps = []auth.Provider{ac.Provider}
+	}
+	for _, p := range ps {
+		if l, ok := p.(*auth.Local); ok {
+			return l, true
+		}
+	}
+	return nil, false
 }
 
 // apiTokens is the API's token file in the data directory; the failure limit believes

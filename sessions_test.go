@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 )
 
 // TestLogoutEndsTheSession: after sign-out a copy of the session cookie no longer opens a
@@ -84,5 +86,66 @@ func TestUserDeleteRevokesTokens(t *testing.T) {
 	}
 	if code, _ := apiGet(t, ts.URL+"/api/v1/findings", tok); code != http.StatusUnauthorized {
 		t.Fatalf("a deleted account's token still reads: %d", code)
+	}
+}
+
+// TestUserCLI: with the sign-in in CVE_WATCH_AUTH_CONFIG, `rastreia user` manages the
+// accounts of the file's local provider (its id, users_file and totp_level), the ones the
+// panel signs in with, and its tokens are owned under that provider's id.
+func TestUserCLI(t *testing.T) {
+	dir := t.TempDir()
+	users := filepath.Join(dir, "team-users.json")
+	authFile := filepath.Join(dir, "auth.yaml")
+	yml := "auth:\n  providers:\n    - {id: team, type: local, totp_level: \"off\", users_file: " + users + "}\n"
+	if err := os.WriteFile(authFile, []byte(yml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CVE_WATCH_AUTH", "")
+	t.Setenv("CVE_WATCH_BASE_URL", "") // the CLI needs neither the address nor the cookie secret
+	t.Setenv("CVE_WATCH_SECRET", "")
+	t.Setenv("CVE_WATCH_USERS_FILE", "")
+	t.Setenv("CVE_WATCH_AUTH_CONFIG", authFile)
+	t.Setenv("CVE_WATCH_AUTH_KEY", strings.Repeat("k", 32))
+	t.Setenv("CVE_WATCH_DATA", dir)
+	run := func(args ...string) (string, error) {
+		var out strings.Builder
+		err := userCLI(args, os.Getenv, strings.NewReader("a good long password\n"), &out)
+		return out.String(), err
+	}
+	if _, err := run("add", "ana", "admin", "--password-stdin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(users); err != nil {
+		t.Fatalf("the account is not in the file's users_file: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "users.json")); err == nil {
+		t.Fatal("the account went to the variables' users.json, not the file's provider")
+	}
+	if out, err := run("list"); err != nil || !strings.Contains(out, "ana") {
+		t.Fatalf("list: %v %q", err, out)
+	}
+	tk, err := apiTokens(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := tk.CreateOwned("team:ana", auth.Admin, "web", 7, []string{"read"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run("delete", "ana"); err != nil {
+		t.Fatal(err)
+	}
+	if toks, _ := tk.Owned("team:ana"); len(toks) != 0 {
+		t.Fatalf("the deleted account's tokens survived: %+v", toks)
+	}
+
+	// A file with no local provider: accounts live at the provider, the CLI says so.
+	yml = "auth:\n  providers:\n    - {id: m, type: mastodon, instance: https://bolha.us, client_id_env: X_ID, client_secret_env: X_SECRET, roles: {Admins: admin}}\n"
+	t.Setenv("X_ID", "id")
+	t.Setenv("X_SECRET", "secret")
+	if err := os.WriteFile(authFile, []byte(yml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run("list"); err == nil || !strings.Contains(err.Error(), "no local provider") {
+		t.Fatalf("no local provider: %v", err)
 	}
 }
