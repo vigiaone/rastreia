@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
+	"gitlab.gutocarvalho.net/open/base/goweb/notify"
 )
 
 // minimal values that pass each kind's checks (the contract test fills secrets with this)

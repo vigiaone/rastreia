@@ -1,6 +1,6 @@
 package watch
 
-import "gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
+import "gitlab.gutocarvalho.net/open/base/goweb/jobs"
 
 // Schedule is when the worker checks and sends the daily summary (goweb/jobs: the periodic
 // job is "check", the daily one "summary"). It lives in the database and is changed on the

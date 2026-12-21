@@ -13,14 +13,14 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/confkit"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/creds"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/dbkit"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/pgkit"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/report"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/sqlitekit"
+	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/creds"
+	"gitlab.gutocarvalho.net/open/base/goweb/dbkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/jobs"
+	"gitlab.gutocarvalho.net/open/base/goweb/notify"
+	"gitlab.gutocarvalho.net/open/base/goweb/pgkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/report"
+	"gitlab.gutocarvalho.net/open/base/goweb/sqlitekit"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
 

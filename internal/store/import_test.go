@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
+	"gitlab.gutocarvalho.net/open/base/goweb/jobs"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store/storetest"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )

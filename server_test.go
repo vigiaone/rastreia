@@ -18,13 +18,13 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/relnotes"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
 )
 
 // testServer runs the real routes, with the real templates and a real local sign-in
-// (open/gcn/goweb), over TLS (the cookies are __Host-, so Secure), and signs in as a
+// (open/base/goweb), over TLS (the cookies are __Host-, so Secure), and signs in as a
 // viewer. get() then uses that session.
 func testServer(t *testing.T) *httptest.Server { return testServerFamily(t, "bolha") }
 
@@ -373,7 +373,7 @@ func TestFamily(t *testing.T) {
 	}
 }
 
-// The Ubuntu font (open/gcn/ui 0.2+) is served from the image and the CSP lets it load.
+// The Ubuntu font (open/base/ui 0.2+) is served from the image and the CSP lets it load.
 func TestFontsServed(t *testing.T) {
 	ts := testServer(t)
 	res, err := ts.Client().Get(ts.URL + "/assets/fonts/ubuntu-latin-400-normal.woff2")

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/api"
+	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
 )
 
@@ -21,7 +21,7 @@ var openapiDoc []byte
 
 // The read-only API (/api/v1): what the panel shows, as JSON, for scripts and agents. A
 // request needs a token (rastreia token add ...) or a signed-in browser session; tokens
-// are viewer level and never reach a page (open/gcn/goweb, decision 0008 there, ADR 0008
+// are viewer level and never reach a page (open/base/goweb, decision 0008 there, ADR 0008
 // here). Nothing here writes. The shape is goweb's api package (decision 0009 there): one
 // style for every app of the family, with the OpenAPI document as the contract.
 

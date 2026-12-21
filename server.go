@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/apidocs"
+	"gitlab.gutocarvalho.net/open/base/goweb/apidocs"
 	"html/template"
 	"io/fs"
 	"log"
@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/relnotes"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
 )
@@ -56,7 +56,7 @@ type database interface {
 	channelStore
 }
 
-// newServer builds the server and its sign-in (open/gcn/goweb). Every page but the
+// newServer builds the server and its sign-in (open/base/goweb). Every page but the
 // health check, assets and release notes needs a signed-in viewer.
 func newServer(cfg config, tmpl *template.Template, db database) (*server, error) {
 	s := &server{cfg: cfg, tmpl: tmpl, db: db, products: db, sched: db, creds: db, chans: db, tester: liveTester{cfg.keys}, now: time.Now,

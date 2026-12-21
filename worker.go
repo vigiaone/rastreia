@@ -11,10 +11,10 @@ import (
 	"slices"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/confkit"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/creds"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/seal"
+	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/creds"
+	"gitlab.gutocarvalho.net/open/base/goweb/jobs"
+	"gitlab.gutocarvalho.net/open/base/goweb/seal"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )

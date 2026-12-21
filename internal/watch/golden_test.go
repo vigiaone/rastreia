@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
+	"gitlab.gutocarvalho.net/open/base/goweb/notify"
 )
 
 // TestNotifierRequestsGolden pins exactly what the notifiers send (body and the headers that

@@ -7,9 +7,9 @@ import (
 	"time"
 	"unicode"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/creds"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/seal"
+	"gitlab.gutocarvalho.net/open/base/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/creds"
+	"gitlab.gutocarvalho.net/open/base/goweb/seal"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )

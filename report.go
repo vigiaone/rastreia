@@ -8,7 +8,7 @@ import (
 	"log"
 	"os"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/report"
+	"gitlab.gutocarvalho.net/open/base/goweb/report"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )

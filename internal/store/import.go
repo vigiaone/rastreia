@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/sqlitekit"
+	"gitlab.gutocarvalho.net/open/base/goweb/sqlitekit"
 )
 
 // ImportSQLite copies every table of a SQLite database (rastreia's and goweb's: findings, runs,

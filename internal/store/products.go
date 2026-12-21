@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/sqlitekit"
+	"gitlab.gutocarvalho.net/open/base/goweb/sqlitekit"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
 

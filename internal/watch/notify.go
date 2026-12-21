@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
+	"gitlab.gutocarvalho.net/open/base/goweb/notify"
 )
 
 // Channel kinds, their fields and transports are goweb/notify's; what rastreia adds is

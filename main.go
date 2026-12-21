@@ -18,7 +18,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/apidocs"
+	"gitlab.gutocarvalho.net/open/base/goweb/apidocs"
 	"html/template"
 	"io"
 	"log"
@@ -33,7 +33,7 @@ import (
 	"time"
 	_ "time/tzdata" // distroless has no zoneinfo
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
@@ -53,7 +53,7 @@ type config struct {
 	db     string         // the database the checker writes: a postgres:// DSN or a SQLite file
 	data   string         // where local accounts live (CVE_WATCH_DATA, default: the database's directory)
 	tz     *time.Location // dates on the pages, and where "today" starts
-	auth   auth.Config    // sign-in, from CVE_WATCH_AUTH and friends (open/gcn/goweb)
+	auth   auth.Config    // sign-in, from CVE_WATCH_AUTH and friends (open/base/goweb)
 	keys   watch.Keys     // optional API keys for the products page's "Test" (CVE_WATCH_NVD_API_KEY, CVE_WATCH_GITHUB_TOKEN)
 	tokens *auth.Tokens   // the API's tokens, <data>/tokens.json (rastreia token ...)
 }
@@ -91,7 +91,7 @@ func loadConfig() (config, error) {
 	if _, ok := translations[c.lang]; !ok {
 		return c, fmt.Errorf("CVE_WATCH_LANG must be pt or en, got %q", c.lang)
 	}
-	// Sign-in is required: mastodon (default), oidc or local, see open/gcn/goweb.
+	// Sign-in is required: mastodon (default), oidc or local, see open/base/goweb.
 	if c.auth, err = auth.FromEnv("CVE_WATCH", os.Getenv, c.data); err != nil {
 		return c, err
 	}

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/report"
+	"gitlab.gutocarvalho.net/open/base/goweb/report"
 )
 
 // Reporting to a central platform (goweb/report, its decision 0013; vigia_central in
