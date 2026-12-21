@@ -15,10 +15,10 @@ changes what every installation sets, and so do two other pending changes: the v
 prefix (`CVE_WATCH_` from the old name, `RASTREIA_` to come) and the end of the TOML reader
 (`config.toml` is still the checker's default, `config.example.toml` and BurntSushi/toml stay).
 
-The template also says goweb's migrations come after the app's first ones (rule 3). In
-rastreia, `store.Migrations()` puts goweb's `jobs`, `creds` and `notify` steps before
-`rastreia-1`, then `confkit` and `report` after it; the SQLite schemas open in the same order.
-These steps are released and installations have applied them.
+The template also says goweb's migrations come after the app's first ones (rule 3). On
+PostgreSQL, rastreia's `store.Migrations()` puts goweb's `jobs`, `creds` and `notify` steps
+before `rastreia-1`, then `confkit` and `report` after it. On SQLite the app's schema opens
+first, then goweb's (`store.Open`). Both orders are released and installations have applied them.
 
 ## Decision
 
@@ -28,7 +28,7 @@ These steps are released and installations have applied them.
 - The panel moves to the file in one breaking release, together with the `CVE_WATCH_` to
   `RASTREIA_` rename and the removal of the TOML reader, so operators rewrite their
   configuration once. Until then no new panel setting is added as a variable when it can wait.
-- The migration order is released and stays as it is: new steps go at the end, whatever
+- Both orders (PostgreSQL migrations, SQLite schemas) are released and stay as they are: new steps go at the end, whatever
   package they come from. It is not reordered to match the template.
 
 ## Consequences
