@@ -5,9 +5,9 @@ quiet the rest of the time. It reads trusted public sources every few hours, kee
 critical for the products you list, sends each finding **once** to Mastodon, Mattermost, Slack,
 ntfy and/or e-mail, and shows everything on a panel. The gutocarvalho.net install is
 [rastreia.gutocarvalho.net](https://rastreia.gutocarvalho.net) (sign-in only). rastreia is part
-of the **vigia** stack, next to [atualiza](https://gitlab.gutocarvalho.net/open/bolha/atualiza),
-[monitora](https://gitlab.gutocarvalho.net/open/gcn/monitora) and
-[registra](https://gitlab.gutocarvalho.net/open/bolha/registra), and can report to
+of the **vigia** stack, next to [atualiza](https://gitlab.gutocarvalho.net/open/vigia/atualiza),
+[monitora](https://gitlab.gutocarvalho.net/open/vigia/monitora) and
+[registra](https://gitlab.gutocarvalho.net/open/vigia/registra), and can report to
 [vigia](https://gitlab.gutocarvalho.net/open/gcn/vigia), the stack's central dashboard.
 
 > Formerly **cve-watch** (renamed in 0.17.0). The settings keep the `CVE_WATCH_` prefix, the
