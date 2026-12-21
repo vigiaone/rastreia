@@ -12,7 +12,7 @@ sealed secret to its destination is the example).
 
 ## Decision
 
-- The code moves to open/gcn/goweb 0.5 as packages: `sqlitekit` (open WAL/read-only, add
+- The code moves to open/base/goweb 0.5 as packages: `sqlitekit` (open WAL/read-only, add
   columns), `jobs` (`Schedule`, queue, `Runner`), `seal`, `creds`, `notify` (kinds as data,
   text-only transports, channels and deliveries). cve-watch imports them; goweb's ADR 0006
   describes them.

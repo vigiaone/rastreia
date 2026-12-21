@@ -6,7 +6,7 @@
 ## Context
 
 Adding a product meant editing `config.toml` on the server. The panel already has sign-in with
-levels (open/gcn/goweb), and the checker already writes the product list to SQLite on each run.
+levels (open/base/goweb), and the checker already writes the product list to SQLite on each run.
 
 ## Decision
 

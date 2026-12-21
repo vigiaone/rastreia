@@ -66,7 +66,7 @@ the same thing.
 | `cve_watch/`, `tests/`, `pyproject.toml`, `contrib/*.service`, `contrib/*.timer` | the Python version, until it is retired |
 
 The schedule, job queue, sealed secrets, credentials store and notification transports are
-open/gcn/goweb packages (`jobs`, `seal`, `creds`, `notify`, `sqlitekit`), shared with atualiza.
+open/base/goweb packages (`jobs`, `seal`, `creds`, `notify`, `sqlitekit`), shared with atualiza.
 Fix or extend them there, release goweb, then `go get` it here; never copy them back. What
 messages say (`format.go`, `notify.go`) stays here. `testdata/notifier-requests.golden` pins
 the requests the notifiers send: it must not change unless the message is meant to.
@@ -93,7 +93,7 @@ the requests the notifiers send: it must not change unless the message is meant 
 9. **Scheduling lives in the database, never in cron.** The worker queues and runs jobs; the
    panel only writes the schedule and queues "check now", and never runs sources or notifiers
    itself (it does not hold their secrets). Job keys keep a slot from running twice (ADR 0004).
-10. **Notification kinds are declared** in open/gcn/goweb `notify` (ADR 0006, 0007): a new kind is a
+10. **Notification kinds are declared** in open/base/goweb `notify` (ADR 0006, 0007): a new kind is a
     `Kind` + transport there, then here a case in `Channel.Send` (`internal/watch/notify.go`) and a
     sample in `kindSamples`; `TestKindsContract` must pass for it. Never a page
     per kind. While no channel exists, config.toml's notifiers are used.
@@ -106,7 +106,7 @@ the requests the notifiers send: it must not change unless the message is meant 
    file's products at start and on each reload (`SyncFileProducts`), so their names are locked
    at once. Panel writes need `auth.Editor` and `a.CSRF`; API writes, a token scope. Both go
    through `checkProduct`: one set of rules.
-13. **Every page needs sign-in** (open/gcn/goweb, `a.Require(auth.Viewer, ...)`), except `/healthz`,
+13. **Every page needs sign-in** (open/base/goweb, `a.Require(auth.Viewer, ...)`), except `/healthz`,
    `/assets/`, `/robots.txt` and the release notes (`TestPagesNeedSignIn`). Every `/api/` route
    needs a token or a session (`RequireToken`, `TestAPINeedsToken`) and answers JSON; a route that
    writes needs a token with its scope, never a session (`RequireScope`, `TestAPIWritesNeedScope`),

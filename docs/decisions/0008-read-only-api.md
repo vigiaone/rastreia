@@ -7,7 +7,7 @@
 
 Guto wants to ask cve-watch from a terminal or an agent ("what is critical this week", "PHP
 CVEs NVD has not analysed") without a browser, with a token kept in the vault. Every page needs
-sign-in (rule 13) and sign-in code lives in open/gcn/goweb.
+sign-in (rule 13) and sign-in code lives in open/base/goweb.
 
 ## Decision
 

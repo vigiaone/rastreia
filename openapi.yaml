@@ -12,7 +12,7 @@ info:
     a browser session never writes. What the config file sets is read-only: a write to it
     answers 409 `managed_by_file`; change it in the file.
 
-    Shape shared by every app of the family (open/gcn/goweb, package api, decision 0009):
+    Shape shared by every app of the family (open/base/goweb, package api, decision 0009):
     JSON objects that carry `version`; lists under their own name with `total`, `limit` and
     `offset`; times in RFC 3339 UTC or `null`; errors as `{"error", "message", "fields"}`.
   license:

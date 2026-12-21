@@ -58,7 +58,7 @@ https://github.com/rancher/rancher/security/advisories/GHSA-992f-xh8r-jg2f
 | | |
 |---|---|
 | [![Panel](docs/screenshots/main.png)](docs/screenshots/main.png)<br>**Panel**: critical CVEs by period and product, sources' health | [![Products](docs/screenshots/products.png)](docs/screenshots/products.png)<br>**Products**: from the config file and from the web, as examples or templates |
-| [![Settings](docs/screenshots/settings.png)](docs/screenshots/settings.png)<br>**Settings → Schedule**: frequency, daily summary, holding alerts, check now | [![Accounts](docs/screenshots/manage-users.png)](docs/screenshots/manage-users.png)<br>**Accounts** (local sign-in, from open/gcn/goweb) |
+| [![Settings](docs/screenshots/settings.png)](docs/screenshots/settings.png)<br>**Settings → Schedule**: frequency, daily summary, holding alerts, check now | [![Accounts](docs/screenshots/manage-users.png)](docs/screenshots/manage-users.png)<br>**Accounts** (local sign-in, from open/base/goweb) |
 | [![Your account](docs/screenshots/account.png)](docs/screenshots/account.png)<br>**Your account**: password, TOTP, sign out everywhere | |
 
 > Until 0.2 rastreia (then called cve-watch) was Python (`cve_watch/`, still in the repository). 0.3 is the Go rewrite with the same
@@ -191,7 +191,7 @@ the redirect URI `https://rastreia.example.org/auth/callback` and a claim with t
 `CVE_WATCH_ROLES` (group names this time) and, if the provider needs it to send the groups,
 `CVE_WATCH_OIDC_SCOPES="openid profile groups"`. Test the client by signing in after step 4.
 
-Sign-in comes from [open/gcn/goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb), the same as
+Sign-in comes from [open/base/goweb](https://gitlab.gutocarvalho.net/open/base/goweb), the same as
 the rest of the stack; its README has every option.
 
 ### 3. Sources and alert channels
@@ -605,7 +605,7 @@ RKE2, Harvester, Mastodon, Docker, nginx, ingress-nginx, Kubernetes, containerd 
 
 ## Adding a notifier
 
-Notification kinds are declared in [open/gcn/goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb)'s
+Notification kinds are declared in [open/base/goweb](https://gitlab.gutocarvalho.net/open/base/goweb)'s
 `notify` package (a `Kind` and its transport), then here a case in `Channel.Send`
 (`internal/watch/notify.go`) and a sample in `kindSamples`; `TestKindsContract` must pass. The
 panel's form is built from the kind's fields, so a new kind needs no page. See rule 10 in
@@ -653,7 +653,7 @@ NVD, CISA KEV, GitHub advisories, Debian tracker
 ```
 
 Go, one binary with two jobs, server-rendered pages with no JavaScript, and shared code from
-[goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb) (sign-in, API tokens, the job queue, sealed
+[goweb](https://gitlab.gutocarvalho.net/open/base/goweb) (sign-in, API tokens, the job queue, sealed
 secrets, notification transports, PostgreSQL) and the look from
 [open/base/ui](https://gitlab.gutocarvalho.net/open/base/ui). The panel never runs a source or a
 notifier and never holds their secrets: it writes the schedule and queues jobs, and the worker runs

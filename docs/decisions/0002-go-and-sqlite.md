@@ -12,7 +12,7 @@ status and sources of every critical finding, including those recorded with `--i
 whose alert could not be sent. A JSON file rewritten on every run does not hold that well, and a
 web server cannot read it safely while the checker writes it.
 
-Our web apps follow open/gcn/go-app-template. The Python version had a "no third-party
+Our web apps follow open/base/go-app-template. The Python version had a "no third-party
 dependencies" rule, which kept it installable anywhere with one interpreter.
 
 ## Decision
