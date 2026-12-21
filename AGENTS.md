@@ -8,8 +8,8 @@ tests and development; decision 0009). The **panel**
 (`rastreia serve`) shows what is stored, read-only. The [README](README.md) documents
 configuration, secrets and scheduling. It follows open/base/go-app-template.
 
-The Python version (`cve_watch/`, `tests/`) stays until the Go checker has replaced it in
-production; then it goes. Do not change behaviour in one without the other until then.
+The Python version (cve-watch until 0.2) no longer runs anywhere and left the repository in
+0.24.2; the checker keeps its command line, `config.toml` and the one-time `state.json` import.
 
 Before a merge request, run `scripts/pre-pr.sh` (the pipeline's gates, locally, in Docker) and follow
 [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -32,10 +32,6 @@ CVE_WATCH_AUTH=local CVE_WATCH_BASE_URL=http://127.0.0.1:8080 CVE_WATCH_SECRET=.
 CVE_WATCH_AUTH=local CVE_WATCH_BASE_URL=http://127.0.0.1:8080 CVE_WATCH_SECRET=... CVE_WATCH_AUTH_KEY=... go run . serve
 docker build --build-arg BUILD=local -t rastreia:local .
 ```
-
-Equivalence with the Python version (same `config.toml`, needs `NVD_API_KEY` and `GITHUB_TOKEN`):
-`python3.11 -m cve_watch -c config.toml --dry-run --since 30d` and the Go command above must print
-the same thing.
 
 ## Map
 
@@ -63,7 +59,6 @@ the same thing.
 | `config.example.yaml` | example products, sources and notifiers (`config.example.toml`: the same in TOML; `TestYAMLMatchesTOML` keeps them equal) |
 | `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb; 0008: read-only API; 0009: PostgreSQL; 0010: YAML config, reloaded; 0011: write API) |
 | `docker-compose.yml`, `.env.example`, `rastreia.env.example`, `worker.env.example`, `contrib/initdb/` | the install (README > Install): PostgreSQL with its first-boot role and database, the panel, the worker; `.env` is compose's, `rastreia.env` the panel's, `worker.env` the worker's (secrets the panel never gets). Tested from a clean copy: change them together with the README |
-| `cve_watch/`, `tests/`, `pyproject.toml`, `contrib/*.service`, `contrib/*.timer` | the Python version, until it is retired |
 
 The schedule, job queue, sealed secrets, credentials store and notification transports are
 open/base/goweb packages (`jobs`, `seal`, `creds`, `notify`, `sqlitekit`), shared with atualiza.
@@ -131,6 +126,6 @@ the requests the notifiers send: it must not change unless the message is meant 
 
 ## Security checks
 
-CI runs `go vet`, the `gofmt` check, the tests and govulncheck, the Python tests while the Python
-version exists, and the shared security stage from open/base/ci-templates. Before a release that
+CI runs `go vet`, the `gofmt` check, the tests and govulncheck, and the shared security stage
+from open/base/ci-templates. Before a release that
 touches outbound requests, alert text or the panel, also review it by hand (`bolha-sec` modes 1+2).

@@ -27,8 +27,7 @@ issue first so we can agree on the approach.
   one is a bug even when no test catches it (no secrets in config, each finding sent once,
   `--dry-run` sends and writes nothing, third-party text treated as data, security headers,
   sealed secrets, sign-in on every page, SQL written once for both databases);
-- `gofmt`, `go vet` and the tests must pass, on SQLite and again on PostgreSQL, and so must the
-  Python tests while `cve_watch/` is still there; tests stay offline (fake upstreams);
+- `gofmt`, `go vet` and the tests must pass, on SQLite and again on PostgreSQL; tests stay offline (fake upstreams);
 - adding a product is configuration, not code;
 - code, comments, commits and the README in English; the pages in Portuguese and English;
 - small commits, with a message that says why.
@@ -49,7 +48,7 @@ scripts/pre-pr.sh --help
 ```
 
 It runs the same checks as our pipeline, each in the container image CI uses: gofmt, go vet, the
-tests (SQLite, then a throwaway PostgreSQL, plus the Python tests), govulncheck, betterleaks (secrets, on the working tree and on
+tests (SQLite, then a throwaway PostgreSQL), govulncheck, betterleaks (secrets, on the working tree and on
 your branch's commits), trivy, and the informative scanners (gosec, semgrep, shellcheck, hadolint,
 yamllint, poutine). It removes its containers and network when it ends. Blocking checks must pass;
 informative findings are worth a look, and a false positive can be annotated in the code with the

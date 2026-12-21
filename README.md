@@ -61,7 +61,7 @@ https://github.com/rancher/rancher/security/advisories/GHSA-992f-xh8r-jg2f
 | [![Settings](docs/screenshots/settings.png)](docs/screenshots/settings.png)<br>**Settings → Schedule**: frequency, daily summary, holding alerts, check now | [![Accounts](docs/screenshots/manage-users.png)](docs/screenshots/manage-users.png)<br>**Accounts** (local sign-in, from open/base/goweb) |
 | [![Your account](docs/screenshots/account.png)](docs/screenshots/account.png)<br>**Your account**: password, TOTP, sign out everywhere | |
 
-> Until 0.2 rastreia (then called cve-watch) was Python (`cve_watch/`, still in the repository). 0.3 is the Go rewrite with the same
+> Until 0.2 rastreia (then called cve-watch) was Python (removed from the repository in 0.24.2). 0.3 is the Go rewrite with the same
 > command line and `config.toml`; the first run imports the old `state.json`, so nothing is sent twice.
 
 ## Sources
@@ -664,8 +664,7 @@ them (decisions [0004](docs/decisions/0004-worker-and-queue.md) and
 
 GitLab CI ([`.gitlab-ci.yml`](.gitlab-ci.yml)) runs on every push and merge request:
 
-- Blocking: `test` (`go vet`, `gofmt`, the Go tests and `govulncheck`); `test:py3.11` and `test:py3.13`
-  (the Python version, while it is still in the repository); `betterleaks` and `trufflehog` (secrets committed to the repository) and `trivy`
+- Blocking: `test` (`go vet`, `gofmt`, the Go tests and `govulncheck`); `betterleaks` and `trufflehog` (secrets committed to the repository) and `trivy`
   (critical vulnerabilities with a fix, secrets, misconfigurations), from the shared security stage
   in `open/base/ci-templates` (file `security.yml`, on `main` and merge requests).
 - Informative (reported, not blocking): `semgrep`, `yamllint` and `poutine` (security of the CI

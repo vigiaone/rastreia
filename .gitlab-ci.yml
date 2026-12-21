@@ -1,7 +1,6 @@
 # Shared security stage (betterleaks, govulncheck and trivy block; the rest is informative), then
 # vet, gofmt, the tests and govulncheck. On the default branch the image is published to
 # registry.gutocarvalho.net/images/rastreia with tags X.Y.Z-BUILD (immutable, pin this one), X.Y.Z and latest.
-# The Python version (cve_watch/) keeps its tests until the Go checker replaces it in production.
 include:
   - project: 'open/base/ci-templates'
     file: '/security.yml'
@@ -26,20 +25,6 @@ test:
     - GOWEB_TEST_BACKEND=postgres go test -p 1 ./...
     - go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
     - "$(go env GOPATH)/bin/govulncheck ./..."
-
-.test-py: &test-py
-  stage: test
-  script:
-    - python3 -m compileall -q cve_watch
-    - python3 -m unittest discover -s tests -v
-
-test:py3.11:
-  <<: *test-py
-  image: python:3.11-slim
-
-test:py3.13:
-  <<: *test-py
-  image: python:3.13-slim
 
 build:
   stage: build

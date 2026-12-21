@@ -1,6 +1,7 @@
 package watch
 
-// These are the Python tests (tests/test_core.py) translated one to one, plus the
+// These began as the Python version's tests (tests/test_core.py, gone since 0.24.2)
+// translated one to one, plus the
 // cases the port needs: character counts with accents, date formats, KEV/GHSA parsing.
 
 import (

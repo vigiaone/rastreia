@@ -27,11 +27,6 @@ pg_setup() { :; }
 repo_tests() {
 	test_step "go test (SQLite)" 'go test -p 1 ./...'
 	test_step "go test (PostgreSQL)" 'GOWEB_TEST_BACKEND=postgres go test -p 1 ./...'
-	# the Python version (cve_watch/), jobs test:py3.11 and test:py3.13
-	for py in 3.11 3.13; do
-		ctr_step "python $py tests" "python:$py-slim" \
-			'export PYTHONPYCACHEPREFIX=/tmp/pycache; python3 -m compileall -q cve_watch && python3 -m unittest discover -s tests -v'
-	done
 }
 # ---------------------------------------------------------------- end of per-repo settings
 
