@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store/storetest"
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store/storetest"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
 
 // fill writes one of everything the stores keep, the way the app writes it.

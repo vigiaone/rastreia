@@ -12,7 +12,7 @@ import (
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/seal"
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
 )
 
 // Settings → Notifications: the channels alerts, summaries and failure notices go to.

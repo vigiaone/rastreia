@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/confkit"
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
 
 // The worker takes a changed config file between jobs, refuses a bad one, and keeps its database.

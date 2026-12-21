@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/report"
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
 
 // queued reads the report queue: kind, key and data of each item.

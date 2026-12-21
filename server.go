@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/relnotes"
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/relnotes"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
 )
 
 // reader is what the pages need from the store (read only).

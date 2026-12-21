@@ -10,7 +10,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
 
 func apiToken(t *testing.T) string {

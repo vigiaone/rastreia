@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store/storetest"
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store/storetest"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
 
 // open returns a store on the test's database (SQLite or PostgreSQL), and a scratch dir.

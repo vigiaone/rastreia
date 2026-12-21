@@ -34,8 +34,8 @@ import (
 	_ "time/tzdata" // distroless has no zoneinfo
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
 
 //go:embed templates/*.html

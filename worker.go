@@ -15,8 +15,8 @@ import (
 	"gitlab.gutocarvalho.net/open/gcn/goweb/creds"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/seal"
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
 
 // The worker replaces cron: it reads the schedule from the database, queues what is due

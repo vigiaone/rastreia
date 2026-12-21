@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
 
 // The SQL that differs between SQLite and PostgreSQL, on whichever the test runs: upserts that

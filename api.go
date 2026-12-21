@@ -10,7 +10,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
 )
 
 // openapiDoc is the API's contract, served at /api/v1/openapi.json and checked against the

@@ -18,7 +18,7 @@ import (
 var Version = "dev"
 
 func userAgent() string {
-	return "rastreia/" + Version + " (+https://gitlab.gutocarvalho.net/open/gcn/rastreia)"
+	return "rastreia/" + Version + " (+https://gitlab.gutocarvalho.net/open/vigia/rastreia)"
 }
 
 // Where is scheme://host only: webhook and push URLs carry their secret in the path,

@@ -9,8 +9,8 @@ import (
 	"os"
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/report"
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/store"
-	"gitlab.gutocarvalho.net/open/gcn/rastreia/internal/watch"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
+	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
 
 // Reporting to a central platform (vigia_central in rastreia.yaml; goweb/report, decision

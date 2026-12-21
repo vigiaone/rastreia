@@ -3,6 +3,12 @@
 All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer](https://semver.org/).
 
 
+
+## 0.24.1 — 2026-12-21
+
+### Changed
+- The repository moved to `open/vigia/rastreia` (the vigia family's group); the Go module path
+  follows. No change in behaviour. The old address redirects.
 ## 0.24.0 — 2026-12-21
 
 ### Added
@@ -192,7 +198,7 @@ local account's API tokens end.
 
 ### Changed
 - **cve-watch is now rastreia**, at rastreia.gutocarvalho.net (cve.gutocarvalho.net redirects
-  there): the repository (open/gcn/rastreia), the Go module, the command (`rastreia`), the image
+  there): the repository (open/vigia/rastreia), the Go module, the command (`rastreia`), the image
   (`images/rastreia`), the name on the pages, the default Mattermost user name and e-mail subject
   prefix, and the API's User-Agent. The settings keep the `CVE_WATCH_` prefix; the default
   database file (`cve-watch.db`), the API tokens (`cve-watch_...`) and the keys that keep alerts

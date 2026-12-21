@@ -130,7 +130,7 @@ tokens in step 3.
   drops from ~6 min to ~1 min) and a GitHub token. Nothing in rastreia is paid.
 
 ```sh
-git clone https://gitlab.gutocarvalho.net/open/gcn/rastreia.git && cd rastreia
+git clone https://gitlab.gutocarvalho.net/open/vigia/rastreia.git && cd rastreia
 cp .env.example .env                    # passwords, image, host port: read by docker compose
 cp rastreia.env.example rastreia.env    # the panel: sign-in and address (step 2)
 cp worker.env.example worker.env        # the worker: its key and the secrets (step 3)

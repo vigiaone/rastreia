@@ -1,4 +1,4 @@
-module gitlab.gutocarvalho.net/open/gcn/rastreia
+module gitlab.gutocarvalho.net/open/vigia/rastreia
 
 go 1.26.0
 
