@@ -655,7 +655,7 @@ NVD, CISA KEV, GitHub advisories, Debian tracker
 Go, one binary with two jobs, server-rendered pages with no JavaScript, and shared code from
 [goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb) (sign-in, API tokens, the job queue, sealed
 secrets, notification transports, PostgreSQL) and the look from
-[open/gcn/ui](https://gitlab.gutocarvalho.net/open/gcn/ui). The panel never runs a source or a
+[open/base/ui](https://gitlab.gutocarvalho.net/open/base/ui). The panel never runs a source or a
 notifier and never holds their secrets: it writes the schedule and queues jobs, and the worker runs
 them (decisions [0004](docs/decisions/0004-worker-and-queue.md) and
 [0005](docs/decisions/0005-sealed-secrets.md)).
@@ -667,7 +667,7 @@ GitLab CI ([`.gitlab-ci.yml`](.gitlab-ci.yml)) runs on every push and merge requ
 - Blocking: `test` (`go vet`, `gofmt`, the Go tests and `govulncheck`); `test:py3.11` and `test:py3.13`
   (the Python version, while it is still in the repository); `betterleaks` and `trufflehog` (secrets committed to the repository) and `trivy`
   (critical vulnerabilities with a fix, secrets, misconfigurations), from the shared security stage
-  in `open/gcn/ci-templates` (file `security.yml`, on `main` and merge requests).
+  in `open/base/ci-templates` (file `security.yml`, on `main` and merge requests).
 - Informative (reported, not blocking): `semgrep`, `yamllint` and `poutine` (security of the CI
   pipeline itself).
 

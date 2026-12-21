@@ -6,7 +6,7 @@ critical findings (CVSS 9+ or in KEV) for the products in the config file (`rast
 Mastodon, Mattermost, Slack, ntfy and/or e-mail, and stores everything in PostgreSQL (SQLite for
 tests and development; decision 0009). The **panel**
 (`rastreia serve`) shows what is stored, read-only. The [README](README.md) documents
-configuration, secrets and scheduling. It follows open/gcn/go-app-template.
+configuration, secrets and scheduling. It follows open/base/go-app-template.
 
 The Python version (`cve_watch/`, `tests/`) stays until the Go checker has replaced it in
 production; then it goes. Do not change behaviour in one without the other until then.
@@ -59,7 +59,7 @@ the same thing.
 | `internal/watch/` | the checker: `config.go` (the config file, YAML or TOML by name, checked at load; `YAML()` for `rastreia config import`), `model.go` (`Product`, `Finding`), `sources.go` (NVD, KEV, GHSA; `FetchPending`: CVEs NVD has not analysed yet, panel only), `enrich.go` (NVD details, Debian), `notify.go` (the text of alerts and summaries per channel kind; sending is goweb/notify's), `format.go` (alert text), `run.go` (`Check`, `Why`, heartbeat), `summary.go` (daily summary), `http.go` (the one HTTP helper) |
 | `internal/store/` | PostgreSQL or SQLite (goweb's pgkit/sqlitekit, with goweb's jobs, creds and notify tables embedded): both schemas (`rastreia-1` on PostgreSQL), `rdb` (rebinds `?`), `Record` (one transaction per run), the Python `state.json` import, `ImportSQLite` (`rastreia db import`), the `pending` table (CVEs not analysed yet), the panel's queries, web products (`products.go`); `storetest/` picks the test database |
 | `internal/relnotes/` | copy of open/gcn/relnotes (update with its `sync.sh`, never by hand) |
-| `templates/`, `assets/` | pages; `assets/style.css` is a copy from open/gcn/ui (never edited here), `assets/rastreia.css` is ours |
+| `templates/`, `assets/` | pages; `assets/style.css` is a copy from open/base/ui (never edited here), `assets/rastreia.css` is ours |
 | `config.example.yaml` | example products, sources and notifiers (`config.example.toml`: the same in TOML; `TestYAMLMatchesTOML` keeps them equal) |
 | `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb; 0008: read-only API; 0009: PostgreSQL; 0010: YAML config, reloaded; 0011: write API) |
 | `docker-compose.yml`, `.env.example`, `rastreia.env.example`, `worker.env.example`, `contrib/initdb/` | the install (README > Install): PostgreSQL with its first-boot role and database, the panel, the worker; `.env` is compose's, `rastreia.env` the panel's, `worker.env` the worker's (secrets the panel never gets). Tested from a clean copy: change them together with the README |
@@ -132,5 +132,5 @@ the requests the notifiers send: it must not change unless the message is meant 
 ## Security checks
 
 CI runs `go vet`, the `gofmt` check, the tests and govulncheck, the Python tests while the Python
-version exists, and the shared security stage from open/gcn/ci-templates. Before a release that
+version exists, and the shared security stage from open/base/ci-templates. Before a release that
 touches outbound requests, alert text or the panel, also review it by hand (`bolha-sec` modes 1+2).
