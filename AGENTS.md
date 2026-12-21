@@ -57,7 +57,7 @@ docker build --build-arg BUILD=local -t rastreia:local .
 | `internal/relnotes/` | copy of open/gcn/relnotes (update with its `sync.sh`, never by hand) |
 | `templates/`, `assets/` | pages; `assets/style.css` is a copy from open/base/ui (never edited here), `assets/rastreia.css` is ours |
 | `config.example.yaml` | example products, sources and notifiers (`config.example.toml`: the same in TOML; `TestYAMLMatchesTOML` keeps them equal) |
-| `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb; 0008: read-only API; 0009: PostgreSQL; 0010: YAML config, reloaded; 0011: write API) |
+| `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb; 0008: read-only API; 0009: PostgreSQL; 0010: YAML config, reloaded; 0011: write API; 0012: report to central; 0013: panel on CVE_WATCH_* until the rename, migration order) |
 | `docker-compose.yml`, `.env.example`, `rastreia.env.example`, `worker.env.example`, `contrib/initdb/` | the install (README > Install): PostgreSQL with its first-boot role and database, the panel, the worker; `.env` is compose's, `rastreia.env` the panel's, `worker.env` the worker's (secrets the panel never gets). Tested from a clean copy: change them together with the README |
 
 The schedule, job queue, sealed secrets, credentials store and notification transports are
