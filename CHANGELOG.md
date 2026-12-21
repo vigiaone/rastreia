@@ -4,6 +4,24 @@ All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer]
 
 
 
+## 0.24.2 — 2026-12-21
+
+### Fixed
+- **`rastreia user` manages the accounts the panel signs in with.** With the sign-in in
+  `CVE_WATCH_AUTH_CONFIG` (0.24.0), the command still built its local accounts from the
+  `CVE_WATCH_*` variables: an account added there could land in another accounts file, with
+  another TOTP rule, than the one the panel reads, and its API tokens were recorded under the
+  wrong provider. It now reads the same sign-in config as the panel; with the file it needs
+  neither `CVE_WATCH_BASE_URL` nor `CVE_WATCH_SECRET`, and says so when the file has no local
+  provider.
+- Forms are capped at 64 KiB before the sign-in's CSRF check reads them (it allowed 1 MiB).
+
+### Changed
+- goweb v0.28.0 (its module moved to `open/base/goweb`; no change in behaviour).
+- The Python version, which no longer ran anywhere, left the repository (`cve_watch/`, its
+  tests, `pyproject.toml` and the systemd units in `contrib/`). Nothing changes for the Go
+  checker: same command line, `config.toml` still read, `state.json` still imported once.
+
 ## 0.24.1 — 2026-12-21
 
 ### Changed
