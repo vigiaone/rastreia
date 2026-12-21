@@ -8,7 +8,7 @@ ntfy and/or e-mail, and shows everything on a panel. The gutocarvalho.net instal
 of the **vigia** stack, next to [atualiza](https://gitlab.gutocarvalho.net/open/vigia/atualiza),
 [monitora](https://gitlab.gutocarvalho.net/open/vigia/monitora) and
 [registra](https://gitlab.gutocarvalho.net/open/vigia/registra), and can report to
-[vigia](https://gitlab.gutocarvalho.net/open/gcn/vigia), the stack's central dashboard.
+[vigia](https://gitlab.gutocarvalho.net/open/vigia/centraliza), the stack's central dashboard.
 
 > Formerly **cve-watch** (renamed in 0.17.0). The settings keep the `CVE_WATCH_` prefix, the
 > default database file is still `cve-watch.db` and API tokens still read `cve-watch_<id>_<secret>`.
