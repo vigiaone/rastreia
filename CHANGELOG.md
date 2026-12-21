@@ -2,6 +2,14 @@
 
 All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer](https://semver.org/).
 
+
+## 0.24.0 — 2026-12-21
+
+### Added
+- The panel can take its current sign-in and the vigia sign-in together (`<PREFIX>_AUTH_CONFIG`,
+  a YAML file with both providers): goweb 0.27.1 reads Zitadel's project roles from one
+  organization only (`roles_org`, goweb decision 0017), so a role held in another organization
+  opens nothing.
 ## 0.23.3 — 2026-12-20
 
 ### Security
