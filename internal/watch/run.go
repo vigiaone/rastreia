@@ -71,7 +71,7 @@ type Options struct {
 	Since  time.Duration // 0 = since the last run
 	Extra  []*Product    // products made on the web, merged with the file's (file names win)
 	Mute   bool          // alerts held (maintenance): record everything, send nothing, mark nothing
-	// Notifiers to alert through; nil = the ones in config.toml (channels made on the
+	// Notifiers to alert through; nil = the ones in the config file (channels made on the
 	// panel are passed here by the worker).
 	Notifiers []Notifier
 }
@@ -108,7 +108,7 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 	silent := map[string]bool{}
 	for _, p := range opt.Extra {
 		if inFile[p.Name] {
-			fmt.Fprintf(log, "web product %q skipped: config.toml has one with that name\n", p.Name)
+			fmt.Fprintf(log, "web product %q skipped: the config file has one with that name\n", p.Name)
 			continue
 		}
 		if err := p.compile(); err != nil {

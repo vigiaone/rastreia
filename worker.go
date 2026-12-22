@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"os"
 	"slices"
 	"time"
 
@@ -40,14 +41,14 @@ type worker struct {
 func runWorker(args []string, errw io.Writer) int {
 	fs := flag.NewFlagSet("rastreia worker", flag.ContinueOnError)
 	fs.SetOutput(errw)
-	cfgPath := fs.String("c", defaultConfigPath(), "config file ($RASTREIA_CONFIG, else config.toml)")
+	cfgPath := fs.String("c", defaultConfigPath(), "config file ($RASTREIA_CONFIG, else rastreia.yaml)")
 	once := fs.Bool("once", false, "one tick and exit (tests, debugging)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	path := *cfgPath
 	parse := func(b []byte) (*watch.Config, error) { return watch.ParseConfig(path, b) }
-	// With RASTREIA_DB (or CVE_WATCH_DB) set (production) the database is known before the file is read, so the
+	// With RASTREIA_DB set (production) the database is known before the file is read, so the
 	// last good file kept there covers a restart on a broken one. Without it the database
 	// comes from the file, which must load.
 	var (
@@ -55,7 +56,7 @@ func runWorker(args []string, errw io.Writer) int {
 		err error
 	)
 	opt := confkit.Options{}
-	if target := watch.Env("RASTREIA_DB"); target != "" {
+	if target := os.Getenv("RASTREIA_DB"); target != "" {
 		if st, err = store.Open(target, false); err != nil {
 			fmt.Fprintln(errw, err)
 			return 1
@@ -91,7 +92,7 @@ func runWorker(args []string, errw io.Writer) int {
 	}
 	w := &worker{cfg: cfg, conf: conf, st: st, now: time.Now, log: errw}
 	w.syncConfig()
-	if k := watch.Env("RASTREIA_WORKER_KEY"); k != "" {
+	if k := os.Getenv("RASTREIA_WORKER_KEY"); k != "" {
 		if w.key, err = seal.ParsePrivate(k); err != nil {
 			fmt.Fprintln(errw, "RASTREIA_WORKER_KEY:", err)
 			return 2
@@ -200,11 +201,8 @@ func (w *worker) publishConfig() {
 		return
 	}
 	_, st := w.conf.Current()
-	c := store.ConfigStatus{Path: st.Path, Format: "toml", Digest: st.Digest, FromLastGood: st.FromLastGood,
+	c := store.ConfigStatus{Path: st.Path, Format: "yaml", Digest: st.Digest, FromLastGood: st.FromLastGood,
 		Products: len(w.cfg.Products), SeenAt: w.now().UTC()}
-	if watch.IsYAML(st.Path) {
-		c.Format = "yaml"
-	}
 	if !st.LoadedAt.IsZero() {
 		t := st.LoadedAt.UTC()
 		c.LoadedAt = &t

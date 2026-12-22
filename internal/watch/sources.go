@@ -158,7 +158,7 @@ func nvdEach(ctx context.Context, base string, params url.Values, apiKey string,
 	}
 }
 
-// keyField carries a key handed in by code (the panel's test), not by config.toml, which
+// keyField carries a key handed in by code (the panel's test), not by the config file, which
 // refuses keys starting with "_".
 const keyField = "_key"
 

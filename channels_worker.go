@@ -17,7 +17,7 @@ import (
 )
 
 // The worker's side of notification channels. While no channel exists on the panel, the
-// notifiers of config.toml are used as before; once one does, only the panel's channels
+// notifiers of the config file are used as before; once one does, only the panel's channels
 // are (the ones enabled and set to receive that kind of message).
 
 // recorder logs every send of a channel in deliveries.
@@ -119,7 +119,7 @@ func deliveryError(err error) string {
 }
 
 // channelNotifiers returns the panel's channels that receive what ("alerts", "summary",
-// "failures"). web=false means there is no channel at all: use config.toml.
+// "failures"). web=false means there is no channel at all: use the config file.
 func (w *worker) channelNotifiers(what string) (ns []watch.Notifier, web bool) {
 	chans, err := w.st.Channels()
 	if err != nil {
@@ -197,7 +197,7 @@ func (w *worker) testChannel(payload, by string, out io.Writer) int {
 	return 0
 }
 
-// importChannels turns config.toml's notifiers into channels on the panel, sealing their
+// importChannels turns the config file's notifiers into channels on the panel, sealing their
 // secrets (read from the worker's environment) with the worker's own public key. Only
 // when no channel exists yet.
 func (w *worker) importChannels(by string, out io.Writer) int {
@@ -247,7 +247,7 @@ func (w *worker) importChannels(by string, out io.Writer) int {
 			}
 		}
 		if _, errs := kind.Check(c.Settings, sealedKeys(c.Sealed)); len(errs) > 0 {
-			fmt.Fprintf(out, "%s: config.toml values do not pass the panel's checks (%v); imported, fix it there\n", name, errs)
+			fmt.Fprintf(out, "%s: the config file's values do not pass the panel's checks (%v); imported, fix it there\n", name, errs)
 		}
 		if _, err := w.st.CreateChannel(c, by, w.now().UTC()); err != nil {
 			fmt.Fprintf(out, "%s: %v\n", name, err)
@@ -257,7 +257,7 @@ func (w *worker) importChannels(by string, out io.Writer) int {
 		fmt.Fprintf(out, "imported %s as %q\n", name, c.Name)
 	}
 	if n == 0 {
-		fmt.Fprintln(out, "config.toml has no notifier to import")
+		fmt.Fprintln(out, "the config file has no notifier to import")
 	}
 	return 0
 }
@@ -315,7 +315,7 @@ func (w *worker) failureNotice(result string, at time.Time, loc *time.Location) 
 
 // unavailableNotice tells the channels that a source was down (timeout, 5xx) during a
 // check that otherwise went well, so someone looks at it. Without channels on the panel
-// it goes through config.toml's notifiers, as the alerts do.
+// it goes through the config file's notifiers, as the alerts do.
 func (w *worker) unavailableNotice(cfg *watch.Config, result string, at time.Time, loc *time.Location) {
 	var lines []string
 	for _, l := range strings.Split(result, "\n") {

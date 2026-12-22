@@ -20,7 +20,7 @@ import (
 )
 
 // The products pages: everyone signed in sees the list; editors (and admins) add, change,
-// pause and delete products made on the web. Products from config.toml are read-only here.
+// pause and delete products made on the web. Products from the config file are read-only here.
 
 // productStore is what these pages need from the store.
 type productStore interface {
@@ -204,7 +204,7 @@ type formPage struct {
 	CPEHits  []watch.CPEHit
 	CPEEmpty bool
 	Days     int
-	ReadOnly bool   // viewing: a config.toml product, or a viewer looking at any product
+	ReadOnly bool   // viewing: a config file product, or a viewer looking at any product
 	Origin   string // file | web, when viewing an existing product
 	CanEdit  bool   // the person may add products (editor and up): "use as template"
 }
@@ -240,7 +240,7 @@ func (s *server) handleProducts(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleProductForm shows the form. ?name= opens a product: editable for an editor when it
-// was made on the web, read-only otherwise (config.toml products, or a viewer) as an
+// was made on the web, read-only otherwise (the config file's products, or a viewer) as an
 // example of how one is filled in. ?from= starts a new product from another one's
 // settings (a template). Without either, a blank new product (editors only).
 func (s *server) handleProductForm(w http.ResponseWriter, r *http.Request) {
@@ -414,7 +414,7 @@ func readHits(r *http.Request) []watch.CPEHit {
 	return out
 }
 
-// nameFree: names are unique across config.toml and the web.
+// nameFree: names are unique across the config file and the web.
 func (s *server) nameFree(name string) error {
 	all, err := s.products.ProductList(s.since(1))
 	if err != nil {

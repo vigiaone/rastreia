@@ -17,22 +17,20 @@ import (
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
 
-// The panel's settings in rastreia.yaml (decision 0014): the same file the worker reads, named
-// by RASTREIA_CONFIG, with the panel's keys in its panel: section. Each key stands for one
-// RASTREIA_* variable and goes through the checks the variable always did (loadConfigFrom,
-// with the sign-in from goweb's auth.FromEnv); a key the file sets wins over the variable, and
-// the environment still fills what the file leaves out (until 1.0, which reads settings only
-// from the file). Unknown keys are refused, by the worker too; errors name the key, never the
-// value.
+// The panel's settings in rastreia.yaml (decisions 0014, 0015): the same file the worker reads,
+// named by RASTREIA_CONFIG (else rastreia.yaml), with the panel's keys in its panel: section.
+// Each key stands for what was once a RASTREIA_* variable and goes through the checks the
+// variable did (loadConfigFrom, with the sign-in from goweb's auth.FromEnv, asked under the
+// variable's name). Since 1.0 the settings come only from the file: such a variable set in the
+// environment stops the process (retiredEnv), never silently ignored. Unknown keys are refused,
+// by the worker too; errors name the key, never the value.
 //
 // Only in the environment: where the process runs and its data (RASTREIA_LISTEN, which the
 // healthcheck reads; RASTREIA_DATA; RASTREIA_DB, where the file's last good copy lives;
-// RASTREIA_CONFIG) and the fixed secrets RASTREIA_SECRET and RASTREIA_AUTH_KEY. The other
-// secrets (the two keys of the products page's Test, the sign-in client secret) keep their
-// variable, and the file may name another with a *_env key.
-//
-// Without RASTREIA_CONFIG nothing changes: the variables alone, as in 0.24. Each RASTREIA_*
-// variable is also read under its old name, CVE_WATCH_* (watch.AppEnv).
+// RASTREIA_CONFIG), the fixed secrets RASTREIA_SECRET and RASTREIA_AUTH_KEY, the worker's
+// RASTREIA_WORKER_KEY and RASTREIA_INSTANCE_NAME, and the secrets the file's *_env keys name
+// (by default the products page's RASTREIA_NVD_API_KEY and RASTREIA_GITHUB_TOKEN, the sign-in's
+// RASTREIA_CLIENT_SECRET).
 //
 // The panel reads the file again every 30 s. lang changes at once; the rest is built at start
 // and waits for a restart, which the log says. A file that does not load is refused, logged
@@ -99,19 +97,20 @@ func (f fileSettings) has(env string) bool {
 	return v || a
 }
 
-// over is getenv with the file in front: its values, and its secrets read from the variables it
-// names; getenv (watch.AppEnv: the old names behind the new ones) for everything else. A
-// variable is asked for by its new name; the old one of a key the file sets is never read.
+// over is what loadConfigFrom and goweb read: a setting's variable name answers the file's
+// value, and nothing when the file leaves it out (never the environment); a secret's answers
+// the variable the file names, else its own; anything else (RASTREIA_SECRET, RASTREIA_DATA, a
+// name a providers file chooses) comes from getenv.
 func (f fileSettings) over(getenv func(string) string) func(string) string {
 	return func(k string) string {
-		if s, ok := strings.CutPrefix(k, watch.OldPrefix); ok && watch.IsAppVar(k) {
-			k = watch.EnvPrefix + s
-		}
 		if v, ok := f.vals[k]; ok {
 			return v
 		}
 		if n, ok := f.alias[k]; ok {
 			return getenv(n)
+		}
+		if fk, ok := keyOf(k); ok && !fk.secret {
+			return ""
 		}
 		return getenv(k)
 	}
@@ -128,17 +127,36 @@ func (f fileSettings) keys() []string {
 	return out
 }
 
-// envOnly are the variables set in the environment (new or old name) for settings the file
-// could hold but does not: they still count in 0.x, and go away in 1.0.
-func (f fileSettings) envOnly(getenv func(string) string) []string {
-	var out []string
-	for _, k := range fileKeys {
-		if k.secret || f.has(k.env) || strings.TrimSpace(getenv(k.env)) == "" {
-			continue
+// retiredEnv refuses the variables 1.0 no longer reads, every one at once, by name only (never
+// a value): a setting's RASTREIA_* variable (its key in rastreia.yaml instead), and the old
+// CVE_WATCH_* names (the new name, or the key). An empty variable counts as unset. Names a
+// configuration chooses are never refused: CVE_WATCH_LOGIN_CLIENT_ID in a providers file is
+// not one of rastreia's old names.
+func retiredEnv(environ []string) error {
+	var msgs []string
+	for _, old := range watch.OldNames(environ) {
+		s, _ := watch.OldName(old)
+		if k, ok := keyOf(watch.EnvPrefix + s); ok && !k.secret {
+			msgs = append(msgs, fmt.Sprintf("%s is no longer read: set %s in rastreia.yaml", old, k.key))
+		} else {
+			msgs = append(msgs, fmt.Sprintf("%s is no longer read: rename it to %s%s", old, watch.EnvPrefix, s))
 		}
-		out = append(out, k.env)
 	}
-	return out
+	set := map[string]bool{}
+	for _, kv := range environ {
+		if k, v, _ := strings.Cut(kv, "="); strings.TrimSpace(v) != "" {
+			set[k] = true
+		}
+	}
+	for _, k := range fileKeys {
+		if !k.secret && set[k.env] {
+			msgs = append(msgs, fmt.Sprintf("%s is no longer read: set %s in rastreia.yaml", k.env, k.key))
+		}
+	}
+	if len(msgs) == 0 {
+		return nil
+	}
+	return fmt.Errorf("rastreia %s refuses to start (decision 0015):\n  %s", version, strings.Join(msgs, "\n  "))
 }
 
 // parseConfigFile checks rastreia.yaml as the worker does (watch.ParseConfig: one file, the
@@ -204,13 +222,12 @@ func parseConfigFile(path string, data []byte) (fileSettings, error) {
 			fail(env, "empty (leave the key out to read "+env+")")
 			return
 		}
-		own := strings.TrimPrefix(env, watch.EnvPrefix)
-		// a key reads its own variable (new or old name) or one outside rastreia's: never
-		// another RASTREIA_* or CVE_WATCH_* (the DSN, RASTREIA_SECRET, the worker's key or
-		// another key's secret would go where this one's goes: to NVD, GitHub or the sign-in
-		// provider), nor the central's token
+		// a key reads its own variable or one outside rastreia's: never another RASTREIA_*
+		// (the DSN, RASTREIA_SECRET, the worker's key or another key's secret would go where
+		// this one's goes: to NVD, GitHub or the sign-in provider), nor an old CVE_WATCH_*
+		// name (no longer read), nor the central's token
 		switch {
-		case *v == env || *v == watch.OldPrefix+own:
+		case *v == env:
 		case strings.HasPrefix(*v, watch.EnvPrefix) || strings.HasPrefix(*v, watch.OldPrefix):
 			errs = append(errs, fmt.Errorf("%s: %s is rastreia's own variable for something else; name %s or a variable outside RASTREIA_* and CVE_WATCH_*", k.key, *v, env))
 			return
@@ -287,7 +304,7 @@ func parseConfigFile(path string, data []byte) (fileSettings, error) {
 	return f, nil
 }
 
-// check runs loadConfigFrom on the file over getenv: every check the variables go through. A
+// check runs loadConfigFrom on the file over getenv: every check the variables went through. A
 // variable a *_env key names may be unset, as the variable it replaces may: no key for the
 // products page's Test, and the sign-in refuses a provider without its client secret itself.
 func (f fileSettings) check(getenv func(string) string) (config, error) {
@@ -305,11 +322,13 @@ var (
 	quotedValue = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
 )
 
-// fileError says loadConfigFrom's error in the file's words for the keys the file sets
-// ("RASTREIA_LANG must be pt or en" → "panel.lang must be pt or en"), without the value.
+// fileError says loadConfigFrom's error in the file's words ("RASTREIA_LANG must be pt or en"
+// → "panel.lang must be pt or en", "RASTREIA_BASE_URL is required" → "panel.base_url is
+// required"), without the value. A secret's variable keeps its name unless the file names
+// another one.
 func fileError(err error, f fileSettings) error {
 	msg := varName.ReplaceAllStringFunc(err.Error(), func(v string) string {
-		if k, ok := keyOf(v); ok && f.has(v) {
+		if k, ok := keyOf(v); ok && (!k.secret || f.has(v)) {
 			return k.key
 		}
 		return v
@@ -365,7 +384,7 @@ var (
 // together with the environment, sign-in included (server true); a command checks the file's
 // shape only and reads the copy without writing it.
 func openConfigFile(path string, st *store.Store, server bool) (*configFile, error) {
-	get := watch.AppEnv(os.Getenv)
+	get := os.Getenv
 	parse := func(b []byte) (fileSettings, error) {
 		f, err := parseConfigFile(path, b)
 		if err != nil {
@@ -425,7 +444,7 @@ type liveString = atomic.Pointer[string]
 // applyConfig takes a new rastreia.yaml while running: lang at once, the rest named in the log
 // as waiting for a restart. The reloader only hands over a file that passed check.
 func (s *server) applyConfig(cf *configFile, f fileSettings) {
-	c, err := f.check(watch.AppEnv(os.Getenv))
+	c, err := f.check(os.Getenv)
 	if err != nil { // the environment changed under the process: never, but say so
 		log.Printf("config: new file not applied: %v", err)
 		return
@@ -440,26 +459,16 @@ func (s *server) applyConfig(cf *configFile, f fileSettings) {
 	log.Print(msg)
 }
 
-// envDB is the database the environment names (RASTREIA_DB, else CVE_WATCH_DB, else the
-// SQLite file of development): with a file it opens first, as the file's last good copy lives
+// envDB is the database the environment names (RASTREIA_DB, else the SQLite file of
+// development): with a file it opens first, as the file's last good copy lives
 // there. loadConfigFrom computes the same, since the variable is not a key of the file.
 func envDB() string { return env("RASTREIA_DB", "cve-watch.db") }
 
-// startConfig reads the panel's settings and opens its database. Without RASTREIA_CONFIG it is
-// 0.24's start: the environment alone, then the database. With it, the database first, then
-// the file over the environment (decision 0014).
+// startConfig opens the panel's database and reads its settings from rastreia.yaml
+// (RASTREIA_CONFIG, else rastreia.yaml), with the secrets and places from the environment
+// (decisions 0014, 0015): the database first, as the file's last good copy lives there.
 func startConfig() (config, *store.Store, *configFile, error) {
-	get := watch.AppEnv(os.Getenv)
-	path := strings.TrimSpace(os.Getenv("RASTREIA_CONFIG"))
-	if path == "" {
-		cfg, err := loadConfigFrom(get)
-		if err != nil {
-			return cfg, nil, nil, err
-		}
-		// read-write: the products pages save web products; the findings are only read here
-		st, err := store.Open(cfg.db, false)
-		return cfg, st, nil, err
-	}
+	path := defaultConfigPath()
 	st, err := store.Open(envDB(), false)
 	if err != nil {
 		return config{}, nil, nil, err
@@ -470,7 +479,7 @@ func startConfig() (config, *store.Store, *configFile, error) {
 		return config{}, nil, nil, err
 	}
 	f := cf.settings()
-	cfg, err := f.check(get)
+	cfg, err := f.check(os.Getenv)
 	if err != nil { // the reloader accepted it a moment ago: only a racing environment gets here
 		st.Close()
 		return cfg, nil, nil, fmt.Errorf("RASTREIA_CONFIG %s: %v", path, err)
@@ -479,10 +488,6 @@ func startConfig() (config, *store.Store, *configFile, error) {
 		log.Printf("config: %s refused (%v): running on the last good copy", path, status.Err)
 	} else {
 		log.Printf("config: %s (%s), panel sets %s", path, status.Digest, orNone(f.keys()))
-	}
-	if left := f.envOnly(get); len(left) > 0 {
-		log.Printf("config: still from the environment, not in the file: %s (move them to the panel section of %s: 1.0 reads settings only from the file)",
-			strings.Join(left, ", "), path)
 	}
 	return cfg, st, cf, nil
 }
@@ -494,16 +499,11 @@ func orNone(keys []string) string {
 	return strings.Join(keys, ", ")
 }
 
-// commandGetenv is the environment the user and token commands see: the panel's file over the
-// variables when RASTREIA_CONFIG is set (so they act on the accounts, tokens and proxies the
-// server uses), the variables alone otherwise. It opens the database only for the file's last
-// good copy, and closes it.
+// commandGetenv is what the user and token commands read: the panel's file over the
+// environment (so they act on the accounts, tokens and proxies the server uses). It opens the
+// database only for the file's last good copy, and closes it.
 func commandGetenv() (func(string) string, error) {
-	get := watch.AppEnv(os.Getenv)
-	path := strings.TrimSpace(os.Getenv("RASTREIA_CONFIG"))
-	if path == "" {
-		return get, nil
-	}
+	path := defaultConfigPath()
 	st, err := store.Open(envDB(), false)
 	if err != nil {
 		return nil, err
@@ -516,20 +516,5 @@ func commandGetenv() (func(string) string, error) {
 	if _, status := cf.rl.Current(); status.FromLastGood {
 		fmt.Fprintf(os.Stderr, "config: %s refused (%v): using the last good copy\n", path, status.Err)
 	}
-	return cf.settings().over(get), nil
-}
-
-// oldNamesOnce logs, once per process and on stderr, the old variable names still in use.
-var oldNamesOnce sync.Once
-
-func logOldNames() {
-	oldNamesOnce.Do(func() {
-		used, ignored := watch.OldNames(os.Environ())
-		if len(used) > 0 {
-			log.Printf("config: deprecated variables in use: %s; rename each to RASTREIA_ with the same suffix (CVE_WATCH_DB → RASTREIA_DB): the old names are not read from 1.0 (decision 0014)", strings.Join(used, ", "))
-		}
-		if len(ignored) > 0 {
-			log.Printf("config: ignored, the RASTREIA_ variable of the same name is set: %s", strings.Join(ignored, ", "))
-		}
-	})
+	return cf.settings().over(os.Getenv), nil
 }

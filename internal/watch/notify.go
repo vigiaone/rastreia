@@ -46,7 +46,7 @@ func NewChannel(kind string, v notify.Values) (Notifier, error) {
 	return &Channel{kind: kind, v: v, t: k.New(v)}, nil
 }
 
-// BuildNotifiers builds the enabled notifiers of config.toml, in a stable order. One whose
+// BuildNotifiers builds the enabled notifiers of the config file, in a stable order. One whose
 // secret is missing fails when it sends, as before.
 func (c *Config) BuildNotifiers() []Notifier {
 	var out []Notifier
@@ -70,9 +70,9 @@ func (c *Config) BuildNotifiers() []Notifier {
 	return out
 }
 
-// FromConfig reads a [notifiers.<kind>] table of config.toml as channel values, with its
+// FromConfig reads a [notifiers.<kind>] table of the config file as channel values, with its
 // *_env secrets read from the environment: what the legacy notifiers and "import from
-// config.toml" use.
+// config file" use.
 func FromConfig(kind string, t Table) (notify.Values, error) {
 	k, ok := notify.KindByName(kind)
 	if !ok {
@@ -110,7 +110,7 @@ func FromConfig(kind string, t Table) (notify.Values, error) {
 		if _, set := values["subject_prefix"]; !set {
 			values["subject_prefix"] = "[rastreia]"
 		}
-		if !t.Bool("starttls", true) { // not a panel field; config.toml could turn it off
+		if !t.Bool("starttls", true) { // not a panel field; the config file could turn it off
 			values["starttls"] = "0"
 		}
 	}

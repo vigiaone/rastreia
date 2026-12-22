@@ -64,7 +64,7 @@ func (s *Store) Meta(key string) (string, error) { return s.meta(key) }
 // panel reads only its panel: section). Error never carries a value from the file (confkit hides them).
 type ConfigStatus struct {
 	Path         string     `json:"path"`
-	Format       string     `json:"format"` // yaml | toml
+	Format       string     `json:"format"` // yaml (toml before 1.0)
 	Digest       string     `json:"digest"` // short hash of the body in force
 	LoadedAt     *time.Time `json:"loaded_at"`
 	FromLastGood bool       `json:"from_last_good"` // started on the copy kept in the database

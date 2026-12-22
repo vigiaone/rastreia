@@ -3,7 +3,6 @@ module gitlab.gutocarvalho.net/open/vigia/rastreia
 go 1.26.0
 
 require (
-	github.com/BurntSushi/toml v1.5.0
 	gitlab.gutocarvalho.net/open/base/goweb v0.28.0
 	go.yaml.in/yaml/v3 v3.0.6
 )

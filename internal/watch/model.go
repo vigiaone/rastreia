@@ -1,5 +1,5 @@
 // Package watch finds critical vulnerabilities (CVSS >= 9.0 or in CISA KEV) for the
-// products in config.toml and formats and sends the alerts. It is the checker; the
+// products in the config file and formats and sends the alerts. It is the checker; the
 // web pages only read what it stores.
 package watch
 
@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 )
 
-// Product is a product to watch, fully defined in config.toml.
+// Product is a product to watch, fully defined in the config file.
 type Product struct {
 	Name           string   `toml:"name" yaml:"name"`
 	CPEs           []string `toml:"cpes" yaml:"cpes,omitempty"`                       // NVD virtualMatchString prefixes

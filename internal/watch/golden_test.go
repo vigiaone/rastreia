@@ -73,7 +73,7 @@ func TestNotifierRequestsGolden(t *testing.T) {
 	}
 }
 
-// legacy builds a config.toml notifier the way a run does.
+// legacy builds a config file notifier the way a run does.
 func legacy(t *testing.T, kind string, tab Table) Notifier {
 	t.Helper()
 	c := &Config{Notifiers: map[string]Table{kind: tab}}

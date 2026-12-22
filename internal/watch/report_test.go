@@ -5,29 +5,15 @@ import (
 	"testing"
 )
 
-// vigia_central (decision 0012): the same table in YAML and TOML, checked by goweb/report,
-// and kept through `rastreia config import` (YAML()).
+// vigia_central (decision 0012): checked by goweb/report.
 func TestVigiaCentral(t *testing.T) {
 	yamlDoc := "products:\n  - name: nginx\n    cpes: ['cpe:2.3:a:f5:nginx']\nvigia_central:\n  url: https://app.vigia.example\n  token_env: VIGIA_CENTRAL_TOKEN\n"
-	tomlDoc := "[[products]]\nname = \"nginx\"\ncpes = [\"cpe:2.3:a:f5:nginx\"]\n\n[vigia_central]\nurl = \"https://app.vigia.example\"\ntoken_env = \"VIGIA_CENTRAL_TOKEN\"\n"
 	y, err := ParseConfig("rastreia.yaml", []byte(yamlDoc))
 	if err != nil {
 		t.Fatal(err)
 	}
-	tm, err := ParseConfig("config.toml", []byte(tomlDoc))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !y.Central().Enabled() || y.Central() != tm.Central() || y.Central().TokenEnv != "VIGIA_CENTRAL_TOKEN" {
-		t.Fatalf("yaml %+v toml %+v", y.Central(), tm.Central())
-	}
-	out, err := tm.YAML()
-	if err != nil {
-		t.Fatal(err)
-	}
-	back, err := ParseConfig("rastreia.yaml", out)
-	if err != nil || back.Central() != tm.Central() {
-		t.Fatalf("config import lost vigia_central: %v\n%s", err, out)
+	if !y.Central().Enabled() || y.Central().TokenEnv != "VIGIA_CENTRAL_TOKEN" || y.Central().URL != "https://app.vigia.example" {
+		t.Fatalf("yaml %+v", y.Central())
 	}
 	if none, _ := ParseConfig("rastreia.yaml", []byte("products:\n  - name: nginx\n    cpes: ['cpe:2.3:a:f5:nginx']\n")); none.Central().Enabled() {
 		t.Fatal("reporting on without the key")

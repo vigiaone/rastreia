@@ -1,12 +1,12 @@
 # rastreia configuration (decision 0010). Copy to rastreia.yaml and adjust.
 # Secrets are never stored here. Settings ending in _env hold the NAME of an environment variable,
-# e.g. token_env: CVEWATCH_MASTODON_TOKEN means "read the token from $CVEWATCH_MASTODON_TOKEN".
+# e.g. token_env: RASTREIA_MASTODON_TOKEN means "read the token from $RASTREIA_MASTODON_TOKEN".
 # Check a file with: rastreia config check rastreia.yaml
 
 # Python version state, imported once if present
 state_file: state.json
 # A SQLite file for development. In production set RASTREIA_DB=postgres://... (it wins over this,
-# and keeps the password out of the file).
+# and keeps the password out of the file). cve-watch.db is the default, the name from before 0.17.
 database: cve-watch.db
 # look-back window when there is no state yet
 first_run_days: 30
@@ -14,7 +14,7 @@ first_run_days: 30
 # Optional but recommended: every real run pings this URL (Uptime Kuma push monitor or anything
 # accepting ?status=up|down&msg=), so you notice when the watcher stops running or a source breaks.
 heartbeat:
-  url_env: CVEWATCH_HEARTBEAT_URL
+  url_env: RASTREIA_HEARTBEAT_URL
 
 # Optional: send the findings to a central platform (vigia.one or one of your own). The
 # worker sends; the token is named by a variable starting with VIGIA_CENTRAL_.
@@ -54,7 +54,7 @@ notifiers:
     enabled: false
     from: rastreia <alerts@example.org>
     host: smtp.example.org
-    password_env: CVEWATCH_SMTP_PASSWORD
+    password_env: RASTREIA_SMTP_PASSWORD
     port: 587
     subject_prefix: '[rastreia]'
     to:
@@ -66,20 +66,20 @@ notifiers:
     markdown: false
     max_chars: 500
     mention: '@you'
-    token_env: CVEWATCH_MASTODON_TOKEN
+    token_env: RASTREIA_MASTODON_TOKEN
     visibility: direct
   mattermost:
     enabled: false
-    webhook_url_env: CVEWATCH_MATTERMOST_WEBHOOK
+    webhook_url_env: RASTREIA_MATTERMOST_WEBHOOK
 
 # ---------------------------------------------------------------- panel
-# The panel's settings (rastreia serve, and the user and token commands), read when
-# RASTREIA_CONFIG names this file (decision 0014). Each key stands for one RASTREIA_* variable
-# (README > Settings); a key set here wins over its variable, and the environment fills what is
-# left out until 1.0. The worker ignores this section but refuses a mistyped key in it. Only in
-# the environment: RASTREIA_LISTEN, RASTREIA_DATA, RASTREIA_DB, RASTREIA_CONFIG and the secrets
-# RASTREIA_SECRET and RASTREIA_AUTH_KEY (rastreia.env.example). lang changes at once; the rest at
-# the next restart. Change base_url and trusted_proxies to yours.
+# The panel's settings (rastreia serve, and the user and token commands), from the file
+# RASTREIA_CONFIG names (else rastreia.yaml; decisions 0014, 0015). Since 1.0 they come only from
+# here: a setting left as a RASTREIA_* variable stops the panel at start, naming the key to use.
+# The worker ignores this section but refuses a mistyped key in it. Only in the environment:
+# RASTREIA_LISTEN, RASTREIA_DATA, RASTREIA_DB, RASTREIA_CONFIG, the secrets RASTREIA_SECRET and
+# RASTREIA_AUTH_KEY (rastreia.env.example) and the variables the *_env keys below name. lang
+# changes at once; the rest at the next restart. Change base_url and trusted_proxies to yours.
 panel:
   base_url: https://rastreia.example.org   # the public address (required)
   lang: en                                 # pt | en, when the browser asks for neither

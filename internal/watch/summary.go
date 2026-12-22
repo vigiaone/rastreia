@@ -115,7 +115,7 @@ func strftime(t time.Time, f string) string {
 // DailySummary reports on yesterday (in the configured time zone): it says so when no
 // critical alert was sent, or warns when checks failed or did not run.
 // tz overrides [daily_summary] timezone (the schedule's zone); nil uses the config's.
-// notifiers nil = the ones in config.toml.
+// notifiers nil = the ones in the config file.
 func DailySummary(cfg *Config, st State, dryRun bool, tz *time.Location, notifiers []Notifier, out, log io.Writer) int {
 	dcfg := dailyConfig(cfg.DailySummary)
 	if tz == nil {

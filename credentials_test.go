@@ -37,16 +37,17 @@ func TestCredentialsEndToEnd(t *testing.T) {
 		t.Fatal("without the worker's key nothing can be saved, and the page says so")
 	}
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "config.toml")
-	os.WriteFile(cfgPath, []byte(`database = "x.db"
-[sources.nvd]
-url = "`+nvd.URL+`"
-api_key_env = "UNSET_NVD_VAR"
-[enrich.debian]
-enabled = false
-[[products]]
-name = "Linux kernel"
-cpes = ["cpe:2.3:o:linux:linux_kernel"]
+	cfgPath := filepath.Join(dir, "rastreia.yaml")
+	os.WriteFile(cfgPath, []byte(`database: x.db
+sources:
+  nvd:
+    url: "`+nvd.URL+`"
+    api_key_env: UNSET_NVD_VAR
+enrich:
+  debian: {enabled: false}
+products:
+  - name: Linux kernel
+    cpes: ["cpe:2.3:o:linux:linux_kernel"]
 `), 0o600)
 	cfg, err := watch.LoadConfig(cfgPath)
 	if err != nil {

@@ -11,7 +11,6 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -46,19 +45,18 @@ var lastDB *store.Store
 func testServerAs(t *testing.T, family, level string) *httptest.Server {
 	t.Helper()
 	dir := t.TempDir()
-	envs := map[string]string{"CVE_WATCH_AUTH": "local", "CVE_WATCH_BASE_URL": "https://x.example",
-		"CVE_WATCH_SECRET": strings.Repeat("s", 32), "CVE_WATCH_AUTH_KEY": strings.Repeat("k", 32)}
-	for k, v := range envs {
-		t.Setenv(k, v)
-	}
-	l, err := auth.LocalFromEnv("CVE_WATCH", os.Getenv, dir)
+	// the panel's view (fileSettings.over): panel.sign_in.type local and the two secrets
+	view := map[string]string{"RASTREIA_AUTH": "local", "RASTREIA_BASE_URL": "https://x.example",
+		"RASTREIA_SECRET": strings.Repeat("s", 32), "RASTREIA_AUTH_KEY": strings.Repeat("k", 32)}
+	get := func(k string) string { return view[k] }
+	l, err := auth.LocalFromEnv("RASTREIA", get, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := auth.RunCLI(l.Store, []string{"add", "ana", level, "--password-stdin"}, strings.NewReader("a good long password\n"), io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	ac, err := auth.FromEnv("CVE_WATCH", os.Getenv, dir)
+	ac, err := auth.FromEnv("RASTREIA", get, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +222,7 @@ func TestLanguage(t *testing.T) {
 		t.Fatal("Accept-Language pt-BR did not give Portuguese")
 	}
 	if _, body := get(t, ts.URL+"/", "Accept-Language", "de"); !strings.Contains(body, `lang="en"`) {
-		t.Fatal("unknown language did not fall back to CVE_WATCH_LANG")
+		t.Fatal("unknown language did not fall back to panel.lang")
 	}
 	res, body := get(t, ts.URL+"/?lang=pt", "Accept-Language", "en")
 	if !strings.Contains(body, `lang="pt"`) {
@@ -289,7 +287,7 @@ func TestPanicIsContained(t *testing.T) {
 	}
 }
 
-// The container healthcheck must follow CVE_WATCH_LISTEN, whatever form it takes.
+// The container healthcheck must follow RASTREIA_LISTEN, whatever form it takes.
 func TestHealthURL(t *testing.T) {
 	for listen, want := range map[string]string{
 		":8080":          "http://127.0.0.1:8080/healthz",
@@ -308,48 +306,38 @@ func TestHealthURL(t *testing.T) {
 	}
 }
 
-// validAuthEnv is a complete local sign-in configuration.
-func validAuthEnv(t *testing.T) {
-	t.Setenv("CVE_WATCH_AUTH", "local")
-	t.Setenv("CVE_WATCH_BASE_URL", "https://cve.example")
-	t.Setenv("CVE_WATCH_SECRET", strings.Repeat("s", 32))
-	t.Setenv("CVE_WATCH_AUTH_KEY", strings.Repeat("k", 32))
-	t.Setenv("CVE_WATCH_DATA", t.TempDir())
+// panelView is a complete local sign-in as loadConfigFrom reads it: the panel section's keys
+// under their variables' names (fileSettings.over), with the secrets.
+func panelView(t *testing.T, extra map[string]string) func(string) string {
+	m := map[string]string{"RASTREIA_AUTH": "local", "RASTREIA_BASE_URL": "https://cve.example",
+		"RASTREIA_SECRET": strings.Repeat("s", 32), "RASTREIA_AUTH_KEY": strings.Repeat("k", 32), "RASTREIA_DATA": t.TempDir()}
+	for k, v := range extra {
+		m[k] = v
+	}
+	return func(k string) string { return m[k] }
 }
 
 func TestConfig(t *testing.T) {
-	validAuthEnv(t)
-	t.Setenv("CVE_WATCH_SECRET", "")
-	if _, err := loadConfig(); err == nil {
+	if _, err := loadConfigFrom(panelView(t, map[string]string{"RASTREIA_SECRET": ""})); err == nil {
 		t.Fatal("starting without a sign-in secret must fail")
 	}
-	t.Setenv("CVE_WATCH_SECRET", strings.Repeat("s", 32))
-	t.Setenv("CVE_WATCH_AUTH", "none")
-	if _, err := loadConfig(); err == nil {
+	if _, err := loadConfigFrom(panelView(t, map[string]string{"RASTREIA_AUTH": "none"})); err == nil {
 		t.Fatal("there is no unauthenticated mode")
 	}
-	t.Setenv("CVE_WATCH_AUTH", "local")
-	t.Setenv("CVE_WATCH_LISTEN", "")
-	t.Setenv("CVE_WATCH_LANG", "")
-	if c, err := loadConfig(); err != nil || c.listen != ":8080" || c.lang != "en" {
+	if c, err := loadConfigFrom(panelView(t, nil)); err != nil || c.listen != ":8080" || c.lang != "en" {
 		t.Fatalf("defaults: %+v %v", c, err)
 	}
-	t.Setenv("CVE_WATCH_LISTEN", "8080")
-	if _, err := loadConfig(); err == nil {
-		t.Fatal("bad CVE_WATCH_LISTEN accepted")
+	if _, err := loadConfigFrom(panelView(t, map[string]string{"RASTREIA_LISTEN": "8080"})); err == nil {
+		t.Fatal("bad RASTREIA_LISTEN accepted")
 	}
-	t.Setenv("CVE_WATCH_LISTEN", ":8080")
-	t.Setenv("CVE_WATCH_LANG", "fr")
-	if _, err := loadConfig(); err == nil {
-		t.Fatal("bad CVE_WATCH_LANG accepted")
+	if _, err := loadConfigFrom(panelView(t, map[string]string{"RASTREIA_LANG": "fr"})); err == nil {
+		t.Fatal("bad panel.lang accepted")
 	}
 }
 
-// TestFamily: the look follows CVE_WATCH_FAMILY (VISUAL.md): the accent and the "part of" link.
+// TestFamily: the look follows panel.family (VISUAL.md): the accent and the "part of" link.
 func TestFamily(t *testing.T) {
-	validAuthEnv(t)
-	t.Setenv("CVE_WATCH_FAMILY", "")
-	if c, err := loadConfig(); err != nil || c.family != "gcn" {
+	if c, err := loadConfigFrom(panelView(t, nil)); err != nil || c.family != "gcn" {
 		t.Fatalf("rastreia is a gcn app: the default look must be gcn (red), got %q %v", c.family, err)
 	}
 	for fam, link := range map[string]string{"bolha": "https://bolha.io", "gcn": "https://gutocarvalho.net"} {
@@ -362,14 +350,12 @@ func TestFamily(t *testing.T) {
 		}
 	}
 	for _, v := range []string{"bolha", "gcn"} {
-		t.Setenv("CVE_WATCH_FAMILY", v)
-		if _, err := loadConfig(); err != nil {
-			t.Errorf("CVE_WATCH_FAMILY=%s: %v", v, err)
+		if _, err := loadConfigFrom(panelView(t, map[string]string{"RASTREIA_FAMILY": v})); err != nil {
+			t.Errorf("family %s: %v", v, err)
 		}
 	}
-	t.Setenv("CVE_WATCH_FAMILY", "blue")
-	if _, err := loadConfig(); err == nil {
-		t.Error("CVE_WATCH_FAMILY=blue should fail")
+	if _, err := loadConfigFrom(panelView(t, map[string]string{"RASTREIA_FAMILY": "blue"})); err == nil {
+		t.Error("family blue should fail")
 	}
 }
 

@@ -173,7 +173,7 @@ func RunPreview(ctx context.Context, p *Product, k Keys) (*Preview, error) {
 	return pv, nil
 }
 
-// fetchWithKeys runs one source with the panel's keys (passed in, never from config.toml)
+// fetchWithKeys runs one source with the panel's keys (passed in, never from the config file)
 // and its context, so the requests stop when the test does.
 func fetchWithKeys(ctx context.Context, name string, p *Product, since time.Time, cfg Table, k Keys) ([]*Finding, error) {
 	c := Table{ctxField: ctx}
@@ -280,31 +280,4 @@ func YAMLItem(p *Product) string {
 		return ""
 	}
 	return string(b)
-}
-
-// TOML is the [[products]] block for config.toml (installs that have not moved to YAML yet).
-func TOML(p *Product) string {
-	var b strings.Builder
-	b.WriteString("[[products]]\n")
-	fmt.Fprintf(&b, "name = %s\n", tomlString(p.Name))
-	for _, f := range []struct {
-		key  string
-		vals []string
-	}{{"cpes", p.CPEs}, {"keywords", p.Keywords}, {"github_repos", p.GitHubRepos}, {"kev", p.KEV},
-		{"include", p.Include}, {"exclude", p.Exclude}, {"debian_packages", p.DebianPackages}, {"cna", p.CNA}} {
-		if len(f.vals) == 0 {
-			continue
-		}
-		q := make([]string, len(f.vals))
-		for i, v := range f.vals {
-			q[i] = tomlString(v)
-		}
-		fmt.Fprintf(&b, "%s = [%s]\n", f.key, strings.Join(q, ", "))
-	}
-	return b.String()
-}
-
-func tomlString(s string) string {
-	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "\t", `\t`)
-	return `"` + r.Replace(s) + `"`
 }

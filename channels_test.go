@@ -56,24 +56,23 @@ func (f *fakeUpstreams) counts() (int, int, []string) {
 	return len(f.mastodon), f.mm, append([]string{}, f.mastodon...)
 }
 
-// channelWorker: a worker on lastDB whose config.toml has a Mattermost notifier (the
+// channelWorker: a worker on lastDB whose the config file has a Mattermost notifier (the
 // legacy path) and the fake KEV feed.
 func channelWorker(t *testing.T, up *fakeUpstreams) *worker {
 	t.Helper()
 	t.Setenv("TEST_MM_HOOK", up.srv.URL+"/hooks/legacy")
-	p := filepath.Join(t.TempDir(), "config.toml")
-	os.WriteFile(p, []byte(`database = "x.db"
-[sources.nvd]
-enabled = false
-[sources.kev]
-url = "`+up.srv.URL+`/kev"
-[enrich.debian]
-enabled = false
-[notifiers.mattermost]
-webhook_url_env = "TEST_MM_HOOK"
-[[products]]
-name = "Linux kernel"
-kev = ["^Linux Kernel"]
+	p := filepath.Join(t.TempDir(), "rastreia.yaml")
+	os.WriteFile(p, []byte(`database: x.db
+sources:
+  nvd: {enabled: false}
+  kev: {url: "`+up.srv.URL+`/kev"}
+enrich:
+  debian: {enabled: false}
+notifiers:
+  mattermost: {webhook_url_env: TEST_MM_HOOK}
+products:
+  - name: Linux kernel
+    kev: ["^Linux Kernel"]
 `), 0o600)
 	cfg, err := watch.LoadConfig(p)
 	if err != nil {
@@ -97,7 +96,7 @@ func TestChannelsEndToEnd(t *testing.T) {
 	ts := testServerAs(t, "gcn", "admin")
 	w := channelWorker(t, up)
 	w.tick(context.Background()) // publishes the key
-	checkNow(t, w)               // alerts via config.toml (no channel yet)
+	checkNow(t, w)               // alerts via the config file (no channel yet)
 	if _, mm, _ := up.counts(); mm != 1 {
 		t.Fatalf("legacy notifier first: mm=%d", mm)
 	}
@@ -119,7 +118,7 @@ func TestChannelsEndToEnd(t *testing.T) {
 		t.Fatal("the page lists the channel, never its secret")
 	}
 
-	// a new CVE: it goes through the channel with the saved token; config.toml no longer counts
+	// a new CVE: it goes through the channel with the saved token; the config file no longer counts
 	up.mu.Lock()
 	up.cve = "CVE-2026-12"
 	up.mu.Unlock()

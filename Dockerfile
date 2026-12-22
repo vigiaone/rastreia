@@ -16,6 +16,6 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /rastreia /rastreia
 USER 65532:65532
 EXPOSE 8080
-# -healthcheck follows RASTREIA_LISTEN (or CVE_WATCH_LISTEN), so changing the port keeps the check right.
+# -healthcheck follows RASTREIA_LISTEN, so changing the port keeps the check right.
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD ["/rastreia", "-healthcheck"]
 ENTRYPOINT ["/rastreia"]

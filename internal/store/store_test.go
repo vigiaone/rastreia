@@ -130,7 +130,7 @@ func TestWebProductsSeedAndFileWins(t *testing.T) {
 	if ps, _ := s.WebProducts(); ps[0].Silent {
 		t.Fatal("seeded after its first run")
 	}
-	// config.toml gains a product with the same name: the file wins, the web one is gone
+	// the config file gains a product with the same name: the file wins, the web one is gone
 	if err := s.Record(&watch.RunResult{At: at, Products: []*watch.Product{{Name: "Forgejo"}}}); err != nil {
 		t.Fatal(err)
 	}

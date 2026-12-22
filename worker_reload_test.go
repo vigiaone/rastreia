@@ -13,7 +13,7 @@ import (
 
 // The worker takes a changed config file between jobs, refuses a bad one, and keeps its database.
 func TestWorkerReloadsConfig(t *testing.T) {
-	t.Setenv("CVE_WATCH_DB", "")
+	t.Setenv("RASTREIA_DB", "")
 	p := filepath.Join(t.TempDir(), "rastreia.yaml")
 	write := func(s string) {
 		t.Helper()
@@ -63,7 +63,7 @@ func TestWorkerReloadsConfig(t *testing.T) {
 
 // A restart on a broken file starts on the last good copy kept in the database.
 func TestWorkerStartsOnLastGood(t *testing.T) {
-	t.Setenv("CVE_WATCH_DB", "")
+	t.Setenv("RASTREIA_DB", "")
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "r.db"), false)
 	if err != nil {

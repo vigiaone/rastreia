@@ -106,7 +106,7 @@ func TestProductsCreateEditPauseDelete(t *testing.T) {
 	if ps, _ := lastDB.WebProducts(); len(ps) != 1 {
 		t.Fatal("resume")
 	}
-	// products from config.toml are not editable here
+	// products from the config file are not editable here
 	if res, _ := post(t, ts.URL+"/products/state", url.Values{"name": {"Rancher"}, "op": {"delete"}}); res.StatusCode != http.StatusNotFound {
 		t.Errorf("deleting a file product: %d", res.StatusCode)
 	}
@@ -143,7 +143,7 @@ func TestProductsValidation(t *testing.T) {
 		{func(v url.Values) { v.Set("cna", "golang team") }, "neither an e-mail address nor a UUID", 422},
 		{func(v url.Values) { v.Del("cpes"); v.Del("keywords") }, "give at least one", 422},
 		{func(v url.Values) { v.Set("name", "") }, "1 to 60 characters", 422},
-		{func(v url.Values) { v.Set("name", "rancher") }, "already exists", 409}, // config.toml has "Rancher"
+		{func(v url.Values) { v.Set("name", "rancher") }, "already exists", 409}, // the config file has "Rancher"
 	}
 	for i, c := range cases {
 		v := forgejo()
@@ -201,7 +201,7 @@ func TestProductsTestAndFind(t *testing.T) {
 	}
 }
 
-// Any product opens filled in; config.toml ones (and everything, for a viewer) read-only,
+// Any product opens filled in; the config file's ones (and everything, for a viewer) read-only,
 // as an example. "Use as template" starts a new product from its settings.
 func TestProductsViewAndTemplate(t *testing.T) {
 	ts := testServerAs(t, "gcn", "editor")

@@ -82,10 +82,10 @@ func TestKindDefaults(t *testing.T) {
 	if err != nil || v["subject_prefix"] != "[rastreia]" || v["starttls"] != "0" || v["to"] != "d@e.f" {
 		t.Errorf("email from config: %v %v", v, err)
 	}
-	if _, err := FromConfig("mastodon", Table{"instance": "https://x", "token_env": "CVE_WATCH_UNSET_FOR_TEST"}); err == nil {
+	if _, err := FromConfig("mastodon", Table{"instance": "https://x", "token_env": "RASTREIA_UNSET_FOR_TEST"}); err == nil {
 		t.Error("a named secret that is not set fails")
 	}
-	c := &Config{Notifiers: map[string]Table{"mastodon": {"instance": "https://x", "token_env": "CVE_WATCH_UNSET_FOR_TEST"}}}
+	c := &Config{Notifiers: map[string]Table{"mastodon": {"instance": "https://x", "token_env": "RASTREIA_UNSET_FOR_TEST"}}}
 	ns := c.BuildNotifiers()
 	if len(ns) != 1 || ns[0].SendText("s", "t", "k") == nil {
 		t.Error("a notifier missing its secret is kept and fails when it sends")
@@ -93,8 +93,8 @@ func TestKindDefaults(t *testing.T) {
 }
 
 func TestConfigRefusesUnderscoreKeys(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "c.toml")
-	os.WriteFile(p, []byte("[notifiers.mastodon]\ninstance = \"https://x\"\n_token = \"leak\"\n[[products]]\nname = \"x\"\nkeywords = [\"x\"]\n"), 0o600)
+	p := filepath.Join(t.TempDir(), "c.yaml")
+	os.WriteFile(p, []byte("notifiers:\n  mastodon:\n    instance: https://x\n    _token: leak\nproducts:\n  - name: x\n    keywords: [x]\n"), 0o600)
 	if _, err := LoadConfig(p); err == nil || !strings.Contains(err.Error(), "_token") {
 		t.Fatalf("got %v", err)
 	}

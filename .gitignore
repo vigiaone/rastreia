@@ -12,7 +12,7 @@ PLANO.md
 
 # Go app
 .env
-/cve-watch
+/rastreia
 *.db
 *.db-wal
 *.db-shm

@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
-	"sync"
 	"testing"
+	"time"
 
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
@@ -26,26 +26,20 @@ func clearAppEnv(t *testing.T) {
 	t.Setenv("RASTREIA_CONFIG", "")
 }
 
-// prodEnv is the panel's environment as infra-config's web-setup.sh writes it today (web.env +
-// db.env, old names), with test values; auth.yaml (prodAuthYAML) for the vigia shape.
+// prodEnv is the panel's environment as infra-config's web-setup.sh writes it (web.env +
+// db.env: secrets and places only), with test values; for the vigia shape, auth.yaml with the
+// two variables it names, still under the names it chose in 0.24 (CVE_WATCH_LOGIN_*: a
+// configuration's choice, read as written, never refused).
 func prodEnv(t *testing.T, dir string, vigia bool) map[string]string {
 	t.Helper()
 	e := map[string]string{
-		"CVE_WATCH_AUTH":            "local",
-		"CVE_WATCH_TOTP_LEVEL":      "off",
-		"CVE_WATCH_BASE_URL":        "https://rastreia.example",
-		"CVE_WATCH_SECRET":          strings.Repeat("s", 40),
-		"CVE_WATCH_AUTH_KEY":        strings.Repeat("k", 40),
-		"CVE_WATCH_TRUSTED_PROXIES": "10.99.0.0/24",
-		"CVE_WATCH_DB":              filepath.Join(dir, "cve-watch.db"),
-		"CVE_WATCH_DATA":            dir,
-		"CVE_WATCH_FAMILY":          "gcn",
-		"CVE_WATCH_LANG":            "pt",
-		"CVE_WATCH_TZ":              "America/Manaus",
-		"CVE_WATCH_NVD_API_KEY":     "nvd-test-key",
+		"RASTREIA_SECRET":      strings.Repeat("s", 40),
+		"RASTREIA_AUTH_KEY":    strings.Repeat("k", 40),
+		"RASTREIA_DB":          filepath.Join(dir, "cve-watch.db"),
+		"RASTREIA_DATA":        dir,
+		"RASTREIA_NVD_API_KEY": "nvd-test-key",
 	}
 	if vigia {
-		authFile := filepath.Join(dir, "auth.yaml")
 		yml := `auth:
   providers:
     - id: local
@@ -66,12 +60,9 @@ func prodEnv(t *testing.T, dir string, vigia bool) map[string]string {
       roles: {owner: admin, admin: admin, editor: editor, viewer: viewer}
       end_session: true
 `
-		if err := os.WriteFile(authFile, []byte(yml), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "auth.yaml"), []byte(yml), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		delete(e, "CVE_WATCH_AUTH")
-		delete(e, "CVE_WATCH_TOTP_LEVEL")
-		e["CVE_WATCH_AUTH_CONFIG"] = authFile
 		e["CVE_WATCH_LOGIN_CLIENT_ID"] = "client-id"
 		e["CVE_WATCH_LOGIN_CLIENT_SECRET"] = "client-secret"
 	}
@@ -83,6 +74,14 @@ func setEnv(t *testing.T, e map[string]string) {
 	for k, v := range e {
 		t.Setenv(k, v)
 	}
+}
+
+func environ(e map[string]string) []string {
+	var out []string
+	for k, v := range e {
+		out = append(out, k+"="+v)
+	}
+	return out
 }
 
 // snapshot is what a panel config amounts to: every setting the server uses, the sign-in's
@@ -109,64 +108,64 @@ func snapshot(t *testing.T, c config) string {
 		c.auth.SessionTTL, c.auth.SessionsFile, c.auth.Roles, provs, c.tokens.Prefix, filepath.Base(c.tokens.Path), c.tokens.TrustedProxies)
 }
 
-// TestOldNames: RASTREIA_X first, CVE_WATCH_X behind it, names that are not rastreia's own
-// read exactly; the deprecation lists the old names in use, once, without values.
-func TestOldNames(t *testing.T) {
-	m := map[string]string{"CVE_WATCH_LANG": "pt", "RASTREIA_FAMILY": "bolha", "CVE_WATCH_FAMILY": "gcn",
-		"CVE_WATCH_LOGIN_CLIENT_ID": "id", "RASTREIA_DB": ""}
-	get := watch.AppEnv(func(k string) string { return m[k] })
-	for k, want := range map[string]string{
-		"RASTREIA_LANG": "pt", "CVE_WATCH_LANG": "pt", "RASTREIA_FAMILY": "bolha", "CVE_WATCH_FAMILY": "bolha",
-		"CVE_WATCH_LOGIN_CLIENT_ID": "id", "RASTREIA_LOGIN_CLIENT_ID": "", "RASTREIA_DB": "",
+// TestRetiredEnv: 1.0 refuses to start on a variable it no longer reads, every one named at
+// once with what to do, never a value: the old CVE_WATCH_* names (the new name, or the key for a
+// setting) and a setting's RASTREIA_* variable (its key). Production's environment passes: its
+// secrets, places and the names its configuration chose (CVE_WATCH_LOGIN_*, CVEWATCH_*).
+func TestRetiredEnv(t *testing.T) {
+	dir := t.TempDir()
+	prod := prodEnv(t, dir, true)
+	prod["RASTREIA_CONFIG"] = "/etc/rastreia/rastreia.yaml"
+	// checker.env, worker.env: the worker's
+	for _, k := range []string{"CVEWATCH_MASTODON_TOKEN", "CVEWATCH_KUMA_PUSH_URL", "NVD_API_KEY", "GITHUB_TOKEN", "VIGIA_CENTRAL_TOKEN", "RASTREIA_WORKER_KEY", "RASTREIA_LISTEN", "RASTREIA_INSTANCE_NAME", "RASTREIA_GITHUB_TOKEN", "RASTREIA_CLIENT_SECRET"} {
+		prod[k] = "x"
+	}
+	if err := retiredEnv(environ(prod)); err != nil {
+		t.Fatalf("production refused: %v", err)
+	}
+	bad := map[string]string{
+		"CVE_WATCH_DB":          "postgres://u:s3cret@h/db",
+		"CVE_WATCH_LANG":        "pt",
+		"CVE_WATCH_SECRET":      "s3cret-s3cret-s3cret-s3cret-s3cret",
+		"CVE_WATCH_AUTH_CONFIG": "/auth/auth.yaml",
+		"RASTREIA_BASE_URL":     "https://s3cret.example",
+		"RASTREIA_TZ":           "America/Manaus",
+		"RASTREIA_AUTH_CONFIG":  "/auth/auth.yaml",
+		"RASTREIA_FAMILY":       "",   // empty: unset
+		"CVE_WATCH_TZ":          "  ", // blank: unset
+	}
+	err := retiredEnv(append(environ(prod), environ(bad)...))
+	if err == nil {
+		t.Fatal("accepted")
+	}
+	msg := err.Error()
+	for _, want := range []string{
+		"CVE_WATCH_DB is no longer read: rename it to RASTREIA_DB",
+		"CVE_WATCH_SECRET is no longer read: rename it to RASTREIA_SECRET",
+		"CVE_WATCH_LANG is no longer read: set panel.lang in rastreia.yaml",
+		"CVE_WATCH_AUTH_CONFIG is no longer read: set panel.sign_in.providers_file in rastreia.yaml",
+		"RASTREIA_BASE_URL is no longer read: set panel.base_url in rastreia.yaml",
+		"RASTREIA_TZ is no longer read: set panel.timezone in rastreia.yaml",
+		"RASTREIA_AUTH_CONFIG is no longer read: set panel.sign_in.providers_file in rastreia.yaml",
 	} {
-		if got := get(k); got != want {
-			t.Errorf("%s = %q, want %q", k, got, want)
+		if !strings.Contains(msg, want) {
+			t.Errorf("missing %q in\n%s", want, msg)
 		}
 	}
-	used, ignored := watch.OldNames([]string{"CVE_WATCH_LANG=pt", "RASTREIA_FAMILY=bolha", "CVE_WATCH_FAMILY=gcn", "CVE_WATCH_LOGIN_CLIENT_ID=x", "CVE_WATCH_TZ="})
-	if fmt.Sprint(used) != "[CVE_WATCH_LANG]" || fmt.Sprint(ignored) != "[CVE_WATCH_FAMILY]" {
-		t.Fatalf("used %v ignored %v", used, ignored)
+	for _, never := range []string{"s3cret", "FAMILY", "CVE_WATCH_TZ", "LOGIN", "CVEWATCH", "NVD_API_KEY", "WORKER_KEY"} {
+		if strings.Contains(msg, never) {
+			t.Errorf("%q in\n%s", never, msg)
+		}
 	}
-
-	clearAppEnv(t)
-	t.Setenv("CVE_WATCH_SECRET", "a-secret-value-never-logged")
-	t.Setenv("CVE_WATCH_LANG", "pt")
-	var buf bytes.Buffer
-	log.SetOutput(&buf)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	oldNamesOnce = sync.Once{}
-	logOldNames()
-	logOldNames()
-	out := buf.String()
-	if strings.Count(out, "deprecated variables in use") != 1 || !strings.Contains(out, "CVE_WATCH_LANG") || !strings.Contains(out, "CVE_WATCH_SECRET") || strings.Contains(out, "never-logged") {
-		t.Fatalf("deprecation log: %q", out)
+	// the old name is refused even with the new one beside it: a leftover is never ignored
+	if err := retiredEnv([]string{"RASTREIA_DB=a.db", "CVE_WATCH_DB=a.db"}); err == nil {
+		t.Fatal("CVE_WATCH_DB beside RASTREIA_DB accepted")
 	}
-}
-
-// TestNewNamesEqualOldNames: the production environment under the new names builds the same
-// panel as under the old ones.
-func TestNewNamesEqualOldNames(t *testing.T) {
-	for _, vigia := range []bool{false, true} {
-		clearAppEnv(t)
-		dir := t.TempDir()
-		e := prodEnv(t, dir, vigia)
-		setEnv(t, e)
-		old, err := loadConfig()
-		if err != nil {
-			t.Fatal(err)
-		}
-		clearAppEnv(t)
-		for k, v := range e {
-			if watch.IsAppVar(k) {
-				t.Setenv(watch.EnvPrefix+strings.TrimPrefix(k, watch.OldPrefix), v)
-			}
-		}
-		renamed, err := loadConfig()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if a, b := snapshot(t, old), snapshot(t, renamed); a != b {
-			t.Fatalf("vigia=%v:\nold %s\nnew %s", vigia, a, b)
+	// every setting the file holds, and only those, is refused as a variable
+	for _, k := range fileKeys {
+		err := retiredEnv([]string{k.env + "=x"})
+		if k.secret != (err == nil) {
+			t.Errorf("%s (secret %v): %v", k.env, k.secret, err)
 		}
 	}
 }
@@ -174,7 +173,8 @@ func TestNewNamesEqualOldNames(t *testing.T) {
 // writeConfig writes a rastreia.yaml with one product and the panel section given.
 func writeConfig(t *testing.T, path, panel string) {
 	t.Helper()
-	// production's shape: the worker's sections name variables the panel does not have
+	// production's shape: the worker's sections name variables the panel does not have, under
+	// the names production's file chose (CVEWATCH_*: a configuration's choice, kept on purpose)
 	body := "products:\n  - name: nginx\n    cpes: [\"cpe:2.3:a:f5:nginx\"]\nheartbeat:\n  url_env: CVEWATCH_KUMA_PUSH_URL\n" +
 		"sources:\n  nvd:\n    api_key_env: NVD_API_KEY\n  ghsa:\n    token_env: GITHUB_TOKEN\n  kev: {}\n" +
 		"notifiers:\n  mastodon:\n    instance: https://m.example\n    token_env: CVEWATCH_MASTODON_TOKEN\n" +
@@ -188,8 +188,7 @@ func writeConfig(t *testing.T, path, panel string) {
 	}
 }
 
-// prodPanel is the panel section an operator writes from today's web.env (CHANGELOG 0.25.0,
-// "Adopting the file").
+// prodPanel is the panel section web-setup.sh writes (step 6), with test values.
 func prodPanel(dir string, vigia bool) string {
 	p := `panel:
   base_url: https://rastreia.example
@@ -197,7 +196,6 @@ func prodPanel(dir string, vigia bool) string {
   family: gcn
   timezone: America/Manaus
   trusted_proxies: [10.99.0.0/24]
-  nvd_api_key_env: CVE_WATCH_NVD_API_KEY
   sign_in:
 `
 	if vigia {
@@ -206,57 +204,82 @@ func prodPanel(dir string, vigia bool) string {
 	return p + "    type: local\n    local:\n      totp_level: \"off\"\n"
 }
 
-// TestFileOverEnv: the panel section written from production's web.env, with only the places
-// and secrets left in the environment, builds the same panel as the environment alone; and a
-// key the file sets wins over its variable, old or new name.
-func TestFileOverEnv(t *testing.T) {
+// TestSettingsOnlyFromFile: the settings come from the panel section alone. A setting's
+// variable left in the environment changes nothing (and retiredEnv refuses it at start); a key
+// the file leaves out takes its default, never the variable; a required one missing is named
+// by its key. The names a providers file chose (CVE_WATCH_LOGIN_*) are read as written.
+func TestSettingsOnlyFromFile(t *testing.T) {
 	configSettle = -1
 	for _, vigia := range []bool{false, true} {
 		t.Run(fmt.Sprint("vigia=", vigia), func(t *testing.T) {
 			clearAppEnv(t)
 			dir := t.TempDir()
-			e := prodEnv(t, dir, vigia)
-			setEnv(t, e)
-			want, err := loadConfig()
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, k := range []string{"CVE_WATCH_AUTH", "CVE_WATCH_TOTP_LEVEL", "CVE_WATCH_BASE_URL", "CVE_WATCH_TRUSTED_PROXIES",
-				"CVE_WATCH_FAMILY", "CVE_WATCH_LANG", "CVE_WATCH_TZ", "CVE_WATCH_AUTH_CONFIG"} {
-				t.Setenv(k, "")
-			}
+			setEnv(t, prodEnv(t, dir, vigia))
 			path := filepath.Join(dir, "conf", "rastreia.yaml")
 			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			writeConfig(t, path, prodPanel(dir, vigia))
 			t.Setenv("RASTREIA_CONFIG", path)
-			got, st, cf, err := startConfig()
+			// what 0.25 still filled from the environment
+			t.Setenv("RASTREIA_LANG", "en")
+			t.Setenv("RASTREIA_FAMILY", "bolha")
+			t.Setenv("RASTREIA_SESSION_TTL", "1h")
+			t.Setenv("RASTREIA_GLOBAL_ADMINS", "mallory")
+			t.Setenv("RASTREIA_OIDC_PROMPT", "none")
+			c, st, _, err := startConfig()
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer st.Close()
-			if a, b := snapshot(t, want), snapshot(t, got); a != b {
-				t.Fatalf("\nenv  %s\nfile %s", a, b)
+			st.Close()
+			if c.lang != "pt" || c.family != "gcn" || c.auth.SessionTTL == time.Hour || len(c.auth.GlobalAdmins) != 0 || c.auth.BaseURL != "https://rastreia.example" {
+				t.Fatalf("a variable counted: %s", snapshot(t, c))
 			}
-			if left := cf.settings().envOnly(watch.AppEnv(os.Getenv)); len(left) != 0 {
-				t.Fatalf("settings still from the environment: %v", left)
-			}
-
-			// the file wins over a variable under either name
-			t.Setenv("CVE_WATCH_LANG", "en")
-			t.Setenv("RASTREIA_FAMILY", "bolha")
-			c, err := cf.settings().check(watch.AppEnv(os.Getenv))
-			if err != nil || c.lang != "pt" || c.family != "gcn" {
-				t.Fatalf("file over env: %v %s", err, snapshot(t, c))
+			if vigia {
+				var client string
+				for _, p := range c.auth.Providers {
+					if o, ok := p.(*auth.OIDC); ok {
+						client = o.ClientID
+					}
+				}
+				if client != "client-id" {
+					t.Fatalf("auth.yaml's client_id_env not read: %s", snapshot(t, c))
+				}
 			}
 		})
 	}
+
+	// no panel section: defaults, and the required base_url named by its key
+	clearAppEnv(t)
+	dir := t.TempDir()
+	setEnv(t, prodEnv(t, dir, false))
+	t.Setenv("RASTREIA_BASE_URL", "https://from-env.example")
+	path := filepath.Join(dir, "rastreia.yaml")
+	writeConfig(t, path, "")
+	t.Setenv("RASTREIA_CONFIG", path)
+	if _, _, _, err := startConfig(); err == nil || !strings.Contains(err.Error(), "panel.base_url") {
+		t.Fatalf("base_url from the environment: %v", err)
+	}
+	writeConfig(t, path, "panel:\n  base_url: https://rastreia.example\n  sign_in: {type: local}\n")
+	c, st, _, err := startConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	if c.lang != "en" || c.family != "gcn" || c.tz != time.UTC || c.listen != ":8080" {
+		t.Fatalf("defaults: %s", snapshot(t, c))
+	}
+	// no file at all (and no last good copy in a fresh database): the panel does not start
+	t.Setenv("RASTREIA_CONFIG", filepath.Join(dir, "missing.yaml"))
+	t.Setenv("RASTREIA_DB", filepath.Join(dir, "fresh.db"))
+	if _, _, _, err := startConfig(); err == nil || !strings.Contains(err.Error(), "missing.yaml") {
+		t.Fatalf("no file: %v", err)
+	}
 }
 
-// TestEnvAliasRefused: a panel *_env key names its own variable (new or old name), a variable
+// TestEnvAliasRefused: a panel *_env key names its own variable, a variable
 // outside rastreia's, or the one its source names (the same NVD key, the same GitHub token).
-// Never another rastreia variable, the central's token, the worker's other secrets or a
+// Never another rastreia variable (an old CVE_WATCH_* name included), the central's token, the worker's other secrets or a
 // variable a second key names; and the error never shows a value.
 func TestEnvAliasRefused(t *testing.T) {
 	dir := t.TempDir()
@@ -269,7 +292,6 @@ func TestEnvAliasRefused(t *testing.T) {
 	}
 	for _, ok := range []string{
 		"panel:\n  nvd_api_key_env: RASTREIA_NVD_API_KEY\n",
-		"panel:\n  nvd_api_key_env: CVE_WATCH_NVD_API_KEY\n",
 		"panel:\n  nvd_api_key_env: NVD_API_KEY\n", // the source's: the same key
 		"panel:\n  github_token_env: PANEL_GITHUB\n  sign_in:\n    client_secret_env: LOGIN_SECRET\n",
 	} {
@@ -280,6 +302,7 @@ func TestEnvAliasRefused(t *testing.T) {
 	for panel, want := range map[string]string{
 		"panel:\n  nvd_api_key_env: RASTREIA_SECRET\n":                      "rastreia's own variable",
 		"panel:\n  github_token_env: CVE_WATCH_DB\n":                        "rastreia's own variable",
+		"panel:\n  nvd_api_key_env: CVE_WATCH_NVD_API_KEY\n":                "rastreia's own variable",
 		"panel:\n  sign_in:\n    client_secret_env: RASTREIA_WORKER_KEY\n":  "rastreia's own variable",
 		"panel:\n  github_token_env: RASTREIA_NVD_API_KEY\n":                "rastreia's own variable",
 		"panel:\n  github_token_env: VIGIA_CENTRAL_TOKEN\n":                 "central platform",
@@ -316,7 +339,7 @@ func TestEnvAliasRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.check(watch.AppEnv(os.Getenv)); err == nil || !strings.Contains(err.Error(), "panel.timezone") || strings.Contains(err.Error(), "s3cret") {
+	if _, err := f.check(os.Getenv); err == nil || !strings.Contains(err.Error(), "panel.timezone") || strings.Contains(err.Error(), "s3cret") {
 		t.Fatalf("timezone: %v", err)
 	}
 }
@@ -325,6 +348,9 @@ func TestEnvAliasRefused(t *testing.T) {
 // file is refused and the one in force stays. A file the worker accepts but the panel refuses
 // (a value only the panel checks) never becomes the panel's copy, and the panel restarts on its
 // own last good copy, not the worker's.
+// reloadBase is the rest of a working panel section (TestReload changes the keys after it).
+const reloadBase = "panel:\n  base_url: https://rastreia.example\n  sign_in: {type: local, local: {totp_level: \"off\"}}\n"
+
 func TestReload(t *testing.T) {
 	configSettle = -1
 	clearAppEnv(t)
@@ -332,7 +358,7 @@ func TestReload(t *testing.T) {
 	e := prodEnv(t, dir, false)
 	setEnv(t, e)
 	path := filepath.Join(dir, "rastreia.yaml")
-	writeConfig(t, path, "panel:\n  lang: en\n")
+	writeConfig(t, path, reloadBase+"  lang: en\n")
 	t.Setenv("RASTREIA_CONFIG", path)
 	cfg, st, cf, err := startConfig()
 	if err != nil {
@@ -356,19 +382,19 @@ func TestReload(t *testing.T) {
 		}
 		return err
 	}
-	writeConfig(t, path, "panel:\n  lang: pt\n  family: bolha\n")
+	writeConfig(t, path, reloadBase+"  lang: pt\n  family: bolha\n")
 	if err := reload(); err != nil || s.liveLang() != "pt" {
 		t.Fatalf("lang not live: %v %s", err, s.liveLang())
 	}
 	if !strings.Contains(buf.String(), "restart to apply panel.family") {
 		t.Fatalf("log: %q", buf.String())
 	}
-	writeConfig(t, path, "panel:\n  lang: fr\n")
+	writeConfig(t, path, reloadBase+"  lang: fr\n")
 	if err := reload(); err == nil || s.liveLang() != "pt" {
 		t.Fatalf("a bad lang replaced the one in force: %v %s", err, s.liveLang())
 	}
 	// the worker takes this one (it never checks the panel's values), the panel does not
-	writeConfig(t, path, "panel:\n  lang: en\n  timezone: Mars/Olympus\n")
+	writeConfig(t, path, reloadBase+"  lang: en\n  timezone: Mars/Olympus\n")
 	if _, err := watch.LoadConfig(path); err != nil {
 		t.Fatal(err)
 	}
@@ -410,7 +436,7 @@ func TestConfigFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.check(watch.AppEnv(os.Getenv)); err != nil {
+	if _, err := f.check(os.Getenv); err != nil {
 		t.Fatal(err)
 	}
 	// providers_file is the commented alternative to type and the per-provider keys
@@ -454,7 +480,7 @@ func TestUserCLIReadsFile(t *testing.T) {
 	t.Setenv("RASTREIA_CONFIG", path)
 	t.Setenv("RASTREIA_DATA", dir)
 	t.Setenv("RASTREIA_DB", filepath.Join(dir, "r.db"))
-	t.Setenv("CVE_WATCH_AUTH_KEY", strings.Repeat("k", 32))
+	t.Setenv("RASTREIA_AUTH_KEY", strings.Repeat("k", 32))
 	get, err := commandGetenv()
 	if err != nil {
 		t.Fatal(err)

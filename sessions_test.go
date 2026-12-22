@@ -77,7 +77,15 @@ func TestUserDeleteRevokesTokens(t *testing.T) {
 	if code, _ := apiGet(t, ts.URL+"/api/v1/findings", tok); code != 200 {
 		t.Fatalf("the token reads: %d", code)
 	}
-	t.Setenv("CVE_WATCH_DATA", filepath.Dir(lastTokens.Path))
+	clearAppEnv(t)
+	data := filepath.Dir(lastTokens.Path)
+	conf := filepath.Join(data, "rastreia.yaml")
+	writeConfig(t, conf, "panel:\n  base_url: https://x.example\n  sign_in: {type: local}\n")
+	t.Setenv("RASTREIA_CONFIG", conf)
+	t.Setenv("RASTREIA_DATA", data)
+	t.Setenv("RASTREIA_DB", filepath.Join(data, "cli.db"))
+	t.Setenv("RASTREIA_SECRET", strings.Repeat("s", 32))
+	t.Setenv("RASTREIA_AUTH_KEY", strings.Repeat("k", 32))
 	if code := users([]string{"delete", "ana"}); code != 0 {
 		t.Fatalf("user delete: %d", code)
 	}
@@ -89,7 +97,7 @@ func TestUserDeleteRevokesTokens(t *testing.T) {
 	}
 }
 
-// TestUserCLI: with the sign-in in CVE_WATCH_AUTH_CONFIG, `rastreia user` manages the
+// TestUserCLI: with the sign-in in panel.sign_in.providers_file, `rastreia user` manages the
 // accounts of the file's local provider (its id, users_file and totp_level), the ones the
 // panel signs in with, and its tokens are owned under that provider's id.
 func TestUserCLI(t *testing.T) {
@@ -100,16 +108,18 @@ func TestUserCLI(t *testing.T) {
 	if err := os.WriteFile(authFile, []byte(yml), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CVE_WATCH_AUTH", "")
-	t.Setenv("CVE_WATCH_BASE_URL", "") // the CLI needs neither the address nor the cookie secret
-	t.Setenv("CVE_WATCH_SECRET", "")
-	t.Setenv("CVE_WATCH_USERS_FILE", "")
-	t.Setenv("CVE_WATCH_AUTH_CONFIG", authFile)
-	t.Setenv("CVE_WATCH_AUTH_KEY", strings.Repeat("k", 32))
-	t.Setenv("CVE_WATCH_DATA", dir)
+	// the panel's view (commandGetenv): providers_file from the file, the key and the data
+	// directory from the environment; the CLI needs neither the address nor the cookie secret
+	view := map[string]string{"RASTREIA_AUTH_CONFIG": authFile, "RASTREIA_AUTH_KEY": strings.Repeat("k", 32), "RASTREIA_DATA": dir}
+	get := func(k string) string {
+		if v, ok := view[k]; ok {
+			return v
+		}
+		return os.Getenv(k) // X_ID, X_SECRET: names the providers file chose
+	}
 	run := func(args ...string) (string, error) {
 		var out strings.Builder
-		err := userCLI(args, os.Getenv, strings.NewReader("a good long password\n"), &out)
+		err := userCLI(args, get, strings.NewReader("a good long password\n"), &out)
 		return out.String(), err
 	}
 	if _, err := run("add", "ana", "admin", "--password-stdin"); err != nil {
@@ -124,7 +134,7 @@ func TestUserCLI(t *testing.T) {
 	if out, err := run("list"); err != nil || !strings.Contains(out, "ana") {
 		t.Fatalf("list: %v %q", err, out)
 	}
-	tk, err := apiTokens(dir, os.Getenv)
+	tk, err := apiTokens(dir, get)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -32,23 +32,23 @@ func testWorker(t *testing.T) (*worker, *int) {
 	t.Cleanup(srv.Close)
 	dir := t.TempDir()
 	t.Setenv("TEST_MASTO_TOKEN", "t")
-	cfgText := `database = "` + filepath.Join(dir, "w.db") + `"
-[daily_summary]
-timezone = "America/Campo_Grande"
-[sources.nvd]
-enabled = false
-[sources.kev]
-url = "` + srv.URL + `/kev"
-[enrich.debian]
-enabled = false
-[notifiers.mastodon]
-instance = "` + srv.URL + `"
-token_env = "TEST_MASTO_TOKEN"
-[[products]]
-name = "Linux kernel"
-kev = ["^Linux Kernel"]
+	cfgText := `database: "` + filepath.Join(dir, "w.db") + `"
+daily_summary:
+  timezone: America/Campo_Grande
+sources:
+  nvd: {enabled: false}
+  kev: {url: "` + srv.URL + `/kev"}
+enrich:
+  debian: {enabled: false}
+notifiers:
+  mastodon:
+    instance: "` + srv.URL + `"
+    token_env: TEST_MASTO_TOKEN
+products:
+  - name: Linux kernel
+    kev: ["^Linux Kernel"]
 `
-	p := filepath.Join(dir, "config.toml")
+	p := filepath.Join(dir, "rastreia.yaml")
 	if err := os.WriteFile(p, []byte(cfgText), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestWorkerFirstStartAfterDailyHour(t *testing.T) {
 }
 
 // A source down for now (503): the check job ends well and a notice goes out (through
-// config.toml's notifiers, as there is no channel on the panel) so someone looks at it.
+// the config file's notifiers, as there is no channel on the panel) so someone looks at it.
 func TestWorkerSourceUnavailableNotice(t *testing.T) {
 	w, posts := testWorker(t)
 	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -1,19 +1,14 @@
 package watch
 
 import (
-	"bytes"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
-	"github.com/BurntSushi/toml"
 	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
 	"gitlab.gutocarvalho.net/open/base/goweb/notify"
-	"go.yaml.in/yaml/v3"
 )
 
 // Table is one [section] whose keys depend on the source or notifier.
@@ -31,9 +26,9 @@ func (t Table) Str(key, fallback string) string {
 func (t Table) Int(key string, fallback int) int {
 	switch v := t[key].(type) {
 	case int:
-		return v // YAML
+		return v
 	case int64:
-		return int(v) // TOML
+		return int(v)
 	case float64:
 		return int(v)
 	}
@@ -68,7 +63,7 @@ func (t Table) Enabled() bool { return t.Bool("enabled", true) }
 
 // Secret reads the secret named by key+"_env" from the environment, never from the file.
 // A channel made on the panel carries its secret already opened by the worker under
-// "_"+key (config.toml refuses keys starting with "_", so a file can never do this).
+// "_"+key (the file refuses keys starting with "_", so a file can never do this).
 func (t Table) Secret(key string) (string, error) {
 	if v, ok := t["_"+key].(string); ok && v != "" {
 		return v, nil
@@ -83,33 +78,32 @@ func (t Table) Secret(key string) (string, error) {
 	return "", fmt.Errorf("missing secret: set $%s", env)
 }
 
-// Config is the configuration file: rastreia.yaml (decision 0010), or config.toml, deprecated
-// since 0.25 and gone in 1.0 (decision 0014). Secrets are never in it: *_env keys name
-// environment variables.
+// Config is the configuration file, rastreia.yaml (decisions 0010, 0015; TOML is no longer
+// read since 1.0). Secrets are never in it: *_env keys name environment variables.
 type Config struct {
-	StateFile    string            `toml:"state_file" yaml:"state_file,omitempty"` // the Python version's state, imported once
-	Database     string            `toml:"database" yaml:"database,omitempty"`     // RASTREIA_DB wins (a DSN has a password)
-	FirstRunDays int               `toml:"first_run_days" yaml:"first_run_days,omitempty"`
-	Heartbeat    Table             `toml:"heartbeat" yaml:"heartbeat,omitempty"`
-	DailySummary map[string]string `toml:"daily_summary" yaml:"daily_summary,omitempty"`
-	Sources      map[string]Table  `toml:"sources" yaml:"sources,omitempty"`
-	Enrich       map[string]Table  `toml:"enrich" yaml:"enrich,omitempty"`
-	Notifiers    map[string]Table  `toml:"notifiers" yaml:"notifiers,omitempty"`
-	Products     []*Product        `toml:"products" yaml:"products,omitempty"`
+	StateFile    string            `yaml:"state_file,omitempty"` // the Python version's state, imported once
+	Database     string            `yaml:"database,omitempty"`   // RASTREIA_DB wins (a DSN has a password)
+	FirstRunDays int               `yaml:"first_run_days,omitempty"`
+	Heartbeat    Table             `yaml:"heartbeat,omitempty"`
+	DailySummary map[string]string `yaml:"daily_summary,omitempty"`
+	Sources      map[string]Table  `yaml:"sources,omitempty"`
+	Enrich       map[string]Table  `yaml:"enrich,omitempty"`
+	Notifiers    map[string]Table  `yaml:"notifiers,omitempty"`
+	Products     []*Product        `yaml:"products,omitempty"`
 	// VigiaCentral sends the stored findings to a central platform (goweb/report, decision
 	// 0012); the token only by the name of its variable, which starts with VIGIA_CENTRAL_.
 	// Its type and check are in report.go.
-	VigiaCentral *Central `toml:"vigia_central" yaml:"vigia_central,omitempty"` // remove this line with report.go
-	// Panel is the panel's section (decision 0014), YAML only; the worker checks its shape and
-	// never uses it. Not part of the TOML format, nor of what `config import` writes.
-	Panel *Panel `toml:"-" yaml:"panel,omitempty" json:"-"`
+	VigiaCentral *Central `yaml:"vigia_central,omitempty"` // remove this line with report.go
+	// Panel is the panel's section (decision 0014); the worker checks its shape and never uses
+	// it.
+	Panel *Panel `yaml:"panel,omitempty" json:"-"`
 }
 
 // configChecks are the optional parts' checks (report.go: vigia_central), after the products
 // are there and before they compile; an error names the file.
 var configChecks []func(*Config) error
 
-// IsYAML tells a YAML config file from a TOML one, by its name.
+// IsYAML tells a YAML file name (.yaml, .yml) from any other, a .toml one included.
 func IsYAML(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))
 	return ext == ".yaml" || ext == ".yml"
@@ -118,9 +112,12 @@ func IsYAML(path string) bool {
 // sourceOrder keeps the Python run order (it follows the file; these are the known ones).
 var sourceOrder = []string{"nvd", "kev", "ghsa"}
 
-// LoadConfig reads and checks the configuration file (YAML or TOML, by its name): unknown keys,
-// bad regexes and unknown sources or notifiers fail here, with the name of what is wrong.
+// LoadConfig reads and checks the configuration file: unknown keys, bad regexes and unknown
+// sources or notifiers fail here, with the name of what is wrong.
 func LoadConfig(path string) (*Config, error) {
+	if err := yamlName(path); err != nil {
+		return nil, err
+	}
 	data, err := confkit.Read(path)
 	if err != nil {
 		return nil, err
@@ -128,52 +125,36 @@ func LoadConfig(path string) (*Config, error) {
 	return ParseConfig(path, data)
 }
 
-// ParseConfig checks a configuration file's content; name says the format (and goes in errors).
-func ParseConfig(name string, data []byte) (*Config, error) {
+// yamlName refuses a file that is not YAML by its name, a config.toml first of all: 1.0 reads
+// rastreia.yaml only (decision 0015).
+func yamlName(name string) error {
 	if IsYAML(name) {
-		var c Config
-		if err := confkit.Decode(data, &c); err != nil {
-			return nil, fmt.Errorf("%s: %v", name, err)
-		}
-		return c.check(name)
+		return nil
 	}
-	tomlOnce.Do(func() {
-		log.Printf("config: %s is TOML, deprecated since 0.25 and no longer read from 1.0: convert it once with `rastreia config import %s > rastreia.yaml` (decision 0014)", name, name)
-	})
-	return parseTOML(name, data)
+	if strings.EqualFold(filepath.Ext(name), ".toml") {
+		return fmt.Errorf("%s: TOML is no longer read since rastreia 1.0; convert it once with rastreia 0.25 (`rastreia config import %s > rastreia.yaml`) and point -c or RASTREIA_CONFIG at the .yaml (decision 0015)", name, filepath.Base(name))
+	}
+	return fmt.Errorf("%s: the configuration file is YAML, named .yaml or .yml", name)
 }
 
-// tomlOnce says the TOML deprecation once per process (the worker parses the file every time
-// it changes).
-var tomlOnce sync.Once
-
-func parseTOML(path string, data []byte) (*Config, error) {
+// ParseConfig checks a configuration file's content; name must be a YAML file's (it goes in
+// errors).
+func ParseConfig(name string, data []byte) (*Config, error) {
+	if err := yamlName(name); err != nil {
+		return nil, err
+	}
 	var c Config
-	md, err := toml.Decode(string(data), &c)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %v", path, err)
+	if err := confkit.Decode(data, &c); err != nil {
+		return nil, fmt.Errorf("%s: %v", name, err)
 	}
-	if und := md.Undecoded(); len(und) > 0 {
-		var bad []string
-		for _, k := range und {
-			// tables with free-form keys are decoded as maps; only typed parts can be unknown
-			if len(k) > 0 && slices.Contains([]string{"heartbeat", "sources", "enrich", "notifiers"}, k[0]) {
-				continue
-			}
-			bad = append(bad, k.String())
-		}
-		if len(bad) > 0 {
-			return nil, fmt.Errorf("%s: unknown keys: %s", path, strings.Join(bad, ", "))
-		}
-	}
-	return c.check(path)
+	return c.check(name)
 }
 
-// check fills the defaults and validates what both formats share.
+// check fills the defaults and validates the file.
 func (c *Config) check(path string) (*Config, error) {
-	// RASTREIA_DB (or CVE_WATCH_DB) wins over the file: a PostgreSQL DSN carries a password,
+	// RASTREIA_DB wins over the file: a PostgreSQL DSN carries a password,
 	// and secrets never go in the config file (rule 1). The web server reads the same variable.
-	if v := Env("RASTREIA_DB"); v != "" {
+	if v := os.Getenv("RASTREIA_DB"); v != "" {
 		c.Database = v
 	}
 	if c.Database == "" {
@@ -233,6 +214,9 @@ func (c *Config) check(path string) (*Config, error) {
 					// not the value in the message: it may be a pasted secret
 					return nil, fmt.Errorf("%s: not a variable name (A-Z, 0-9, _); it names the variable that holds the secret", where)
 				}
+				if _, ok := OldName(s); ok {
+					return nil, fmt.Errorf("%s: %s is an old rastreia variable, no longer read since 1.0; name another variable", where, s)
+				}
 			}
 		}
 	}
@@ -250,27 +234,6 @@ func (c *Config) check(path string) (*Config, error) {
 		}
 	}
 	return c, nil
-}
-
-// YAML writes the configuration as rastreia.yaml: what `rastreia config import` prints. The
-// values are the same; the TOML file's comments are not carried over.
-func (c *Config) YAML() ([]byte, error) {
-	var buf bytes.Buffer
-	buf.WriteString("# rastreia configuration (decision 0010). Secrets are never here: settings ending in _env\n")
-	buf.WriteString("# hold the NAME of an environment variable. RASTREIA_DB wins over database.\n")
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	out := *c
-	if Env("RASTREIA_DB") == c.Database {
-		out.Database = "" // came from the environment (maybe a DSN with a password): never into the file
-	}
-	if err := enc.Encode(&out); err != nil {
-		return nil, err
-	}
-	if err := enc.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
 }
 
 // EnabledSources lists the configured, enabled sources in run order.

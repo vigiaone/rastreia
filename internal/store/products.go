@@ -12,7 +12,7 @@ import (
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
 
-// Products have two origins. "file" ones come from config.toml: the checker rewrites
+// Products have two origins. "file" ones come from the config file: the checker rewrites
 // them on every run and the panel only shows them. "web" ones are made on the panel,
 // kept here with who changed them and when, and merged into each run.
 
@@ -74,7 +74,7 @@ const MaxWebProducts = 100
 // ErrTooManyProducts: MaxWebProducts web products exist already.
 var ErrTooManyProducts = errors.New("too many products made on the web")
 
-// ErrNotWeb: the product does not exist or comes from config.toml (not editable here).
+// ErrNotWeb: the product does not exist or comes from the config file (not editable here).
 var ErrNotWeb = errors.New("no such product made on the web")
 
 // ProductList lists every product (file first, in file order, then web by name) with

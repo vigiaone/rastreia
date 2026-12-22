@@ -279,7 +279,7 @@ func (s *server) handleChannelSave(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleChannelState: enable, disable, delete (only when off) or test a channel; or
-// import the notifiers of config.toml (the worker does it: it has the secrets).
+// import the notifiers of the config file (the worker does it: it has the secrets).
 func (s *server) handleChannelState(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	if err := r.ParseForm(); err != nil {

@@ -47,7 +47,7 @@ func TestBadRegexNamesProduct(t *testing.T) {
 }
 
 func TestExampleConfigLoads(t *testing.T) {
-	cfg, err := LoadConfig("../../config.example.toml")
+	cfg, err := LoadConfig("../../config.example.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,8 +63,8 @@ func TestExampleConfigLoads(t *testing.T) {
 }
 
 func TestUnknownKeyFails(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "c.toml")
-	os.WriteFile(p, []byte("[[products]]\nname = \"x\"\ncpe = [\"typo\"]\n"), 0o600)
+	p := filepath.Join(t.TempDir(), "c.yaml")
+	os.WriteFile(p, []byte("products:\n  - name: x\n    cpe: [typo]\n"), 0o600)
 	if _, err := LoadConfig(p); err == nil || !strings.Contains(err.Error(), "cpe") {
 		t.Fatalf("got %v", err)
 	}
@@ -75,11 +75,11 @@ func TestHeartbeatOptional(t *testing.T) {
 	if HeartbeatURL(&Config{}, &log) != "" {
 		t.Fatal("no heartbeat configured")
 	}
-	if HeartbeatURL(&Config{Heartbeat: Table{"url_env": "CVEWATCH_TEST_UNSET_VAR"}}, &log) != "" || !strings.Contains(log.String(), "empty") {
+	if HeartbeatURL(&Config{Heartbeat: Table{"url_env": "RASTREIA_TEST_UNSET_VAR"}}, &log) != "" || !strings.Contains(log.String(), "empty") {
 		t.Fatal("unset env should warn and return nothing")
 	}
-	t.Setenv("CVEWATCH_TEST_HB", "http://kuma/api/push/x")
-	if HeartbeatURL(&Config{Heartbeat: Table{"url_env": "CVEWATCH_TEST_HB"}}, &log) != "http://kuma/api/push/x" {
+	t.Setenv("RASTREIA_TEST_HB", "http://kuma/api/push/x")
+	if HeartbeatURL(&Config{Heartbeat: Table{"url_env": "RASTREIA_TEST_HB"}}, &log) != "http://kuma/api/push/x" {
 		t.Fatal("present")
 	}
 }
@@ -498,11 +498,11 @@ func TestWebProductFirstRunIsSilent(t *testing.T) {
 	if posts != 1 {
 		t.Fatalf("second run must alert once, posts=%d", posts)
 	}
-	// a web product with a name already in config.toml is skipped
+	// a web product with a name already in the config file is skipped
 	clash := &Product{Name: "Rancher", KEV: []string{"Forgejo"}}
 	Check(cfg, st, Options{Extra: []*Product{clash}}, &out, &log)
 	if !strings.Contains(log.String(), `web product "Rancher" skipped`) {
-		t.Fatal("name clash with config.toml must be skipped")
+		t.Fatal("name clash with the config file must be skipped")
 	}
 }
 

@@ -1,13 +1,14 @@
 // rastreia alerts on new critical vulnerabilities (CVSS >= 9.0 or in CISA KEV) in the
-// products listed in config.toml, and serves a read-only panel of what it found.
+// products listed in rastreia.yaml, and serves a read-only panel of what it found.
 //
-//	rastreia -c config.toml [--dry-run] [--since 30d] [--init] [--test-notifiers]
-//	rastreia -c config.toml --daily-summary [--dry-run]
-//	rastreia worker -c config.toml   (the schedule and queue; replaces cron)
-//	rastreia serve            (settings from the panel section of $RASTREIA_CONFIG over RASTREIA_* variables)
+//	rastreia -c rastreia.yaml [--dry-run] [--since 30d] [--init] [--test-notifiers]
+//	rastreia -c rastreia.yaml --daily-summary [--dry-run]
+//	rastreia worker -c rastreia.yaml   (the schedule and queue; replaces cron)
+//	rastreia serve            (settings from the panel: section of $RASTREIA_CONFIG, secrets from the environment)
 //	rastreia db import <file.db>   (copy a SQLite database into RASTREIA_DB, a fresh PostgreSQL)
-//	rastreia config import <config.toml>   (print it as rastreia.yaml)
-//	rastreia config check <file>           (validate a config file, YAML or TOML)
+//	rastreia config check <file>   (validate rastreia.yaml, panel section included)
+//
+// -c and serve default to $RASTREIA_CONFIG, else rastreia.yaml.
 //
 // See README.md.
 package main
@@ -63,9 +64,8 @@ var (
 //go:embed assets/*.css assets/fonts
 var assetFS embed.FS
 
-// config holds the web server's settings: the panel section of rastreia.yaml over the
-// RASTREIA_* variables (config_file.go, decision 0014; the old CVE_WATCH_* names still read),
-// or the variables alone without RASTREIA_CONFIG (see rastreia.env.example).
+// config holds the web server's settings: the panel: section of rastreia.yaml, with the secrets
+// and places from the environment (config_file.go, decisions 0014 and 0015).
 type config struct {
 	listen string         // address to listen on, host:port; ":8080" listens on every address
 	lang   string         // language when the browser asks for neither pt nor en
@@ -78,20 +78,17 @@ type config struct {
 	tokens *auth.Tokens   // the API's tokens, <data>/tokens.json (rastreia token ...)
 }
 
-// env reads one of rastreia's variables (RASTREIA_X, else its old name CVE_WATCH_X) from the
-// process environment, with a fallback.
+// env reads one of rastreia's variables from the process environment, with a fallback.
 func env(key, fallback string) string {
-	if v := watch.Env(key); v != "" {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		return v
 	}
 	return fallback
 }
 
-// loadConfig is the panel's settings from the environment alone (no RASTREIA_CONFIG).
-func loadConfig() (config, error) { return loadConfigFrom(watch.AppEnv(os.Getenv)) }
-
-// loadConfigFrom builds the panel's settings from get: the variables (watch.AppEnv), or the
-// file in front of them (fileSettings.over). It never reads the environment itself.
+// loadConfigFrom builds the panel's settings from get: the file's settings with the secrets
+// and places from the environment (fileSettings.over), each under the name of the variable it
+// once was (RASTREIA_LANG is panel.lang). It never reads the environment itself.
 func loadConfigFrom(get func(string) string) (config, error) {
 	or := func(k, fallback string) string {
 		if v := strings.TrimSpace(get(k)); v != "" {
@@ -193,7 +190,11 @@ func (s *sinceFlag) Set(v string) error {
 func main() {
 	watch.Version = version
 	if len(os.Args) > 1 && os.Args[1] != "-healthcheck" && os.Args[1] != "--healthcheck" {
-		logOldNames() // stderr, once: the old variable names still in use
+		// a variable 1.0 no longer reads stops every command, never silently ignored
+		if err := retiredEnv(os.Environ()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 	}
 	if len(os.Args) > 1 && os.Args[1] == "user" {
 		os.Exit(users(os.Args[2:]))
@@ -222,9 +223,8 @@ func main() {
 	os.Exit(check(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// users manages the panel's local accounts (RASTREIA_AUTH=local, or a local provider in
-// RASTREIA_AUTH_CONFIG), with the panel's settings: its file over the variables when
-// RASTREIA_CONFIG is set:
+// users manages the panel's local accounts (panel.sign_in.type local, or a local provider in
+// panel.sign_in.providers_file), with the panel's settings from rastreia.yaml:
 // rastreia user add ana editor | passwd | level | disable | enable | totp-reset | delete | list
 // Deleting or disabling an account also revokes the API tokens it made on the web, and a
 // new account under an old name starts with none (goweb 0015).
@@ -241,7 +241,6 @@ func users(args []string) int {
 }
 
 func userCLI(args []string, getenv func(string) string, stdin io.Reader, stdout io.Writer) error {
-	getenv = watch.AppEnv(getenv)
 	db := getenv("RASTREIA_DB")
 	if db == "" {
 		db = "cve-watch.db"
@@ -261,11 +260,10 @@ func userCLI(args []string, getenv func(string) string, stdin io.Reader, stdout 
 }
 
 // localAccounts is the local provider the server signs in with, read the way the server
-// reads it: from RASTREIA_AUTH_CONFIG when it is set (its id, users_file and totp_level),
-// else from the RASTREIA_* variables (old names included). Building it from the variables alone while the file
-// defines it would manage another accounts file, or another TOTP level, than the panel's.
+// reads it: from the providers file when the panel names one (its id, users_file and
+// totp_level), else from panel.sign_in. getenv is the file over the environment
+// (commandGetenv), under the variables' names.
 func localAccounts(getenv func(string) string, data string) (*auth.Local, error) {
-	getenv = watch.AppEnv(getenv)
 	if strings.TrimSpace(getenv("RASTREIA_AUTH_CONFIG")) == "" {
 		return auth.LocalFromEnv("RASTREIA", getenv, data)
 	}
@@ -295,7 +293,7 @@ func localAccounts(getenv func(string) string, data string) (*auth.Local, error)
 	if l, ok := localProvider(ac); ok {
 		return l, nil
 	}
-	return nil, errors.New("RASTREIA_AUTH_CONFIG has no local provider: accounts are managed at the provider")
+	return nil, errors.New("panel.sign_in.providers_file has no local provider: accounts are managed at the provider")
 }
 
 // localProvider is the first local provider of a sign-in config, if it has one.
@@ -313,12 +311,12 @@ func localProvider(ac auth.Config) (*auth.Local, bool) {
 }
 
 // apiTokens is the API's token file in the data directory; the failure limit believes
-// X-Forwarded-For only from RASTREIA_TRUSTED_PROXIES (read with get: the file over the
-// variables), like the sign-in. The tokens keep their cve-watch prefix: issued ones stay valid.
+// X-Forwarded-For only from panel.trusted_proxies (read with get as RASTREIA_TRUSTED_PROXIES),
+// like the sign-in. The tokens keep their cve-watch prefix: issued ones stay valid.
 func apiTokens(data string, get func(string) string) (*auth.Tokens, error) {
-	proxies, err := auth.ParseProxies(watch.AppEnv(get)("RASTREIA_TRUSTED_PROXIES"))
+	proxies, err := auth.ParseProxies(get("RASTREIA_TRUSTED_PROXIES"))
 	if err != nil {
-		return nil, fmt.Errorf("RASTREIA_TRUSTED_PROXIES: %w", err)
+		return nil, fmt.Errorf("panel.trusted_proxies: %w", err)
 	}
 	return &auth.Tokens{Path: filepath.Join(data, "tokens.json"), Prefix: "cve-watch", TrustedProxies: proxies}, nil
 }
@@ -351,8 +349,8 @@ func tokens(args []string) int {
 func check(args []string, out, errw io.Writer) int {
 	fs := flag.NewFlagSet("rastreia", flag.ContinueOnError)
 	fs.SetOutput(errw)
-	cfgPath := fs.String("c", defaultConfigPath(), "config file ($RASTREIA_CONFIG, else config.toml)")
-	fs.StringVar(cfgPath, "config", defaultConfigPath(), "config file ($RASTREIA_CONFIG, else config.toml)")
+	cfgPath := fs.String("c", defaultConfigPath(), "config file ($RASTREIA_CONFIG, else rastreia.yaml)")
+	fs.StringVar(cfgPath, "config", defaultConfigPath(), "config file ($RASTREIA_CONFIG, else rastreia.yaml)")
 	showVersion := fs.Bool("V", false, "print the version")
 	fs.BoolVar(showVersion, "version", false, "print the version")
 	dry := fs.Bool("dry-run", false, "print instead of notifying; state untouched")
@@ -433,19 +431,19 @@ func parseTemplates() (*template.Template, error) {
 	return t.Parse(apidocs.Template) // the API page (goweb apidocs)
 }
 
-// defaultConfigPath is the checker's and the worker's -c default: RASTREIA_CONFIG (the file
-// the panel reads too), else config.toml as before 0.25.
+// defaultConfigPath is rastreia.yaml's path for every process: RASTREIA_CONFIG, else
+// rastreia.yaml in the working directory (config.toml before 1.0).
 func defaultConfigPath() string {
 	if p := strings.TrimSpace(os.Getenv("RASTREIA_CONFIG")); p != "" {
 		return p
 	}
-	return "config.toml"
+	return "rastreia.yaml"
 }
 
 // dataDirFrom is where local accounts and API tokens live: RASTREIA_DATA, or the SQLite
 // file's directory. With PostgreSQL there is no such directory, so RASTREIA_DATA is required.
 func dataDirFrom(db string, get func(string) string) (string, error) {
-	if d := strings.TrimSpace(watch.AppEnv(get)("RASTREIA_DATA")); d != "" {
+	if d := strings.TrimSpace(get("RASTREIA_DATA")); d != "" {
 		return d, nil
 	}
 	if store.IsDSN(db) {
@@ -461,7 +459,7 @@ func dbCommand(args []string, out, errw io.Writer) int {
 		fmt.Fprintln(errw, "usage: rastreia db import <file.db>   (target: RASTREIA_DB=postgres://...)")
 		return 2
 	}
-	target := watch.Env("RASTREIA_DB")
+	target := os.Getenv("RASTREIA_DB")
 	if !store.IsDSN(target) {
 		fmt.Fprintln(errw, "RASTREIA_DB must be the PostgreSQL DSN to import into")
 		return 2
@@ -484,11 +482,15 @@ func dbCommand(args []string, out, errw io.Writer) int {
 	return 0
 }
 
-// configCommand: rastreia config import <config.toml> prints the same configuration as YAML
-// (decision 0010); rastreia config check <file> validates a file as the worker would.
+// configCommand: rastreia config check <file> validates a file as the worker would. config
+// import (TOML to YAML) left in 1.0: a 0.25 image still does it once (decision 0015).
 func configCommand(args []string, out, errw io.Writer) int {
-	if len(args) != 2 || (args[0] != "import" && args[0] != "check") {
-		fmt.Fprintln(errw, "usage: rastreia config import <config.toml> > rastreia.yaml | rastreia config check <file>")
+	if len(args) == 2 && args[0] == "import" {
+		fmt.Fprintf(errw, "config import is gone since rastreia 1.0, which reads rastreia.yaml only: convert %s once with a 0.25 image (`docker run --rm -v \"$PWD\":/c:ro IMAGE:0.25.0-BUILD config import /c/%s > rastreia.yaml`) (decision 0015)\n", args[1], filepath.Base(args[1]))
+		return 2
+	}
+	if len(args) != 2 || args[0] != "check" {
+		fmt.Fprintln(errw, "usage: rastreia config check <rastreia.yaml>")
 		return 2
 	}
 	cfg, err := watch.LoadConfig(args[1])
@@ -496,29 +498,12 @@ func configCommand(args []string, out, errw io.Writer) int {
 		fmt.Fprintln(errw, err)
 		return 1
 	}
-	if args[0] == "check" {
-		fmt.Fprintf(out, "%s: ok (%d products, sources: %v)\n", args[1], len(cfg.Products), cfg.EnabledSources())
-		return 0
-	}
-	if watch.IsYAML(args[1]) {
-		fmt.Fprintln(errw, "already YAML")
-		return 2
-	}
-	b, err := cfg.YAML()
-	if err == nil {
-		// what comes out must load back the same
-		_, err = watch.ParseConfig("rastreia.yaml", b)
-	}
-	if err != nil {
-		fmt.Fprintln(errw, "convert:", err)
-		return 1
-	}
-	_, _ = out.Write(b)
+	fmt.Fprintf(out, "%s: ok (%d products, sources: %v)\n", args[1], len(cfg.Products), cfg.EnabledSources())
 	return 0
 }
 
 func fileExists(p string) bool {
-	_, err := os.Stat(p) // #nosec G703 -- the operator's own path (config.toml, db import argument)
+	_, err := os.Stat(p) // #nosec G703 -- the operator's own path (rastreia.yaml, db import argument)
 	return err == nil
 }
 
@@ -549,11 +534,10 @@ func serve() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if cf != nil { // rastreia.yaml read again every 30 s: lang live, the rest at the next restart
-		go cf.rl.Run(ctx, configEvery, func(f fileSettings) { s.applyConfig(cf, f) }, func(err error) {
-			log.Printf("config: %s refused, the one in force stays: %v", os.Getenv("RASTREIA_CONFIG"), err)
-		})
-	}
+	// rastreia.yaml read again every 30 s: lang live, the rest at the next restart
+	go cf.rl.Run(ctx, configEvery, func(f fileSettings) { s.applyConfig(cf, f) }, func(err error) {
+		log.Printf("config: %s refused, the one in force stays: %v", defaultConfigPath(), err)
+	})
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
