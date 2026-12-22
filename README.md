@@ -10,9 +10,10 @@ of the **vigia** stack, next to [atualiza](https://gitlab.gutocarvalho.net/open/
 [registra](https://gitlab.gutocarvalho.net/open/vigia/registra), and can report to
 [vigia](https://gitlab.gutocarvalho.net/open/vigia/centraliza), the stack's central dashboard.
 
-> Formerly **cve-watch** (renamed in 0.17.0). The variables are `RASTREIA_*` since 0.25.0; the old
-> `CVE_WATCH_*` names are still read until 1.0 (with a warning in the log). The default database
-> file is still `cve-watch.db` and API tokens still read `cve-watch_<id>_<secret>`.
+> Formerly **cve-watch** (renamed in 0.17.0). Since 1.0 the settings are only in `rastreia.yaml`
+> and the variables are `RASTREIA_*`: an old `CVE_WATCH_*` name stops the process at start, naming
+> its new name (CHANGELOG 1.0.0, "Upgrading"). The default database file is still `cve-watch.db`
+> and API tokens still read `cve-watch_<id>_<secret>`.
 
 ## Contents
 
@@ -63,7 +64,7 @@ https://github.com/rancher/rancher/security/advisories/GHSA-992f-xh8r-jg2f
 | [![Your account](docs/screenshots/account.png)](docs/screenshots/account.png)<br>**Your account**: password, TOTP, sign out everywhere | |
 
 > Until 0.2 rastreia (then called cve-watch) was Python (removed from the repository in 0.24.2). 0.3 is the Go rewrite with the same
-> command line and `config.toml`; the first run imports the old `state.json`, so nothing is sent twice.
+> command line (its `config.toml` became `rastreia.yaml`, the only format since 1.0); the first run imports the old `state.json`, so nothing is sent twice.
 
 ## Sources
 
@@ -156,8 +157,7 @@ Every page needs a signed-in person. Each one gets one of three levels:
 | editor | also add, change and pause products on the web, and "check now" |
 | admin | also change the schedule, the notification channels, the saved credentials and (local) the accounts |
 
-Pick one provider with `panel.sign_in.type` in `config/rastreia.yaml` (each key there also has
-its `RASTREIA_*` variable, see [Settings](#settings)).
+Pick one provider with `panel.sign_in.type` in `config/rastreia.yaml` (see [Settings](#settings)).
 
 **a. Local accounts** (`type: local`, the example's default). rastreia keeps the accounts
 in `/data/users.json`. Administrators must set up TOTP at their first sign-in
@@ -214,7 +214,7 @@ the worker reads:
 ```yaml
 notifiers:
   mastodon:
-    token_env: CVEWATCH_MASTODON_TOKEN   # "read the token from $CVEWATCH_MASTODON_TOKEN"
+    token_env: RASTREIA_MASTODON_TOKEN   # "read the token from $RASTREIA_MASTODON_TOKEN"
 ```
 
 | Variable (the example's name) | Account | Scopes | For | Required |
@@ -222,10 +222,10 @@ notifiers:
 | `RASTREIA_WORKER_KEY` | none: `openssl rand -hex 32` | | seals what admins save on the panel (credentials, channels); without it nothing can be saved there | recommended |
 | `NVD_API_KEY` | your e-mail on [NVD's form](https://nvd.nist.gov/developers/request-an-api-key) | | NVD's rate limit (a check takes ~1 min instead of ~6) | recommended |
 | `GITHUB_TOKEN` | any GitHub account | **none**: a classic token with no scopes, or a fine-grained one with public repositories read-only | GitHub's rate limit for the advisories; a token with any scope fails the panel's test | optional |
-| `CVEWATCH_MASTODON_TOKEN` | a bot account on any Mastodon instance (no role needed): *Preferences → Development → New application*, then "Your access token" | `write:statuses` | `mastodon` alerts, a DM to `mention` by default | for `mastodon` |
-| `CVEWATCH_MATTERMOST_WEBHOOK` | Mattermost: *Integrations → Incoming webhooks* (Slack's work too) | | `mattermost` alerts in a channel | for `mattermost` |
-| `CVEWATCH_SMTP_PASSWORD` | the sending mailbox | | `email` alerts | for `email` |
-| `CVEWATCH_HEARTBEAT_URL` | a push monitor (Uptime Kuma or anything taking `?status=up\|down&msg=`) | | says every run went well, or why not | optional |
+| `RASTREIA_MASTODON_TOKEN` | a bot account on any Mastodon instance (no role needed): *Preferences → Development → New application*, then "Your access token" | `write:statuses` | `mastodon` alerts, a DM to `mention` by default | for `mastodon` |
+| `RASTREIA_MATTERMOST_WEBHOOK` | Mattermost: *Integrations → Incoming webhooks* (Slack's work too) | | `mattermost` alerts in a channel | for `mattermost` |
+| `RASTREIA_SMTP_PASSWORD` | the sending mailbox | | `email` alerts | for `email` |
+| `RASTREIA_HEARTBEAT_URL` | a push monitor (Uptime Kuma or anything taking `?status=up\|down&msg=`) | | says every run went well, or why not | optional |
 | `VIGIA_CENTRAL_TOKEN` | the central platform, for this install | | [Central platform](#central-platform-optional) | optional |
 
 The names are yours: the config names them, and `worker.env` holds the values. Turn on the
@@ -242,11 +242,11 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "apiKey: $NVD_API_KEY" \
 # GitHub: 200 with "limit": 5000, and the x-oauth-scopes header empty or absent
 curl -si -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/rate_limit | grep -iE '^x-oauth-scopes|"limit"' | head -2
 # Mastodon bot: 200 and the bot account
-curl -s -H "Authorization: Bearer $CVEWATCH_MASTODON_TOKEN" https://example.social/api/v1/accounts/verify_credentials
+curl -s -H "Authorization: Bearer $RASTREIA_MASTODON_TOKEN" https://example.social/api/v1/accounts/verify_credentials
 # Mattermost: "ok", and a message in the channel
-curl -s -H 'Content-Type: application/json' -d '{"text": "rastreia test"}' "$CVEWATCH_MATTERMOST_WEBHOOK"
+curl -s -H 'Content-Type: application/json' -d '{"text": "rastreia test"}' "$RASTREIA_MATTERMOST_WEBHOOK"
 # heartbeat: the monitor turns green
-curl -s "$CVEWATCH_HEARTBEAT_URL?status=up&msg=test"
+curl -s "$RASTREIA_HEARTBEAT_URL?status=up&msg=test"
 ```
 
 After step 4, `docker compose run --rm worker -c /etc/rastreia/rastreia.yaml --test-notifiers`
@@ -293,22 +293,28 @@ lock). The compose file's default is `latest`; pin the immutable `X.Y.Z-BUILD` i
 - [`config.example.yaml`](config.example.yaml): products, sources, notifiers, heartbeat, daily
   summary, and the panel's settings in its `panel:` section; see
   [The configuration file](#the-configuration-file).
-- [`rastreia.env.example`](rastreia.env.example): the panel's environment, its two secrets.
+- [`rastreia.env.example`](rastreia.env.example): the panel's environment, its two secrets (and
+  the optional ones its `*_env` keys name).
 - [`worker.env.example`](worker.env.example): the worker's key and the secrets the config names.
 - [`.env.example`](.env.example): the database passwords, the image and the host port, read by
   `docker-compose.yml`, which builds `RASTREIA_DB` from them.
 
-The panel (decision 0014) reads the `panel:` section of the file `RASTREIA_CONFIG` names, the
-same `rastreia.yaml` as the worker, and reads it again every 30 s: `lang` changes at once, the
-other keys at the next restart (the log says which). Each key stands for one variable; a key the
-file sets wins, and until 1.0 the variable still fills a key the file leaves out (the start log
-lists those). Without `RASTREIA_CONFIG` the panel reads the variables alone, as before 0.25.
-Every variable is also read under its old name, `CVE_WATCH_*`, until 1.0. A `*_env` key holds the
-name of the variable with the secret: its own variable, the one its source names (the same NVD key,
-the same GitHub token) or any variable outside `RASTREIA_*` and `CVE_WATCH_*`; never another
+The panel (decisions 0014, 0015) reads the `panel:` section of the file `RASTREIA_CONFIG` names
+(else `rastreia.yaml`), the same file as the worker, and reads it again every 30 s: `lang`
+changes at once, the other keys at the next restart (the log says which). The settings come only
+from the file; the environment holds only the rows below without a key (places and secrets) and
+the variables the `*_env` keys name. A `*_env` key holds the name of the variable with the
+secret: by default the one in the table, else the one its source names (the same NVD key, the
+same GitHub token) or any variable outside `RASTREIA_*` and `CVE_WATCH_*`; never another
 secret's.
 
-| Key in `panel:` | Variable | Default | What |
+Every process refuses to start while a variable 1.0 no longer reads is set, and names each one
+with what to use instead (never its value): a setting's old variable (`RASTREIA_LANG`: set
+`panel.lang`; the "Was" column) or one of the old `CVE_WATCH_*` names (`CVE_WATCH_DB`: rename it
+to `RASTREIA_DB`). A name your configuration chose is never refused, whatever its prefix (for
+example `client_id_env: CVE_WATCH_LOGIN_CLIENT_ID` in a providers file).
+
+| Key in `panel:` | Variable (was, for a key) | Default | What |
 |---|---|---|---|
 | | `RASTREIA_CONFIG` | | the `rastreia.yaml` with the `panel:` section; also the default of `-c` |
 | | `RASTREIA_DB` | `cve-watch.db` | a `postgres://` DSN (compose sets it) or a SQLite file (development); wins over `database` in the config |
@@ -356,7 +362,7 @@ directory, the secrets in two Secrets through `envFrom` (the
 worker's never given to the panel), and a PostgreSQL you provide.
 
 **From source** (Go 1.26+): `go build -o rastreia .`, then `rastreia serve` and
-`rastreia worker -c rastreia.yaml` with the same variables.
+`rastreia worker -c rastreia.yaml` with the same file and variables.
 
 ## API
 
@@ -469,14 +475,14 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $API/checks
 
 ## The configuration file
 
-`rastreia.yaml` (decision 0010) holds the products, sources, notifiers and the rest; secrets never
-go in it. The format follows the file name: `.yaml`/`.yml` is YAML, anything else is the older
-TOML (`config.toml`, still read in 0.x, deprecated). Unknown keys, bad regexes and a `*_env` value that is not a
-variable name are refused when the file loads, naming what is wrong.
+`rastreia.yaml` (decision 0010) holds the products, sources, notifiers, the panel and the rest;
+secrets never go in it. It is YAML, named `.yaml` or `.yml`: since 1.0 a `.toml` file is refused
+with how to convert it (a 0.25 image's `rastreia config import config.toml > rastreia.yaml`, once).
+Unknown keys, bad regexes and a `*_env` value that is not a variable name (or is an old
+`CVE_WATCH_*` name) are refused when the file loads, naming what is wrong.
 
 ```sh
-rastreia config import config.toml > rastreia.yaml   # convert (values only: TOML comments stay behind)
-rastreia config check rastreia.yaml                  # what the worker would say about the file
+rastreia config check rastreia.yaml   # what the worker would say about the file
 ```
 
 The panel reads its `panel:` section from the same file (see [Settings](#settings)). The worker reads the file again when it changes, between jobs: a pipeline can write it and the
@@ -485,9 +491,7 @@ and the config in force stays; across a restart too, when `RASTREIA_DB` is set: 
 keeps the last accepted file in the database and starts on it. Only `database` and the default
 schedule's time zone are read at start. Write the file atomically (to a temporary name, then
 `mv`), and in a container mount its directory, not the file itself (a mounted file keeps the old
-content after an `mv`). Products from the file show on the panel after the worker takes it. The
-TOML format is deprecated since 0.25 (a warning at load) and no longer read from 1.0: convert it
-once with `rastreia config import`.
+content after an `mv`). Products from the file show on the panel after the worker takes it.
 
 ## Heartbeat (optional, recommended)
 
@@ -543,7 +547,7 @@ rastreia -c rastreia.yaml --init                  # first run: record current fi
 rastreia -c rastreia.yaml                         # normal run
 rastreia -c rastreia.yaml --daily-summary         # once a day: report on yesterday (add --dry-run to print)
 rastreia worker -c rastreia.yaml                  # the schedule and the queue (replaces cron)
-rastreia serve                                    # the panel (panel: in $RASTREIA_CONFIG, over RASTREIA_* variables)
+rastreia serve                                    # the panel (panel: in $RASTREIA_CONFIG, else rastreia.yaml)
 ```
 
 Without `--since`, a run looks back from the previous run, with two days of overlap because NVD scores arrive
@@ -696,8 +700,8 @@ GitLab CI ([`.gitlab-ci.yml`](.gitlab-ci.yml)) runs on every push and merge requ
 - Informative (reported, not blocking): `semgrep`, `yamllint` and `poutine` (security of the CI
   pipeline itself).
 
-The tests use no network (fake upstreams). Two third-party Go modules: `github.com/BurntSushi/toml` and
-`modernc.org/sqlite`, checked by `govulncheck`. On `main`, CI builds and publishes the image.
+The tests use no network (fake upstreams). Besides open/base/goweb, the direct Go dependency is `go.yaml.in/yaml/v3`;
+`modernc.org/sqlite` and pgx come through goweb; all are checked by `govulncheck`. On `main`, CI builds and publishes the image.
 
 Please report vulnerabilities to contato@gutocarvalho.net.
 

@@ -4,6 +4,76 @@ All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer]
 
 
 
+## 1.0.0 — 2026-12-21
+
+**Breaking.** The settings live only in `rastreia.yaml`, the old `CVE_WATCH_*` names and the TOML
+format are gone (decision 0015). A variable 1.0 no longer reads stops the process at start,
+naming what to use instead, so nothing is silently ignored. Accounts, sessions, API tokens and
+data are untouched.
+
+### Breaking
+- **The panel's settings come only from the `panel:` section** of the file `RASTREIA_CONFIG`
+  names (else `rastreia.yaml`), for `serve` and the `user` and `token` commands; a key the file
+  leaves out takes its default, never a variable. The environment keeps `RASTREIA_LISTEN`,
+  `RASTREIA_DATA`, `RASTREIA_DB`, `RASTREIA_CONFIG`, the secrets (`RASTREIA_SECRET`,
+  `RASTREIA_AUTH_KEY`, the worker's `RASTREIA_WORKER_KEY`, and the variables the `*_env` keys
+  name: by default `RASTREIA_NVD_API_KEY`, `RASTREIA_GITHUB_TOKEN`, `RASTREIA_CLIENT_SECRET`) and
+  `RASTREIA_INSTANCE_NAME`.
+- **Every command except `-healthcheck` refuses to start (exit 2)** while one of these is set:
+  a setting's variable (`RASTREIA_BASE_URL`, `RASTREIA_LANG`, `RASTREIA_FAMILY`, `RASTREIA_TZ`,
+  `RASTREIA_TRUSTED_PROXIES`, `RASTREIA_AUTH`, `RASTREIA_AUTH_CONFIG`, `RASTREIA_SESSION_TTL`,
+  `RASTREIA_SESSIONS_FILE`, `RASTREIA_GLOBAL_ADMINS`, `RASTREIA_ROLES`, `RASTREIA_CLIENT_ID`,
+  `RASTREIA_OIDC_*`, `RASTREIA_INSTANCE`, `RASTREIA_USERS_FILE`, `RASTREIA_TOTP_LEVEL`): "set
+  `panel.<key>` in rastreia.yaml"; or one of the `CVE_WATCH_*` names rastreia read up to 0.25:
+  "rename it to `RASTREIA_<same suffix>`" (or the key, for a setting). Every one is listed at
+  once, never with its value; an old name is refused even next to its new one. Names your
+  configuration chose are not touched (`client_id_env: CVE_WATCH_LOGIN_CLIENT_ID` in a providers
+  file, `token_env: CVEWATCH_MASTODON_TOKEN`); a `*_env` key naming one of the old names is
+  refused when the file loads.
+- **TOML is no longer read.** A `.toml` file fails at once with how to convert it; `rastreia config
+  import`, `config.example.toml` and the BurntSushi/toml dependency are removed. `-c` defaults to
+  `RASTREIA_CONFIG`, else `rastreia.yaml` (was `config.toml`).
+
+### Changed
+- The examples name the worker's secrets `RASTREIA_MASTODON_TOKEN`, `RASTREIA_MATTERMOST_WEBHOOK`,
+  `RASTREIA_SMTP_PASSWORD` and `RASTREIA_HEARTBEAT_URL` (were `CVEWATCH_*`). Only the examples:
+  your file's `*_env` values keep working as they are.
+- `/api/v1/config`'s `format` is always `yaml`.
+
+### Kept (pinned by `TestProductionIdentity`)
+- The API token prefix `cve-watch_` (every issued token keeps working), the cookies
+  `__Host-rastreia*` and `cve-watch-lang`, `users.json`, `tokens.json`, `sessions.json`, the
+  default SQLite file `cve-watch.db`, the database and its tables, the TOTP sealing key (from
+  `RASTREIA_AUTH_KEY`), the notifiers' idempotency keys `cve-watch-*`.
+
+### Upgrading
+
+From 0.25 with the settings already in `panel:` (production since 2026-12-21), nothing must change;
+check first, names only:
+
+```sh
+cut -d= -f1 /etc/cve-watch/*.env | grep -E '^CVE_WATCH_|^RASTREIA_(BASE_URL|LANG|FAMILY|TZ|TRUSTED_PROXIES|AUTH|AUTH_CONFIG|SESSION_TTL|SESSIONS_FILE|GLOBAL_ADMINS|ROLES|CLIENT_ID|OIDC_.*|INSTANCE|USERS_FILE|TOTP_LEVEL)$'
+```
+
+The only lines it may print are `CVE_WATCH_LOGIN_CLIENT_ID` and `CVE_WATCH_LOGIN_CLIENT_SECRET`,
+names `auth.yaml` chose: they keep working. Rename them, if you want, together with its
+`client_id_env`/`client_secret_env` (to `RASTREIA_LOGIN_CLIENT_ID`/`RASTREIA_LOGIN_CLIENT_SECRET`;
+the provider ids `local` and `vigia` must stay).
+
+From an older setup:
+
+1. Every `CVE_WATCH_<X>` your environment sets: a place or a secret (`DB`, `DATA`, `LISTEN`,
+   `SECRET`, `AUTH_KEY`, `WORKER_KEY`, `INSTANCE_NAME`, `NVD_API_KEY`, `GITHUB_TOKEN`,
+   `CLIENT_SECRET`) becomes `RASTREIA_<X>`; a setting goes to its key in `panel:` (README >
+   Settings has the table).
+2. Every setting still set as a `RASTREIA_*` variable moves to its key in `panel:`.
+3. A `config.toml`: convert it once with a 0.25 image, `rastreia config import config.toml >
+   rastreia.yaml`, and point `-c`/`RASTREIA_CONFIG` at the `.yaml`.
+4. A start that still finds one prints, for example:
+   `CVE_WATCH_DB is no longer read: rename it to RASTREIA_DB` or
+   `RASTREIA_LANG is no longer read: set panel.lang in rastreia.yaml`.
+
+
 ## 0.25.0 — 2026-12-21
 
 **Nothing to change to upgrade: today's variables keep working.** The panel can now take its

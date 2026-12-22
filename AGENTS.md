@@ -2,15 +2,17 @@
 
 One Go binary with two jobs. The **checker** (`rastreia -c rastreia.yaml`, run by the worker) reads NVD,
 CISA KEV, GitHub security advisories and, optionally, the Debian security tracker, keeps only
-critical findings (CVSS 9+ or in KEV) for the products in the config file (`rastreia.yaml`; TOML still read in 0.x, deprecated, decisions 0010 and 0014), sends each one once to
+critical findings (CVSS 9+ or in KEV) for the products in the config file (`rastreia.yaml`, YAML only since 1.0; decisions 0010, 0015), sends each one once to
 Mastodon, Mattermost, Slack, ntfy and/or e-mail, and stores everything in PostgreSQL (SQLite for
 tests and development; decision 0009). The **panel**
 (`rastreia serve`) shows what is stored, read-only; its settings are the `panel:` section of the
-same `rastreia.yaml` (`RASTREIA_CONFIG`, decision 0014) over the `RASTREIA_*` variables. The [README](README.md) documents
+same `rastreia.yaml` (`RASTREIA_CONFIG`, else `rastreia.yaml`; decisions 0014, 0015), and only
+there: the environment holds places and secrets. The [README](README.md) documents
 configuration, secrets and scheduling. It follows open/base/go-app-template.
 
 The Python version (cve-watch until 0.2) no longer runs anywhere and left the repository in
-0.24.2; the checker keeps its command line, `config.toml` and the one-time `state.json` import.
+0.24.2; the checker keeps its command line and the one-time `state.json` import (its
+`config.toml` is `rastreia.yaml` since 1.0).
 
 Before a merge request, run `scripts/pre-pr.sh` (the pipeline's gates, locally, in Docker) and follow
 [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -26,11 +28,12 @@ go test -p 1 ./...          # what CI runs (no -race: CI builds with CGO_ENABLED
 GOWEB_TEST_POSTGRES='postgres://postgres@127.0.0.1:55461/postgres?sslmode=disable' GOWEB_TEST_BACKEND=postgres go test -p 1 ./...
 go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 && "$(go env GOPATH)/bin/govulncheck" ./...
 scripts/pre-pr.sh           # every CI gate, locally (Docker only); --quick while iterating
-go run . -c config.toml --dry-run --since 30d      # real sources, sends nothing, writes nothing
-go run . config check config.example.yaml          # validate a config file (YAML or TOML), panel section included
-# the panel on :8080 with a local account (see rastreia.env.example; or RASTREIA_CONFIG=rastreia.yaml):
-RASTREIA_AUTH=local RASTREIA_BASE_URL=http://127.0.0.1:8080 RASTREIA_SECRET=... RASTREIA_AUTH_KEY=... go run . user add ana viewer
-RASTREIA_AUTH=local RASTREIA_BASE_URL=http://127.0.0.1:8080 RASTREIA_SECRET=... RASTREIA_AUTH_KEY=... go run . serve
+go run . -c rastreia.yaml --dry-run --since 30d    # real sources, sends nothing, writes nothing
+go run . config check config.example.yaml          # validate a config file, panel section included
+# the panel on :8080 with a local account: rastreia.yaml from config.example.yaml (base_url
+# http://127.0.0.1:8080, no TOTP), the two secrets in the environment (rastreia.env.example)
+RASTREIA_CONFIG=rastreia.yaml RASTREIA_SECRET=... RASTREIA_AUTH_KEY=... go run . user add ana viewer
+RASTREIA_CONFIG=rastreia.yaml RASTREIA_SECRET=... RASTREIA_AUTH_KEY=... go run . serve
 docker build --build-arg BUILD=local -t rastreia:local .
 ```
 
@@ -38,9 +41,9 @@ docker build --build-arg BUILD=local -t rastreia:local .
 
 | Path | What it holds |
 |---|---|
-| `main.go` | command line (checker flags, `serve`, `-healthcheck`), the panel's settings and their checks (`loadConfigFrom`, every `RASTREIA_*`), the HTTP server; the optional parts' hooks (`commands`, `checkerStores`, `workerStarts`, `configReloads`, `checkStarts`) |
-| `config_file.go`, `config.example.yaml` | the panel's `panel:` section of `rastreia.yaml` (decision 0014): `fileKeys` (key ↔ variable, secret, live, shared source key), the parse on top of the worker's, the file over the environment, `*_env` refusals, reload, the panel's last good copy (meta `panel_config_last_good`), the commands' view (`commandGetenv`), the old-names log |
-| `internal/watch/env.go` | `RASTREIA_*` with the old `CVE_WATCH_*` behind (`AppEnv`, `Env`, `AppVars`, `OldNames`): the one getter every process uses |
+| `main.go` | command line (checker flags, `serve`, `-healthcheck`, the start refusal), the panel's settings and their checks (`loadConfigFrom`, each under its old variable's name), the HTTP server; the optional parts' hooks (`commands`, `checkerStores`, `workerStarts`, `configReloads`, `checkStarts`) |
+| `config_file.go`, `config.example.yaml` | the panel's `panel:` section of `rastreia.yaml` (decision 0014): `fileKeys` (key ↔ variable, secret, live, shared source key), the parse on top of the worker's, the file over the environment (`over`: settings only from the file), `retiredEnv` (the variables 1.0 refuses at start), `*_env` refusals, reload, the panel's last good copy (meta `panel_config_last_good`), the commands' view (`commandGetenv`) |
+| `internal/watch/env.go` | the old `CVE_WATCH_*` names rastreia read up to 0.25 (`AppVars`, `OldName`, `OldNames`), for the start refusal and the `*_env` check |
 | `settings.go` | Settings → Schedule: the schedule form (admins), "check now" (editors), worker state, latest jobs |
 | `notifications.go` | Settings → Notifications: channels list, form built from the kind's fields, test/on/off/delete, import, deliveries |
 | `channels_worker.go` | the worker's side: which channels get what, delivery log, test and import jobs, failure notices |
@@ -52,15 +55,15 @@ docker build --build-arg BUILD=local -t rastreia:local .
 | `api_write.go` | the API's writes (decision 0011): products (POST, PUT, DELETE; `products:write`) and "check now" (`checks:write`) behind goweb's `RequireScope`; 409 `managed_by_file` for the file's products |
 | `openapi.yaml` | the API's contract (OpenAPI 3.1), embedded and served at `/api/v1/openapi.json`; `TestAPIContract` holds it against the routes: change both together |
 | `products.go` | the products pages: list, form (validation, CPE search, Test), pause/delete of web products |
-| `server.go` | routes, sign-in (goweb: provider from RASTREIA_AUTH or `panel.sign_in`, events to the log), security headers, panic recovery, the panel and products pages, filters in the query string |
+| `server.go` | routes, sign-in (goweb: provider from `panel.sign_in`, events to the log), security headers, panic recovery, the panel and products pages, filters in the query string |
 | `i18n.go` | every page text in pt and en |
 | `version.go` | version `X.Y.Z-BUILD` from `VERSION` + CI build number; releases from `CHANGELOG.md` |
-| `internal/watch/` | the checker: `config.go` (the config file, YAML or TOML by name, checked at load; `YAML()` for `rastreia config import`), `panel.go` (the `panel:` section's shape, `EnvNames`), `model.go` (`Product`, `Finding`), `sources.go` (NVD, KEV, GHSA; `FetchPending`: CVEs NVD has not analysed yet, panel only), `enrich.go` (NVD details, Debian), `notify.go` (the text of alerts and summaries per channel kind; sending is goweb/notify's), `format.go` (alert text), `run.go` (`Check`, `Why`, heartbeat), `summary.go` (daily summary), `http.go` (the one HTTP helper) |
+| `internal/watch/` | the checker: `config.go` (the config file, YAML only, checked at load; a `.toml` name is refused with how to convert it), `panel.go` (the `panel:` section's shape, `EnvNames`), `model.go` (`Product`, `Finding`), `sources.go` (NVD, KEV, GHSA; `FetchPending`: CVEs NVD has not analysed yet, panel only), `enrich.go` (NVD details, Debian), `notify.go` (the text of alerts and summaries per channel kind; sending is goweb/notify's), `format.go` (alert text), `run.go` (`Check`, `Why`, heartbeat), `summary.go` (daily summary), `http.go` (the one HTTP helper) |
 | `internal/store/` | PostgreSQL or SQLite (goweb's pgkit/sqlitekit, with goweb's jobs, creds and notify tables embedded): both schemas (`rastreia-1` on PostgreSQL), `rdb` (rebinds `?`), `Record` (one transaction per run), the Python `state.json` import, `ImportSQLite` (`rastreia db import`), the `pending` table (CVEs not analysed yet), the panel's queries, web products (`products.go`); `storetest/` picks the test database |
 | `internal/relnotes/` | copy of open/gcn/relnotes (update with its `sync.sh`, never by hand) |
 | `templates/`, `assets/` | pages; `assets/style.css` is a copy from open/base/ui (never edited here), `assets/rastreia.css` is ours |
-| `config.example.yaml` | example products, sources, notifiers and every panel key (`TestConfigFile`); `config.example.toml`: the same without the panel section, in TOML (`TestYAMLMatchesTOML` keeps them equal), until 1.0 |
-| `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb; 0008: read-only API; 0009: PostgreSQL; 0010: YAML config, reloaded; 0011: write API; 0012: report to central; 0013: migration order (the rest superseded); 0014: panel in rastreia.yaml, RASTREIA_*, TOML deprecated) |
+| `config.example.yaml` | example products, sources, notifiers and every panel key (`TestConfigFile`, `TestExampleYAML`) |
+| `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb; 0008: read-only API; 0009: PostgreSQL; 0010: YAML config, reloaded; 0011: write API; 0012: report to central; 0013: migration order (the rest superseded); 0014: panel in rastreia.yaml; 0015: 1.0, settings only in the file, no CVE_WATCH_* names, no TOML) |
 | `docker-compose.yml`, `.env.example`, `rastreia.env.example`, `worker.env.example`, `contrib/initdb/` | the install (README > Install): PostgreSQL with its first-boot role and database, the panel, the worker; `.env` is compose's, `rastreia.env` the panel's secrets (its settings are in `config/rastreia.yaml`), `worker.env` the worker's (secrets the panel never gets). Tested from a clean copy: change them together with the README |
 
 The schedule, job queue, sealed secrets, credentials store and notification transports are
@@ -117,29 +120,33 @@ the requests the notifiers send: it must not change unless the message is meant 
 17. **Both databases** (0009): SQL written once with `?`; what one database lacks is bridged in the
     schema or behind `IsPostgres`, with a test that runs on both (`storetest.Target`). Upserts
     name the target table's columns. A released PostgreSQL migration is never edited.
-18. **Config is YAML first** (the go-app-template's rule 2; 0010, 0014). One `rastreia.yaml`
-    for the worker and, in its `panel:` section, the panel. The file is reloaded, never trusted
-    blindly: the worker takes a changed file between jobs only if it loads, the panel every 30 s
-    only if it passes the worker's checks and its own with the environment; a refused file keeps
-    the one in force, across restarts (each its own last good copy: `TestReload`). Each panel key
-    stands for one `RASTREIA_*` variable and goes through `loadConfigFrom`, which never reads the
-    environment itself; the file wins, the variables fill the rest in 0.x (`TestFileOverEnv`),
-    and nothing changes without `RASTREIA_CONFIG` (`TestProductionIdentity`). Only `lang` is
-    live; the rest logs "restart to apply". Secrets only as `*_env` names, refused when they
-    point at another rastreia variable, the central's token or another key's secret
-    (`TestEnvAliasRefused`); errors name the key, never the value. Every variable is read through
-    `watch.AppEnv`: `RASTREIA_X`, else the old `CVE_WATCH_X` until 1.0 (`TestOldNames`); never
-    `os.Getenv` for one of ours. A new panel setting: a `fileKeys` entry, a `watch.Panel` field,
-    `config.example.yaml` (`TestConfigFile`), README > Settings. YAML and TOML decode into the
-    same `Config` and go through the same checks; TOML is deprecated and goes in 1.0.
+18. **Config is YAML first** (the go-app-template's rule 2; 0010, 0014, 0015). One `rastreia.yaml`
+    for the worker and, in its `panel:` section, the panel; YAML only (a `.toml` name is refused
+    with how to convert it, `TestTOMLRefused`). The file is reloaded, never trusted blindly: the
+    worker takes a changed file between jobs only if it loads, the panel every 30 s only if it
+    passes the worker's checks and its own with the environment; a refused file keeps the one in
+    force, across restarts (each its own last good copy: `TestReload`). **Settings come only from
+    the file**: each panel key goes through `loadConfigFrom` under its old variable's name, and
+    `fileSettings.over` answers a setting from the file or not at all, never from the
+    environment (`TestSettingsOnlyFromFile`). The environment holds only places and secrets
+    (`RASTREIA_LISTEN`, `_DATA`, `_DB`, `_CONFIG`, `_SECRET`, `_AUTH_KEY`, `_WORKER_KEY`,
+    `_INSTANCE_NAME`) and the variables the `*_env` keys name. A setting's variable or an old
+    `CVE_WATCH_*` name set at start stops the process, naming each with what to use, never a
+    value (`retiredEnv`, `TestRetiredEnv`); names a configuration chose are never refused. Only
+    `lang` is live; the rest logs "restart to apply". Secrets only as `*_env` names, refused when
+    they point at another rastreia variable, an old name, the central's token or another key's
+    secret (`TestEnvAliasRefused`); errors name the key, never the value. A new panel setting: a
+    `fileKeys` entry, a `watch.Panel` field, `config.example.yaml` (`TestConfigFile`), README >
+    Settings. **Identities never follow a rename** (`TestProductionIdentity`, keep it as it is):
+    the token prefix `cve-watch_`, the cookies, `users.json`/`tokens.json`/`sessions.json`,
+    `cve-watch.db`, the tables, the TOTP sealing key and goweb's prefix `RASTREIA`.
 19. **Reporting to vigia stays in the `report.go` files** (the go-app-template's rule 12; decision
     0012): `report.go`, `internal/store/report.go` and `internal/watch/report.go`, each plugged in
     from its `init` through the hooks in `main.go`, `internal/store/store.go` and
     `internal/watch/config.go`; nothing else calls them. Off without `vigia_central`; the token
     variable must start with `VIGIA_CENTRAL_`. **To remove it**: delete the three `report.go`
     files and their `report_test.go`, the lines marked `remove this line with report.go` and the
-    commented `vigia_central` keys in `config.example.yaml`, `config.example.toml` and
-    `worker.env.example` (`TestBuildsWithoutReport` does exactly that, then vets, builds and runs the app without
+    commented `vigia_central` keys in `config.example.yaml` and `worker.env.example` (`TestBuildsWithoutReport` does exactly that, then vets, builds and runs the app without
     goweb/report).
 
 ## Releasing

@@ -1,6 +1,6 @@
 # 0014. The panel reads rastreia.yaml; RASTREIA_* with the old names until 1.0
 
-- Status: Accepted
+- Status: Accepted; superseded in part by [0015](0015-one-file-no-old-names.md) (the variables, the old names and TOML, kept for 0.x here, are gone in 1.0)
 - Date: 2026-12-21
 - Supersedes: [0013](0013-panel-env-and-migration-order.md) (its first two points; the migration
   order stays as 0013 says)
