@@ -18,7 +18,7 @@ type Panel struct {
 
 // PanelSignIn is goweb's sign-in, one key per variable auth.FromEnv reads (centraliza's
 // sign_in section, the same shape). providers_file is goweb's own YAML file of providers
-// (RASTREIA_AUTH_CONFIG); it is not inlined here.
+// (panel.sign_in.providers_file); it is not inlined here.
 type PanelSignIn struct {
 	Type            *string  `yaml:"type,omitempty"`
 	ProvidersFile   *string  `yaml:"providers_file,omitempty"`

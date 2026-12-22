@@ -39,9 +39,13 @@ the wrong database), which is worse than not starting.
 - **Identities stay**: the API token prefix `cve-watch_`, the cookies `__Host-rastreia*` and
   `cve-watch-lang`, `users.json`/`tokens.json`/`sessions.json`, the default `cve-watch.db`, the
   database and its tables, the notifiers' idempotency keys `cve-watch-*`, the TOTP sealing key
-  (sha256 of `RASTREIA_AUTH_KEY`) and goweb's prefix `RASTREIA` (`TestProductionIdentity`
-  compares with 0.24.3's `auth.FromEnv("CVE_WATCH")` and pins literals). Renaming any of them is
-  its own decision, with a migration.
+  (sha256 of `RASTREIA_AUTH_KEY`) and goweb's prefix `RASTREIA`. `TestProductionIdentity`
+  compares the sign-in with 0.24.3's `auth.FromEnv("CVE_WATCH")` and pins literals;
+  `TestDefaultDatabaseName`, `TestStoreNames` and the notifier golden file pin the rest.
+  Renaming any of them is its own decision, with a migration.
+- `RASTREIA_INSTANCE_NAME` stays a worker variable for now (a follow-up makes it a key);
+  `TestOnlySettingsAndPlacesAsked` keeps every other name the panel reads either a key or a
+  place or secret.
 
 ## Consequences
 

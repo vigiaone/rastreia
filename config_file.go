@@ -327,13 +327,17 @@ var (
 // required"), without the value. A secret's variable keeps its name unless the file names
 // another one.
 func fileError(err error, f fileSettings) error {
-	msg := varName.ReplaceAllStringFunc(err.Error(), func(v string) string {
+	return errors.New(quotedValue.ReplaceAllString(keyWords(err.Error(), f), "a value"))
+}
+
+// keyWords names the file's keys instead of the variables they once were, in a message.
+func keyWords(msg string, f fileSettings) string {
+	return varName.ReplaceAllStringFunc(msg, func(v string) string {
 		if k, ok := keyOf(v); ok && (!k.secret || f.has(v)) {
 			return k.key
 		}
 		return v
 	})
-	return errors.New(quotedValue.ReplaceAllString(msg, "a value"))
 }
 
 // panelLastGood is the panel's own last good copy, in the meta table: the worker keeps its

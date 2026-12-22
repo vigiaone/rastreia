@@ -137,9 +137,12 @@ the requests the notifiers send: it must not change unless the message is meant 
     they point at another rastreia variable, an old name, the central's token or another key's
     secret (`TestEnvAliasRefused`); errors name the key, never the value. A new panel setting: a
     `fileKeys` entry, a `watch.Panel` field, `config.example.yaml` (`TestConfigFile`), README >
-    Settings. **Identities never follow a rename** (`TestProductionIdentity`, keep it as it is):
-    the token prefix `cve-watch_`, the cookies, `users.json`/`tokens.json`/`sessions.json`,
-    `cve-watch.db`, the tables, the TOTP sealing key and goweb's prefix `RASTREIA`.
+    Settings; a name the panel reads that is neither a key nor a place or secret fails
+    `TestOnlySettingsAndPlacesAsked`. **Identities never follow a rename**: the token prefix
+    `cve-watch_`, the cookies, `users.json`/`tokens.json`/`sessions.json`, the provider ids,
+    the TOTP sealing key and goweb's prefix `RASTREIA` (`TestProductionIdentity`, keep it as it
+    is), `cve-watch.db` (`TestDefaultDatabaseName`), the tables and `rastreia-1`
+    (`TestStoreNames`), the notify keys (the golden file).
 19. **Reporting to vigia stays in the `report.go` files** (the go-app-template's rule 12; decision
     0012): `report.go`, `internal/store/report.go` and `internal/watch/report.go`, each plugged in
     from its `init` through the hooks in `main.go`, `internal/store/store.go` and

@@ -73,7 +73,7 @@ type config struct {
 	db     string         // the database the checker writes: a postgres:// DSN or a SQLite file
 	data   string         // where local accounts live (RASTREIA_DATA, default: the database's directory)
 	tz     *time.Location // dates on the pages, and where "today" starts
-	auth   auth.Config    // sign-in, from RASTREIA_AUTH and friends (open/base/goweb)
+	auth   auth.Config    // sign-in, from panel.sign_in (open/base/goweb)
 	keys   watch.Keys     // optional API keys for the products page's "Test" (RASTREIA_NVD_API_KEY, RASTREIA_GITHUB_TOKEN)
 	tokens *auth.Tokens   // the API's tokens, <data>/tokens.json (rastreia token ...)
 }
@@ -189,8 +189,8 @@ func (s *sinceFlag) Set(v string) error {
 
 func main() {
 	watch.Version = version
-	if len(os.Args) > 1 && os.Args[1] != "-healthcheck" && os.Args[1] != "--healthcheck" {
-		// a variable 1.0 no longer reads stops every command, never silently ignored
+	// a variable 1.0 no longer reads stops every command, never silently ignored
+	if checksEnv(os.Args[1:]) {
 		if err := retiredEnv(os.Environ()); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
@@ -223,6 +223,13 @@ func main() {
 	os.Exit(check(os.Args[1:], os.Stdout, os.Stderr))
 }
 
+// checksEnv: every command refuses the retired variables (retiredEnv) but the container's
+// healthcheck, which only probes the server (one that started passed the check). A bare
+// `rastreia` (a checker run on $RASTREIA_CONFIG) is checked too.
+func checksEnv(args []string) bool {
+	return len(args) == 0 || (args[0] != "-healthcheck" && args[0] != "--healthcheck")
+}
+
 // users manages the panel's local accounts (panel.sign_in.type local, or a local provider in
 // panel.sign_in.providers_file), with the panel's settings from rastreia.yaml:
 // rastreia user add ana editor | passwd | level | disable | enable | totp-reset | delete | list
@@ -234,7 +241,7 @@ func users(args []string) int {
 		err = userCLI(args, get, os.Stdin, os.Stdout)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, keyWords(err.Error(), fileSettings{})) // in the file's words
 		return 1
 	}
 	return 0
@@ -339,7 +346,7 @@ func tokens(args []string) int {
 		err = auth.RunTokenCLI(t, args, os.Stdout)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, keyWords(err.Error(), fileSettings{})) // in the file's words
 		return 1
 	}
 	return 0

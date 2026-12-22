@@ -35,16 +35,22 @@ data are untouched.
   `RASTREIA_CONFIG`, else `rastreia.yaml` (was `config.toml`).
 
 ### Changed
+- `rastreia user` and `rastreia token` errors name the file's keys (`panel.sign_in.local.totp_level`), as `serve` does.
 - The examples name the worker's secrets `RASTREIA_MASTODON_TOKEN`, `RASTREIA_MATTERMOST_WEBHOOK`,
   `RASTREIA_SMTP_PASSWORD` and `RASTREIA_HEARTBEAT_URL` (were `CVEWATCH_*`). Only the examples:
   your file's `*_env` values keep working as they are.
 - `/api/v1/config`'s `format` is always `yaml`.
 
-### Kept (pinned by `TestProductionIdentity`)
+### Kept
 - The API token prefix `cve-watch_` (every issued token keeps working), the cookies
   `__Host-rastreia*` and `cve-watch-lang`, `users.json`, `tokens.json`, `sessions.json`, the
-  default SQLite file `cve-watch.db`, the database and its tables, the TOTP sealing key (from
-  `RASTREIA_AUTH_KEY`), the notifiers' idempotency keys `cve-watch-*`.
+  provider ids and the TOTP sealing key (from `RASTREIA_AUTH_KEY`): `TestProductionIdentity`,
+  against 0.24.3's own sign-in. The default SQLite file `cve-watch.db`
+  (`TestDefaultDatabaseName`), the tables and the PostgreSQL migration `rastreia-1`
+  (`TestStoreNames`, both databases), the notifiers' idempotency keys `cve-watch-*`
+  (`testdata/notifier-requests.golden`).
+- `RASTREIA_INSTANCE_NAME` (the worker's name on the central platform) stays a variable for
+  now; it becomes a key in a later release.
 
 ### Upgrading
 
@@ -55,7 +61,14 @@ check first, names only:
 cut -d= -f1 /etc/cve-watch/*.env | grep -E '^CVE_WATCH_|^RASTREIA_(BASE_URL|LANG|FAMILY|TZ|TRUSTED_PROXIES|AUTH|AUTH_CONFIG|SESSION_TTL|SESSIONS_FILE|GLOBAL_ADMINS|ROLES|CLIENT_ID|OIDC_.*|INSTANCE|USERS_FILE|TOTP_LEVEL)$'
 ```
 
-The only lines it may print are `CVE_WATCH_LOGIN_CLIENT_ID` and `CVE_WATCH_LOGIN_CLIENT_SECRET`,
+and that no `*_env` key in the file names an old variable (1.0 refuses that file, and the last
+good copy 0.25 kept is the same body; this must print nothing):
+
+```sh
+grep -nE '_env: *"?CVE_WATCH_' /etc/cve-watch/conf/rastreia.yaml
+```
+
+The first may print only `CVE_WATCH_LOGIN_CLIENT_ID` and `CVE_WATCH_LOGIN_CLIENT_SECRET`,
 names `auth.yaml` chose: they keep working. Rename them, if you want, together with its
 `client_id_env`/`client_secret_env` (to `RASTREIA_LOGIN_CLIENT_ID`/`RASTREIA_LOGIN_CLIENT_SECRET`;
 the provider ids `local` and `vigia` must stay).

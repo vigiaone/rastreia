@@ -191,7 +191,7 @@ type page struct {
 	Local    bool           // local account: link to /account
 	Admin    bool           // local administrator: link to /admin/users
 	CSRF     template.HTML  // hidden field for the sign-out form
-	TZ       *time.Location // dates are shown in the schedule's zone (else RASTREIA_TZ)
+	TZ       *time.Location // dates are shown in the schedule's zone (else panel.timezone)
 	Refresh  int            // seconds; reload the page (while a job runs)
 	APIPage  *apidocs.Page  // /api-docs (goweb apidocs)
 }
@@ -212,7 +212,7 @@ func (s *server) newPage(w http.ResponseWriter, r *http.Request) page {
 	return p
 }
 
-// periods are the panel's windows, in days; 1 means "today" (since midnight in RASTREIA_TZ).
+// periods are the panel's windows, in days; 1 means "today" (since midnight in panel.timezone).
 var periods = []int{1, 7, 30, 182, 365}
 
 // filters is the panel's state, all of it in the query string.

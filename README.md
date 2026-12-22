@@ -451,7 +451,7 @@ JSON 404 (405 for a wrong method).
 | 500 | `internal` | Something failed on the server (the log says what); try again |
 | 503 | `unavailable` | The tokens file can't be read; try again |
 
-Behind a proxy, set `RASTREIA_TRUSTED_PROXIES` so the bad-token limit counts each client, not the
+Behind a proxy, set `panel.trusted_proxies` so the bad-token limit counts each client, not the
 proxy.
 
 ### Examples
