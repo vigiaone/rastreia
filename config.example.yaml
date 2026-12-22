@@ -5,7 +5,7 @@
 
 # Python version state, imported once if present
 state_file: state.json
-# A SQLite file for development. In production set CVE_WATCH_DB=postgres://... (it wins over this,
+# A SQLite file for development. In production set RASTREIA_DB=postgres://... (it wins over this,
 # and keeps the password out of the file).
 database: cve-watch.db
 # look-back window when there is no state yet
@@ -71,6 +71,49 @@ notifiers:
   mattermost:
     enabled: false
     webhook_url_env: CVEWATCH_MATTERMOST_WEBHOOK
+
+# ---------------------------------------------------------------- panel
+# The panel's settings (rastreia serve, and the user and token commands), read when
+# RASTREIA_CONFIG names this file (decision 0014). Each key stands for one RASTREIA_* variable
+# (README > Settings); a key set here wins over its variable, and the environment fills what is
+# left out until 1.0. The worker ignores this section but refuses a mistyped key in it. Only in
+# the environment: RASTREIA_LISTEN, RASTREIA_DATA, RASTREIA_DB, RASTREIA_CONFIG and the secrets
+# RASTREIA_SECRET and RASTREIA_AUTH_KEY (rastreia.env.example). lang changes at once; the rest at
+# the next restart. Change base_url and trusted_proxies to yours.
+panel:
+  base_url: https://rastreia.example.org   # the public address (required)
+  lang: en                                 # pt | en, when the browser asks for neither
+  family: gcn                              # gcn (red) | bolha (yellow), VISUAL.md
+  timezone: UTC                            # dates on the pages and where "today" starts
+  trusted_proxies: [172.16.0.0/12]         # the reverse proxy, so rate limits see the client
+  # the products page's Test, optional: its own variable, or the one the source names (the same
+  # key); unset = no key (NVD slow, GitHub 60 requests an hour)
+  nvd_api_key_env: NVD_API_KEY
+  github_token_env: RASTREIA_GITHUB_TOKEN
+  sign_in:
+    type: local                  # local | mastodon | oidc (one provider; or providers_file)
+    # or goweb's providers file (several providers), instead of type and the per-provider keys:
+    # providers_file: /etc/rastreia/auth.yaml
+    session_ttl: 4h
+    sessions_file: /data/sessions.json
+    global_admins: []
+    # mastodon and oidc only (local ignores them): roles (a bare name is a viewer), the client
+    roles: [Owner=admin, Admin=admin, Moderator=editor]
+    client_id: rastreia-panel
+    client_secret_env: RASTREIA_CLIENT_SECRET
+    oidc:
+      issuer: https://id.example.org
+      scopes: [openid, profile, groups]
+      roles_claim: groups
+      org_roles_claim: urn:example:org_roles
+      roles_org: "1234"
+      end_session: false
+      prompt: select_account
+    mastodon:
+      instance: https://mastodon.example
+    local:
+      users_file: /data/users.json
+      totp_level: admin          # viewer | editor | admin | off
 
 # ---------------------------------------------------------------- products
 # Everything below is just data: add, remove or rename freely.

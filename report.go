@@ -76,7 +76,7 @@ func newReporter(cfg *watch.Config, st *store.Store, getenv func(string) string)
 	if err != nil {
 		return nil, err
 	}
-	name := getenv("CVE_WATCH_INSTANCE_NAME")
+	name := watch.AppEnv(getenv)("RASTREIA_INSTANCE_NAME")
 	if name == "" {
 		name, _ = os.Hostname()
 	}
@@ -92,7 +92,7 @@ func newReporter(cfg *watch.Config, st *store.Store, getenv func(string) string)
 func reportAll(args []string, out, errw io.Writer) int {
 	fs := flag.NewFlagSet("rastreia report-all", flag.ContinueOnError)
 	fs.SetOutput(errw)
-	cfgPath := fs.String("c", "config.toml", "config file")
+	cfgPath := fs.String("c", defaultConfigPath(), "config file ($RASTREIA_CONFIG, else config.toml)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}

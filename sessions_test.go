@@ -124,7 +124,7 @@ func TestUserCLI(t *testing.T) {
 	if out, err := run("list"); err != nil || !strings.Contains(out, "ana") {
 		t.Fatalf("list: %v %q", err, out)
 	}
-	tk, err := apiTokens(dir)
+	tk, err := apiTokens(dir, os.Getenv)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,12 @@ import "gitlab.gutocarvalho.net/open/base/goweb/report"
 
 func init() {
 	configChecks = append(configChecks, func(c *Config) error { return c.Central().Check("vigia_central") })
+	envNameHooks = append(envNameHooks, func(c *Config) map[string]string {
+		if c.VigiaCentral == nil {
+			return nil
+		}
+		return map[string]string{"vigia_central.token_env": c.VigiaCentral.TokenEnv}
+	})
 }
 
 // Central is the vigia_central table: the platform's URL and the variable with the token.

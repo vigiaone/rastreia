@@ -61,7 +61,7 @@ func (s *Store) SetMeta(key, value string) error {
 func (s *Store) Meta(key string) (string, error) { return s.meta(key) }
 
 // ConfigStatus is the config file as the worker last saw it, for the panel and the API (the
-// panel does not read the file). Error never carries a value from the file (confkit hides them).
+// panel reads only its panel: section). Error never carries a value from the file (confkit hides them).
 type ConfigStatus struct {
 	Path         string     `json:"path"`
 	Format       string     `json:"format"` // yaml | toml

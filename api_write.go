@@ -345,7 +345,7 @@ func (s *server) apiCheckNow(w http.ResponseWriter, r *http.Request) {
 	api.JSON(w, http.StatusAccepted, map[string]any{"version": version, "queued": true, "at": api.Time(now)})
 }
 
-// GET /api/v1/config: the config file as the worker last saw it (the panel does not read it).
+// GET /api/v1/config: the config file as the worker last saw it (the panel reads only its panel: section).
 func (s *server) apiConfig(w http.ResponseWriter, _ *http.Request) {
 	cs, ok, err := s.db.GetConfigStatus()
 	if err != nil {

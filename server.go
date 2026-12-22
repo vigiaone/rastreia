@@ -44,6 +44,7 @@ type server struct {
 	tester   tester
 	auth     *auth.Auth
 	tokens   *auth.Tokens // the API's (rastreia token ...)
+	lang     liveString   // the file's lang once it changes (config_file.go)
 	now      func() time.Time
 }
 
@@ -190,7 +191,7 @@ type page struct {
 	Local    bool           // local account: link to /account
 	Admin    bool           // local administrator: link to /admin/users
 	CSRF     template.HTML  // hidden field for the sign-out form
-	TZ       *time.Location // dates are shown in the schedule's zone (else CVE_WATCH_TZ)
+	TZ       *time.Location // dates are shown in the schedule's zone (else RASTREIA_TZ)
 	Refresh  int            // seconds; reload the page (while a job runs)
 	APIPage  *apidocs.Page  // /api-docs (goweb apidocs)
 }
@@ -211,7 +212,7 @@ func (s *server) newPage(w http.ResponseWriter, r *http.Request) page {
 	return p
 }
 
-// periods are the panel's windows, in days; 1 means "today" (since midnight in CVE_WATCH_TZ).
+// periods are the panel's windows, in days; 1 means "today" (since midnight in RASTREIA_TZ).
 var periods = []int{1, 7, 30, 182, 365}
 
 // filters is the panel's state, all of it in the query string.

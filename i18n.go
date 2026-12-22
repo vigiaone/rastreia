@@ -293,7 +293,7 @@ var translations = map[string]map[string]string{
 		"cred_b":                  "fontes",
 		"cred_lede":               "Chaves de API opcionais que deixam as consultas mais rápidas e com limite maior. Sem elas o rastreia funciona, só mais devagar.",
 		"cred_banner":             "O que você digita é cifrado com a chave do worker antes de ser gravado: o painel não consegue ler de volta e esta tela nunca mostra o valor. Para trocar, digite um novo.",
-		"e_no_worker_key":         "O worker ainda não publicou a chave dele (falta CVE_WATCH_WORKER_KEY ou ele não rodou): não dá para salvar credenciais.",
+		"e_no_worker_key":         "O worker ainda não publicou a chave dele (falta RASTREIA_WORKER_KEY ou ele não rodou): não dá para salvar credenciais.",
 		"e_credential":            "Credencial inválida: de 8 a 256 caracteres, sem espaços.",
 		"col_service":             "Serviço",
 		"col_purpose":             "Para quê",
@@ -662,7 +662,7 @@ var translations = map[string]map[string]string{
 		"cred_b":                  "keys",
 		"cred_lede":               "Optional API keys that make the queries faster and lift their limits. Without them rastreia works, only slower.",
 		"cred_banner":             "What you type is sealed with the worker's key before it is stored: the panel cannot read it back and this page never shows it. To change one, type a new one.",
-		"e_no_worker_key":         "The worker has not published its key yet (CVE_WATCH_WORKER_KEY is missing or it has not run): credentials cannot be saved.",
+		"e_no_worker_key":         "The worker has not published its key yet (RASTREIA_WORKER_KEY is missing or it has not run): credentials cannot be saved.",
 		"e_credential":            "Invalid credential: 8 to 256 characters, no spaces.",
 		"col_service":             "Service",
 		"col_purpose":             "What for",
@@ -751,7 +751,7 @@ var translations = map[string]map[string]string{
 }
 
 // language picks pt or en: ?lang= (remembered in a cookie), then the cookie, then
-// the browser's Accept-Language, then CVE_WATCH_LANG.
+// the browser's Accept-Language, then RASTREIA_LANG (or the file's panel.lang).
 func (s *server) language(w http.ResponseWriter, r *http.Request) string {
 	if l := r.URL.Query().Get("lang"); translations[l] != nil {
 		http.SetCookie(w, &http.Cookie{Name: langCookie, Value: l, Path: "/", MaxAge: 365 * 24 * 3600,
@@ -767,5 +767,5 @@ func (s *server) language(w http.ResponseWriter, r *http.Request) string {
 			return base
 		}
 	}
-	return s.cfg.lang
+	return s.liveLang()
 }

@@ -1,10 +1,13 @@
 package watch
 
 import (
+	"bytes"
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -82,5 +85,39 @@ func TestYAMLLeavesTheDSNOut(t *testing.T) {
 	b, _ := c.YAML()
 	if strings.Contains(string(b), pass) || strings.Contains(string(b), "postgres://") {
 		t.Fatalf("DSN in the output:\n%s", b)
+	}
+}
+
+// TOML is still read in 0.x, with one deprecation line per process (decision 0014); the panel
+// section is YAML only, and RASTREIA_DB wins over the file like CVE_WATCH_DB.
+func TestTOMLDeprecated(t *testing.T) {
+	t.Setenv("CVE_WATCH_DB", "")
+	t.Setenv("RASTREIA_DB", "")
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	tomlOnce = sync.Once{}
+	doc := "[[products]]\nname = \"nginx\"\ncpes = [\"cpe:2.3:a:f5:nginx\"]\n"
+	for range 2 {
+		if _, err := ParseConfig("config.toml", []byte(doc)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if strings.Count(buf.String(), "deprecated since 0.25") != 1 {
+		t.Fatalf("log: %q", buf.String())
+	}
+	if _, err := ParseConfig("config.toml", []byte(doc+"[panel]\nlang = \"pt\"\n")); err == nil {
+		t.Fatal("a panel section in TOML was accepted")
+	}
+	for _, k := range []string{"CVE_WATCH_DB", "RASTREIA_DB"} {
+		t.Setenv(k, "/tmp/"+k+".db")
+	}
+	c, err := ParseConfig("config.toml", []byte(doc))
+	if err != nil || c.Database != "/tmp/RASTREIA_DB.db" {
+		t.Fatalf("database %v %v", c, err)
+	}
+	t.Setenv("RASTREIA_DB", "")
+	if c, _ := ParseConfig("config.toml", []byte(doc)); c.Database != "/tmp/CVE_WATCH_DB.db" {
+		t.Fatalf("old name: %s", c.Database)
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"os"
 	"slices"
 	"time"
 
@@ -41,14 +40,14 @@ type worker struct {
 func runWorker(args []string, errw io.Writer) int {
 	fs := flag.NewFlagSet("rastreia worker", flag.ContinueOnError)
 	fs.SetOutput(errw)
-	cfgPath := fs.String("c", "config.toml", "config file")
+	cfgPath := fs.String("c", defaultConfigPath(), "config file ($RASTREIA_CONFIG, else config.toml)")
 	once := fs.Bool("once", false, "one tick and exit (tests, debugging)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	path := *cfgPath
 	parse := func(b []byte) (*watch.Config, error) { return watch.ParseConfig(path, b) }
-	// With CVE_WATCH_DB set (production) the database is known before the file is read, so the
+	// With RASTREIA_DB (or CVE_WATCH_DB) set (production) the database is known before the file is read, so the
 	// last good file kept there covers a restart on a broken one. Without it the database
 	// comes from the file, which must load.
 	var (
@@ -56,7 +55,7 @@ func runWorker(args []string, errw io.Writer) int {
 		err error
 	)
 	opt := confkit.Options{}
-	if target := os.Getenv("CVE_WATCH_DB"); target != "" {
+	if target := watch.Env("RASTREIA_DB"); target != "" {
 		if st, err = store.Open(target, false); err != nil {
 			fmt.Fprintln(errw, err)
 			return 1
@@ -92,13 +91,13 @@ func runWorker(args []string, errw io.Writer) int {
 	}
 	w := &worker{cfg: cfg, conf: conf, st: st, now: time.Now, log: errw}
 	w.syncConfig()
-	if k := os.Getenv("CVE_WATCH_WORKER_KEY"); k != "" {
+	if k := watch.Env("RASTREIA_WORKER_KEY"); k != "" {
 		if w.key, err = seal.ParsePrivate(k); err != nil {
-			fmt.Fprintln(errw, "CVE_WATCH_WORKER_KEY:", err)
+			fmt.Fprintln(errw, "RASTREIA_WORKER_KEY:", err)
 			return 2
 		}
 	} else {
-		log.Printf("CVE_WATCH_WORKER_KEY is not set: credentials cannot be saved on the panel (the *_env ones are used)")
+		log.Printf("RASTREIA_WORKER_KEY is not set: credentials cannot be saved on the panel (the *_env ones are used)")
 	}
 	var starts []func()
 	for _, h := range workerStarts { // optional parts (report.go)
@@ -195,7 +194,7 @@ func (w *worker) syncConfig() {
 }
 
 // publishConfig tells the panel and the API how the config file stands (each tick, like the
-// worker's heartbeat; the panel does not read the file).
+// worker's heartbeat; the panel reads only its own panel: section of the file).
 func (w *worker) publishConfig() {
 	if w.conf == nil {
 		return
@@ -308,7 +307,7 @@ func (w *worker) testCredential(service string, out io.Writer) int {
 		return 1
 	}
 	if w.key == nil {
-		fmt.Fprintln(out, "the worker has no key (CVE_WATCH_WORKER_KEY)")
+		fmt.Fprintln(out, "the worker has no key (RASTREIA_WORKER_KEY)")
 		return 1
 	}
 	sealed, err := w.st.SealedCredentials()

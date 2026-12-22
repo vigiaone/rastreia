@@ -155,7 +155,7 @@ func (w *worker) buildChannel(c store.Channel) (watch.Notifier, error) {
 	}
 	for k, sealed := range c.Sealed {
 		if w.key == nil {
-			return nil, fmt.Errorf("the worker has no key (CVE_WATCH_WORKER_KEY) to open its secrets")
+			return nil, fmt.Errorf("the worker has no key (RASTREIA_WORKER_KEY) to open its secrets")
 		}
 		// bound to this kind, field and destination: a secret moved elsewhere does not open
 		v, err := w.key.OpenBound(sealed, kind.Binding(k, c.Settings))
@@ -202,7 +202,7 @@ func (w *worker) testChannel(payload, by string, out io.Writer) int {
 // when no channel exists yet.
 func (w *worker) importChannels(by string, out io.Writer) int {
 	if w.key == nil {
-		fmt.Fprintln(out, "the worker has no key (CVE_WATCH_WORKER_KEY): secrets cannot be sealed")
+		fmt.Fprintln(out, "the worker has no key (RASTREIA_WORKER_KEY): secrets cannot be sealed")
 		return 1
 	}
 	chans, err := w.st.Channels()

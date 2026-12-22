@@ -43,7 +43,7 @@ func (s *server) schedule() (watch.Schedule, bool) {
 	return watch.DefaultSchedule(&watch.Config{DailySummary: map[string]string{"timezone": s.cfg.tz.String()}}), false
 }
 
-// loc is where dates on the pages are shown: the schedule's zone, else CVE_WATCH_TZ.
+// loc is where dates on the pages are shown: the schedule's zone, else RASTREIA_TZ.
 func (s *server) loc() *time.Location {
 	if sc, ok, err := s.sched.Schedule(); err == nil && ok {
 		return sc.Loc()

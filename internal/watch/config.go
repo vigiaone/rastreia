@@ -3,10 +3,12 @@ package watch
 import (
 	"bytes"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/BurntSushi/toml"
 	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
@@ -81,11 +83,12 @@ func (t Table) Secret(key string) (string, error) {
 	return "", fmt.Errorf("missing secret: set $%s", env)
 }
 
-// Config is the configuration file: rastreia.yaml (decision 0010), or config.toml until every
-// install has moved. Secrets are never in it: *_env keys name environment variables.
+// Config is the configuration file: rastreia.yaml (decision 0010), or config.toml, deprecated
+// since 0.25 and gone in 1.0 (decision 0014). Secrets are never in it: *_env keys name
+// environment variables.
 type Config struct {
 	StateFile    string            `toml:"state_file" yaml:"state_file,omitempty"` // the Python version's state, imported once
-	Database     string            `toml:"database" yaml:"database,omitempty"`     // CVE_WATCH_DB wins (a DSN has a password)
+	Database     string            `toml:"database" yaml:"database,omitempty"`     // RASTREIA_DB wins (a DSN has a password)
 	FirstRunDays int               `toml:"first_run_days" yaml:"first_run_days,omitempty"`
 	Heartbeat    Table             `toml:"heartbeat" yaml:"heartbeat,omitempty"`
 	DailySummary map[string]string `toml:"daily_summary" yaml:"daily_summary,omitempty"`
@@ -97,6 +100,9 @@ type Config struct {
 	// 0012); the token only by the name of its variable, which starts with VIGIA_CENTRAL_.
 	// Its type and check are in report.go.
 	VigiaCentral *Central `toml:"vigia_central" yaml:"vigia_central,omitempty"` // remove this line with report.go
+	// Panel is the panel's section (decision 0014), YAML only; the worker checks its shape and
+	// never uses it. Not part of the TOML format, nor of what `config import` writes.
+	Panel *Panel `toml:"-" yaml:"panel,omitempty" json:"-"`
 }
 
 // configChecks are the optional parts' checks (report.go: vigia_central), after the products
@@ -131,8 +137,15 @@ func ParseConfig(name string, data []byte) (*Config, error) {
 		}
 		return c.check(name)
 	}
+	tomlOnce.Do(func() {
+		log.Printf("config: %s is TOML, deprecated since 0.25 and no longer read from 1.0: convert it once with `rastreia config import %s > rastreia.yaml` (decision 0014)", name, name)
+	})
 	return parseTOML(name, data)
 }
+
+// tomlOnce says the TOML deprecation once per process (the worker parses the file every time
+// it changes).
+var tomlOnce sync.Once
 
 func parseTOML(path string, data []byte) (*Config, error) {
 	var c Config
@@ -158,9 +171,9 @@ func parseTOML(path string, data []byte) (*Config, error) {
 
 // check fills the defaults and validates what both formats share.
 func (c *Config) check(path string) (*Config, error) {
-	// CVE_WATCH_DB wins over the file: a PostgreSQL DSN carries a password, and secrets never
-	// go in the config file (rule 1). The web server reads the same variable.
-	if v := os.Getenv("CVE_WATCH_DB"); v != "" {
+	// RASTREIA_DB (or CVE_WATCH_DB) wins over the file: a PostgreSQL DSN carries a password,
+	// and secrets never go in the config file (rule 1). The web server reads the same variable.
+	if v := Env("RASTREIA_DB"); v != "" {
 		c.Database = v
 	}
 	if c.Database == "" {
@@ -223,6 +236,19 @@ func (c *Config) check(path string) (*Config, error) {
 			}
 		}
 	}
+	if p := c.Panel; p != nil { // the panel's *_env keys are names too (decision 0014)
+		names := map[string]*string{"panel.nvd_api_key_env": p.NVDAPIKeyEnv, "panel.github_token_env": p.GitHubTokenEnv}
+		if p.SignIn != nil {
+			names["panel.sign_in.client_secret_env"] = p.SignIn.ClientSecretEnv
+		}
+		for where, v := range names {
+			if v != nil {
+				if err := confkit.CheckEnvName(where, *v); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
 	return c, nil
 }
 
@@ -231,11 +257,11 @@ func (c *Config) check(path string) (*Config, error) {
 func (c *Config) YAML() ([]byte, error) {
 	var buf bytes.Buffer
 	buf.WriteString("# rastreia configuration (decision 0010). Secrets are never here: settings ending in _env\n")
-	buf.WriteString("# hold the NAME of an environment variable. CVE_WATCH_DB wins over database.\n")
+	buf.WriteString("# hold the NAME of an environment variable. RASTREIA_DB wins over database.\n")
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
 	out := *c
-	if os.Getenv("CVE_WATCH_DB") == c.Database {
+	if Env("RASTREIA_DB") == c.Database {
 		out.Database = "" // came from the environment (maybe a DSN with a password): never into the file
 	}
 	if err := enc.Encode(&out); err != nil {

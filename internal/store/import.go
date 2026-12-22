@@ -19,7 +19,7 @@ import (
 // past the copied ids. It writes one line per table: rows read and rows now in PostgreSQL.
 func (s *Store) ImportSQLite(src string, out io.Writer) error {
 	if !s.IsPostgres() {
-		return errors.New("the target must be PostgreSQL (CVE_WATCH_DB=postgres://...)")
+		return errors.New("the target must be PostgreSQL (RASTREIA_DB=postgres://...)")
 	}
 	from, err := sqlitekit.Open(src, true)
 	if err != nil {

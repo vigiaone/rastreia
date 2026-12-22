@@ -4,8 +4,8 @@
 //	rastreia -c config.toml [--dry-run] [--since 30d] [--init] [--test-notifiers]
 //	rastreia -c config.toml --daily-summary [--dry-run]
 //	rastreia worker -c config.toml   (the schedule and queue; replaces cron)
-//	rastreia serve            (settings from CVE_WATCH_* variables)
-//	rastreia db import <file.db>   (copy a SQLite database into CVE_WATCH_DB, a fresh PostgreSQL)
+//	rastreia serve            (settings from the panel section of $RASTREIA_CONFIG over RASTREIA_* variables)
+//	rastreia db import <file.db>   (copy a SQLite database into RASTREIA_DB, a fresh PostgreSQL)
 //	rastreia config import <config.toml>   (print it as rastreia.yaml)
 //	rastreia config check <file>           (validate a config file, YAML or TOML)
 //
@@ -63,65 +63,80 @@ var (
 //go:embed assets/*.css assets/fonts
 var assetFS embed.FS
 
-// config holds the web server's settings. All of them come from CVE_WATCH_* environment
-// variables (see rastreia.env.example); the checker reads config.toml instead.
+// config holds the web server's settings: the panel section of rastreia.yaml over the
+// RASTREIA_* variables (config_file.go, decision 0014; the old CVE_WATCH_* names still read),
+// or the variables alone without RASTREIA_CONFIG (see rastreia.env.example).
 type config struct {
 	listen string         // address to listen on, host:port; ":8080" listens on every address
 	lang   string         // language when the browser asks for neither pt nor en
 	family string         // bolha (yellow) or gcn (red): the look, see VISUAL.md
 	db     string         // the database the checker writes: a postgres:// DSN or a SQLite file
-	data   string         // where local accounts live (CVE_WATCH_DATA, default: the database's directory)
+	data   string         // where local accounts live (RASTREIA_DATA, default: the database's directory)
 	tz     *time.Location // dates on the pages, and where "today" starts
-	auth   auth.Config    // sign-in, from CVE_WATCH_AUTH and friends (open/base/goweb)
-	keys   watch.Keys     // optional API keys for the products page's "Test" (CVE_WATCH_NVD_API_KEY, CVE_WATCH_GITHUB_TOKEN)
+	auth   auth.Config    // sign-in, from RASTREIA_AUTH and friends (open/base/goweb)
+	keys   watch.Keys     // optional API keys for the products page's "Test" (RASTREIA_NVD_API_KEY, RASTREIA_GITHUB_TOKEN)
 	tokens *auth.Tokens   // the API's tokens, <data>/tokens.json (rastreia token ...)
 }
 
+// env reads one of rastreia's variables (RASTREIA_X, else its old name CVE_WATCH_X) from the
+// process environment, with a fallback.
 func env(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
+	if v := watch.Env(key); v != "" {
 		return v
 	}
 	return fallback
 }
 
-func loadConfig() (config, error) {
+// loadConfig is the panel's settings from the environment alone (no RASTREIA_CONFIG).
+func loadConfig() (config, error) { return loadConfigFrom(watch.AppEnv(os.Getenv)) }
+
+// loadConfigFrom builds the panel's settings from get: the variables (watch.AppEnv), or the
+// file in front of them (fileSettings.over). It never reads the environment itself.
+func loadConfigFrom(get func(string) string) (config, error) {
+	or := func(k, fallback string) string {
+		if v := strings.TrimSpace(get(k)); v != "" {
+			return v
+		}
+		return fallback
+	}
 	c := config{
-		listen: env("CVE_WATCH_LISTEN", ":8080"),
-		lang:   env("CVE_WATCH_LANG", "en"),
-		family: env("CVE_WATCH_FAMILY", "gcn"),
-		db:     env("CVE_WATCH_DB", "cve-watch.db"),
+		listen: or("RASTREIA_LISTEN", ":8080"),
+		lang:   or("RASTREIA_LANG", "en"),
+		family: or("RASTREIA_FAMILY", "gcn"),
+		db:     or("RASTREIA_DB", "cve-watch.db"),
 	}
 	var err error
-	if c.data, err = dataDir(c.db); err != nil {
+	if c.data, err = dataDirFrom(c.db, get); err != nil {
 		return c, err
 	}
-	c.keys = watch.Keys{NVD: os.Getenv("CVE_WATCH_NVD_API_KEY"), GitHub: os.Getenv("CVE_WATCH_GITHUB_TOKEN")}
-	tz, err := time.LoadLocation(env("CVE_WATCH_TZ", "UTC"))
+	c.keys = watch.Keys{NVD: get("RASTREIA_NVD_API_KEY"), GitHub: get("RASTREIA_GITHUB_TOKEN")}
+	tz, err := time.LoadLocation(or("RASTREIA_TZ", "UTC"))
 	if err != nil {
-		return c, fmt.Errorf("CVE_WATCH_TZ must be a time zone like America/Sao_Paulo, got %q", os.Getenv("CVE_WATCH_TZ"))
+		return c, fmt.Errorf("RASTREIA_TZ must be a time zone like America/Sao_Paulo, got %q", get("RASTREIA_TZ"))
 	}
 	c.tz = tz
 	if c.family != "bolha" && c.family != "gcn" {
-		return c, fmt.Errorf("CVE_WATCH_FAMILY must be bolha or gcn, got %q", c.family)
+		return c, fmt.Errorf("RASTREIA_FAMILY must be bolha or gcn, got %q", c.family)
 	}
 	if _, _, err := net.SplitHostPort(c.listen); err != nil {
-		return c, fmt.Errorf("CVE_WATCH_LISTEN must be host:port or :port, got %q", c.listen)
+		return c, fmt.Errorf("RASTREIA_LISTEN must be host:port or :port, got %q", c.listen)
 	}
 	if _, ok := translations[c.lang]; !ok {
-		return c, fmt.Errorf("CVE_WATCH_LANG must be pt or en, got %q", c.lang)
+		return c, fmt.Errorf("RASTREIA_LANG must be pt or en, got %q", c.lang)
 	}
-	// Sign-in is required: mastodon (default), oidc or local, see open/base/goweb.
-	if c.auth, err = auth.FromEnv("CVE_WATCH", os.Getenv, c.data); err != nil {
+	// Sign-in is required: mastodon (default), oidc or local, see open/base/goweb. The cookie
+	// names do not follow the prefix: newServer sets the app name.
+	if c.auth, err = auth.FromEnv("RASTREIA", get, c.data); err != nil {
 		return c, err
 	}
-	if c.tokens, err = apiTokens(c.data); err != nil {
+	if c.tokens, err = apiTokens(c.data, get); err != nil {
 		return c, err
 	}
 	return c, nil
 }
 
 // healthURL is where the container healthcheck finds the server. It follows
-// CVE_WATCH_LISTEN: a wildcard or empty host means "this machine".
+// RASTREIA_LISTEN: a wildcard or empty host means "this machine".
 func healthURL(listen string) (string, error) {
 	host, port, err := net.SplitHostPort(listen)
 	if err != nil {
@@ -135,7 +150,7 @@ func healthURL(listen string) (string, error) {
 }
 
 func healthcheck() int {
-	u, err := healthURL(env("CVE_WATCH_LISTEN", ":8080"))
+	u, err := healthURL(env("RASTREIA_LISTEN", ":8080"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -177,6 +192,9 @@ func (s *sinceFlag) Set(v string) error {
 
 func main() {
 	watch.Version = version
+	if len(os.Args) > 1 && os.Args[1] != "-healthcheck" && os.Args[1] != "--healthcheck" {
+		logOldNames() // stderr, once: the old variable names still in use
+	}
 	if len(os.Args) > 1 && os.Args[1] == "user" {
 		os.Exit(users(os.Args[2:]))
 	}
@@ -204,13 +222,18 @@ func main() {
 	os.Exit(check(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// users manages the panel's local accounts (CVE_WATCH_AUTH=local, or a local provider in
-// CVE_WATCH_AUTH_CONFIG):
+// users manages the panel's local accounts (RASTREIA_AUTH=local, or a local provider in
+// RASTREIA_AUTH_CONFIG), with the panel's settings: its file over the variables when
+// RASTREIA_CONFIG is set:
 // rastreia user add ana editor | passwd | level | disable | enable | totp-reset | delete | list
 // Deleting or disabling an account also revokes the API tokens it made on the web, and a
 // new account under an old name starts with none (goweb 0015).
 func users(args []string) int {
-	if err := userCLI(args, os.Getenv, os.Stdin, os.Stdout); err != nil {
+	get, err := commandGetenv()
+	if err == nil {
+		err = userCLI(args, get, os.Stdin, os.Stdout)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
@@ -218,7 +241,12 @@ func users(args []string) int {
 }
 
 func userCLI(args []string, getenv func(string) string, stdin io.Reader, stdout io.Writer) error {
-	data, err := dataDir(env("CVE_WATCH_DB", "cve-watch.db"))
+	getenv = watch.AppEnv(getenv)
+	db := getenv("RASTREIA_DB")
+	if db == "" {
+		db = "cve-watch.db"
+	}
+	data, err := dataDirFrom(db, getenv)
 	if err != nil {
 		return err
 	}
@@ -226,22 +254,23 @@ func userCLI(args []string, getenv func(string) string, stdin io.Reader, stdout 
 	if err != nil {
 		return err
 	}
-	if l.Tokens, err = apiTokens(data); err != nil {
+	if l.Tokens, err = apiTokens(data, getenv); err != nil {
 		return err
 	}
 	return l.CLI().Run(args, stdin, stdout)
 }
 
 // localAccounts is the local provider the server signs in with, read the way the server
-// reads it: from CVE_WATCH_AUTH_CONFIG when it is set (its id, users_file and totp_level),
-// else from the CVE_WATCH_* variables. Building it from the variables alone while the file
+// reads it: from RASTREIA_AUTH_CONFIG when it is set (its id, users_file and totp_level),
+// else from the RASTREIA_* variables (old names included). Building it from the variables alone while the file
 // defines it would manage another accounts file, or another TOTP level, than the panel's.
 func localAccounts(getenv func(string) string, data string) (*auth.Local, error) {
-	if strings.TrimSpace(getenv("CVE_WATCH_AUTH_CONFIG")) == "" {
-		return auth.LocalFromEnv("CVE_WATCH", getenv, data)
+	getenv = watch.AppEnv(getenv)
+	if strings.TrimSpace(getenv("RASTREIA_AUTH_CONFIG")) == "" {
+		return auth.LocalFromEnv("RASTREIA", getenv, data)
 	}
 	// Managing accounts uses neither the public address nor the cookie secret: the CLI
-	// does not need them set (a random secret can never equal CVE_WATCH_AUTH_KEY).
+	// does not need them set (a random secret can never equal RASTREIA_AUTH_KEY).
 	filler := make([]byte, 32)
 	if _, err := rand.Read(filler); err != nil {
 		return nil, err
@@ -252,21 +281,21 @@ func localAccounts(getenv func(string) string, data string) (*auth.Local, error)
 			return v
 		}
 		switch k {
-		case "CVE_WATCH_BASE_URL":
+		case "RASTREIA_BASE_URL":
 			return "https://cli.invalid"
-		case "CVE_WATCH_SECRET":
+		case "RASTREIA_SECRET":
 			return hex.EncodeToString(filler)
 		}
 		return v
 	}
-	ac, err := auth.FromEnv("CVE_WATCH", cliEnv, data)
+	ac, err := auth.FromEnv("RASTREIA", cliEnv, data)
 	if err != nil {
 		return nil, err
 	}
 	if l, ok := localProvider(ac); ok {
 		return l, nil
 	}
-	return nil, errors.New("CVE_WATCH_AUTH_CONFIG has no local provider: accounts are managed at the provider")
+	return nil, errors.New("RASTREIA_AUTH_CONFIG has no local provider: accounts are managed at the provider")
 }
 
 // localProvider is the first local provider of a sign-in config, if it has one.
@@ -284,11 +313,12 @@ func localProvider(ac auth.Config) (*auth.Local, bool) {
 }
 
 // apiTokens is the API's token file in the data directory; the failure limit believes
-// X-Forwarded-For only from CVE_WATCH_TRUSTED_PROXIES, like the sign-in.
-func apiTokens(data string) (*auth.Tokens, error) {
-	proxies, err := auth.ParseProxies(os.Getenv("CVE_WATCH_TRUSTED_PROXIES"))
+// X-Forwarded-For only from RASTREIA_TRUSTED_PROXIES (read with get: the file over the
+// variables), like the sign-in. The tokens keep their cve-watch prefix: issued ones stay valid.
+func apiTokens(data string, get func(string) string) (*auth.Tokens, error) {
+	proxies, err := auth.ParseProxies(watch.AppEnv(get)("RASTREIA_TRUSTED_PROXIES"))
 	if err != nil {
-		return nil, fmt.Errorf("CVE_WATCH_TRUSTED_PROXIES: %w", err)
+		return nil, fmt.Errorf("RASTREIA_TRUSTED_PROXIES: %w", err)
 	}
 	return &auth.Tokens{Path: filepath.Join(data, "tokens.json"), Prefix: "cve-watch", TrustedProxies: proxies}, nil
 }
@@ -296,10 +326,16 @@ func apiTokens(data string) (*auth.Tokens, error) {
 // tokens manages the API's tokens: rastreia token add <name> [--days N] [--by WHO] | list |
 // revoke <id>. add prints the token once: pipe it straight into the vault.
 func tokens(args []string) int {
-	data, err := dataDir(env("CVE_WATCH_DB", "cve-watch.db"))
-	var t *auth.Tokens
+	get, err := commandGetenv()
+	var (
+		data string
+		t    *auth.Tokens
+	)
 	if err == nil {
-		t, err = apiTokens(data)
+		data, err = dataDirFrom(env("RASTREIA_DB", "cve-watch.db"), get)
+	}
+	if err == nil {
+		t, err = apiTokens(data, get)
 	}
 	if err == nil {
 		err = auth.RunTokenCLI(t, args, os.Stdout)
@@ -315,8 +351,8 @@ func tokens(args []string) int {
 func check(args []string, out, errw io.Writer) int {
 	fs := flag.NewFlagSet("rastreia", flag.ContinueOnError)
 	fs.SetOutput(errw)
-	cfgPath := fs.String("c", "config.toml", "config file")
-	fs.StringVar(cfgPath, "config", "config.toml", "config file")
+	cfgPath := fs.String("c", defaultConfigPath(), "config file ($RASTREIA_CONFIG, else config.toml)")
+	fs.StringVar(cfgPath, "config", defaultConfigPath(), "config file ($RASTREIA_CONFIG, else config.toml)")
 	showVersion := fs.Bool("V", false, "print the version")
 	fs.BoolVar(showVersion, "version", false, "print the version")
 	dry := fs.Bool("dry-run", false, "print instead of notifying; state untouched")
@@ -397,28 +433,37 @@ func parseTemplates() (*template.Template, error) {
 	return t.Parse(apidocs.Template) // the API page (goweb apidocs)
 }
 
-// dataDir is where local accounts and API tokens live: CVE_WATCH_DATA, or the SQLite file's
-// directory. With PostgreSQL there is no such directory, so CVE_WATCH_DATA is required.
-func dataDir(db string) (string, error) {
-	if d := os.Getenv("CVE_WATCH_DATA"); d != "" {
+// defaultConfigPath is the checker's and the worker's -c default: RASTREIA_CONFIG (the file
+// the panel reads too), else config.toml as before 0.25.
+func defaultConfigPath() string {
+	if p := strings.TrimSpace(os.Getenv("RASTREIA_CONFIG")); p != "" {
+		return p
+	}
+	return "config.toml"
+}
+
+// dataDirFrom is where local accounts and API tokens live: RASTREIA_DATA, or the SQLite
+// file's directory. With PostgreSQL there is no such directory, so RASTREIA_DATA is required.
+func dataDirFrom(db string, get func(string) string) (string, error) {
+	if d := strings.TrimSpace(watch.AppEnv(get)("RASTREIA_DATA")); d != "" {
 		return d, nil
 	}
 	if store.IsDSN(db) {
-		return "", errors.New("CVE_WATCH_DATA must be set when CVE_WATCH_DB is a PostgreSQL DSN")
+		return "", errors.New("RASTREIA_DATA must be set when RASTREIA_DB is a PostgreSQL DSN")
 	}
 	return filepath.Dir(db), nil
 }
 
-// dbCommand: rastreia db import <file.db> copies a SQLite database into CVE_WATCH_DB (a fresh
+// dbCommand: rastreia db import <file.db> copies a SQLite database into RASTREIA_DB (a fresh
 // PostgreSQL; the DSN stays in the environment, never on the command line).
 func dbCommand(args []string, out, errw io.Writer) int {
 	if len(args) != 2 || args[0] != "import" {
-		fmt.Fprintln(errw, "usage: rastreia db import <file.db>   (target: CVE_WATCH_DB=postgres://...)")
+		fmt.Fprintln(errw, "usage: rastreia db import <file.db>   (target: RASTREIA_DB=postgres://...)")
 		return 2
 	}
-	target := os.Getenv("CVE_WATCH_DB")
+	target := watch.Env("RASTREIA_DB")
 	if !store.IsDSN(target) {
-		fmt.Fprintln(errw, "CVE_WATCH_DB must be the PostgreSQL DSN to import into")
+		fmt.Fprintln(errw, "RASTREIA_DB must be the PostgreSQL DSN to import into")
 		return 2
 	}
 	if !fileExists(args[1]) {
@@ -480,12 +525,7 @@ func fileExists(p string) bool {
 func serve() {
 	health := flag.NewFlagSet("serve", flag.ExitOnError)
 	_ = health.Parse(os.Args[2:])
-	cfg, err := loadConfig()
-	if err != nil {
-		log.Fatal(err)
-	}
-	// read-write: the products pages save web products; the findings are only read here
-	st, err := store.Open(cfg.db, false)
+	cfg, st, cf, err := startConfig()
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -509,6 +549,11 @@ func serve() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if cf != nil { // rastreia.yaml read again every 30 s: lang live, the rest at the next restart
+		go cf.rl.Run(ctx, configEvery, func(f fileSettings) { s.applyConfig(cf, f) }, func(err error) {
+			log.Printf("config: %s refused, the one in force stays: %v", os.Getenv("RASTREIA_CONFIG"), err)
+		})
+	}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
