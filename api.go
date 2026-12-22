@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	_ "embed"
+	"log"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -10,6 +12,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/base/goweb/api"
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/metrics"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
 )
 
@@ -240,26 +243,58 @@ func (s *server) apiRuns(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/v1/health: the last check, the sources over the last 24 h, the last NVD read.
 func (s *server) apiHealth(w http.ResponseWriter, _ *http.Request) {
-	last, err := s.db.LastCheck()
+	a, err := s.healthAnswer()
 	if err != nil {
 		s.apiFail(w, "health", err)
 		return
+	}
+	status := a.Settle() // before a is copied into the answer: it sets a.Status
+	api.JSON(w, status, a)
+}
+
+// newMetrics is what /metrics shows (goweb metrics): the requests and the health's checks.
+func (s *server) newMetrics() *metrics.Registry {
+	m := metrics.New("rastreia", version)
+	m.Health(func(context.Context) api.Health {
+		a, err := s.healthAnswer()
+		if err != nil {
+			log.Printf("metrics: health: %v", err)
+			return api.Health{Checks: map[string]api.Check{"database": {Status: api.StatusDown}}}
+		}
+		a.Checks["database"] = api.Check{Status: api.StatusOK}
+		return a.Health
+	})
+	return m
+}
+
+type apiSource struct {
+	Name      string  `json:"name"`
+	Runs      int     `json:"runs"`
+	Failed    int     `json:"failed"`
+	LastError *string `json:"last_error"`
+}
+
+type apiHealthAnswer struct {
+	api.Health
+	LastCheck   *string     `json:"last_check"`
+	LastCheckOK bool        `json:"last_check_ok"`
+	PendingRead *string     `json:"pending_read_from_nvd"`
+	Sources     []apiSource `json:"sources_24h"`
+}
+
+// healthAnswer reads the health, for the API and /metrics.
+func (s *server) healthAnswer() (apiHealthAnswer, error) {
+	last, err := s.db.LastCheck()
+	if err != nil {
+		return apiHealthAnswer{}, err
 	}
 	runs, err := s.db.Runs(s.now().Add(-24 * time.Hour))
 	if err != nil {
-		s.apiFail(w, "health", err)
-		return
+		return apiHealthAnswer{}, err
 	}
 	read, err := s.db.PendingRun()
 	if err != nil {
-		s.apiFail(w, "health", err)
-		return
-	}
-	type src struct {
-		Name      string  `json:"name"`
-		Runs      int     `json:"runs"`
-		Failed    int     `json:"failed"`
-		LastError *string `json:"last_error"`
+		return apiHealthAnswer{}, err
 	}
 	h := api.Health{App: "rastreia", Version: version, Checks: map[string]api.Check{}}
 	check := api.Check{Status: api.StatusOK, At: api.Time(last.At)}
@@ -272,23 +307,16 @@ func (s *server) apiHealth(w http.ResponseWriter, _ *http.Request) {
 		check.Status, check.Detail = api.StatusDegraded, "the last check is late"
 	}
 	h.Checks["last_check"] = check
-	sources := []src{}
+	sources := []apiSource{}
 	for _, sh := range health(runs) {
-		sources = append(sources, src{sh.Name, sh.Runs, sh.Failed, api.Time(sh.LastError)})
+		sources = append(sources, apiSource{sh.Name, sh.Runs, sh.Failed, api.Time(sh.LastError)})
 		c := api.Check{Status: api.StatusOK}
 		if sh.Failed > 0 {
 			c = api.Check{Status: api.StatusDegraded, Detail: strconv.Itoa(sh.Failed) + " of " + strconv.Itoa(sh.Runs) + " runs failed in 24 h", At: api.Time(sh.LastError)}
 		}
 		h.Checks["source:"+sh.Name] = c
 	}
-	status := h.Settle()
-	api.JSON(w, status, struct {
-		api.Health
-		LastCheck   *string `json:"last_check"`
-		LastCheckOK bool    `json:"last_check_ok"`
-		PendingRead *string `json:"pending_read_from_nvd"`
-		Sources     []src   `json:"sources_24h"`
-	}{h, api.Time(last.At), last.OK, api.Time(read), sources})
+	return apiHealthAnswer{h, api.Time(last.At), last.OK, api.Time(read), sources}, nil
 }
 
 var apiCVEID = regexp.MustCompile(`^(CVE-\d{4}-\d{4,}|GHSA(-[23456789cfghjmpqrvwx]{4}){3})$`)

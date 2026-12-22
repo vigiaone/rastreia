@@ -22,6 +22,8 @@ import (
 	"flag"
 	"fmt"
 	"gitlab.gutocarvalho.net/open/base/goweb/apidocs"
+	"gitlab.gutocarvalho.net/open/base/goweb/logkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/metrics"
 	"html/template"
 	"io"
 	"log"
@@ -67,15 +69,16 @@ var assetFS embed.FS
 // config holds the web server's settings: the panel: section of rastreia.yaml, with the secrets
 // and places from the environment (config_file.go, decisions 0014 and 0015).
 type config struct {
-	listen string         // address to listen on, host:port; ":8080" listens on every address
-	lang   string         // language when the browser asks for neither pt nor en
-	family string         // bolha (yellow) or gcn (red): the look, see VISUAL.md
-	db     string         // the database the checker writes: a postgres:// DSN or a SQLite file
-	data   string         // where local accounts live (RASTREIA_DATA, default: the database's directory)
-	tz     *time.Location // dates on the pages, and where "today" starts
-	auth   auth.Config    // sign-in, from panel.sign_in (open/base/goweb)
-	keys   watch.Keys     // optional API keys for the products page's "Test" (RASTREIA_NVD_API_KEY, RASTREIA_GITHUB_TOKEN)
-	tokens *auth.Tokens   // the API's tokens, <data>/tokens.json (rastreia token ...)
+	listen  string         // address to listen on, host:port; ":8080" listens on every address
+	lang    string         // language when the browser asks for neither pt nor en
+	family  string         // bolha (yellow) or gcn (red): the look, see VISUAL.md
+	db      string         // the database the checker writes: a postgres:// DSN or a SQLite file
+	data    string         // where local accounts live (RASTREIA_DATA, default: the database's directory)
+	tz      *time.Location // dates on the pages, and where "today" starts
+	auth    auth.Config    // sign-in, from panel.sign_in (open/base/goweb)
+	keys    watch.Keys     // optional API keys for the products page's "Test" (RASTREIA_NVD_API_KEY, RASTREIA_GITHUB_TOKEN)
+	tokens  *auth.Tokens   // the API's tokens, <data>/tokens.json (rastreia token ...)
+	metrics metrics.Config // panel.metrics: the /metrics listener; off when empty
 }
 
 // env reads one of rastreia's variables from the process environment, with a fallback.
@@ -97,10 +100,14 @@ func loadConfigFrom(get func(string) string) (config, error) {
 		return fallback
 	}
 	c := config{
-		listen: or("RASTREIA_LISTEN", ":8080"),
-		lang:   or("RASTREIA_LANG", "en"),
-		family: or("RASTREIA_FAMILY", "gcn"),
-		db:     or("RASTREIA_DB", "cve-watch.db"),
+		listen:  or("RASTREIA_LISTEN", ":8080"),
+		lang:    or("RASTREIA_LANG", "en"),
+		family:  or("RASTREIA_FAMILY", "gcn"),
+		db:      or("RASTREIA_DB", "cve-watch.db"),
+		metrics: metrics.Config{Listen: get("RASTREIA_METRICS_LISTEN")},
+	}
+	if err := c.metrics.Check(); err != nil {
+		return c, fmt.Errorf("panel.%w", err)
 	}
 	var err error
 	if c.data, err = dataDirFrom(c.db, get); err != nil {
@@ -203,7 +210,8 @@ func main() {
 		os.Exit(tokens(os.Args[2:]))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "worker" {
-		os.Exit(runWorker(os.Args[2:], os.Stderr))
+		logkit.Init("rastreia-worker", version)
+		os.Exit(runWorker(os.Args[2:], log.Writer())) // its start errors are JSON lines too
 	}
 	if len(os.Args) > 1 && os.Args[1] == "config" {
 		os.Exit(configCommand(os.Args[2:], os.Stdout, os.Stderr))
@@ -517,22 +525,24 @@ func fileExists(p string) bool {
 func serve() {
 	health := flag.NewFlagSet("serve", flag.ExitOnError)
 	_ = health.Parse(os.Args[2:])
+	logkit.Init("rastreia", version) // one JSON object per line from here on (goweb 0018)
 	cfg, st, cf, err := startConfig()
 	if err != nil {
-		log.Fatal(err)
+		logkit.Fatal(err)
 	}
 	defer st.Close()
 	tmpl, err := parseTemplates()
 	if err != nil {
-		log.Fatal(err)
+		logkit.Fatal(err)
 	}
 	s, err := newServer(cfg, tmpl, st)
 	if err != nil {
-		log.Fatal(err)
+		logkit.Fatal(err)
 	}
+	m := s.newMetrics()
 	srv := &http.Server{
 		Addr:              cfg.listen,
-		Handler:           s.routes(),
+		Handler:           m.HTTP(s.routes()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second, // keep every handler's own budget below this
@@ -553,8 +563,11 @@ func serve() {
 			log.Printf("shutdown: %v", err)
 		}
 	}()
+	if err := m.Start(ctx, cfg.metrics.Listen); err != nil {
+		logkit.Fatal(err)
+	}
 	log.Printf("rastreia %s listening on %s", version, cfg.listen)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Fatal(err)
+		logkit.Fatal(err)
 	}
 }

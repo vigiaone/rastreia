@@ -35,6 +35,7 @@ of the **vigia** stack, next to [atualiza](https://gitlab.gutocarvalho.net/open/
 - [Testing and security](#testing-and-security)
 - [Development](#development)
 - [Versions](#versions)
+- [Metrics and logs](#metrics-and-logs)
 - [License](#license)
 
 ## How it works
@@ -730,6 +731,16 @@ locally, with only Docker and git. [CONTRIBUTING.md](CONTRIBUTING.md) has the re
 `X.Y.Z-BUILD`: `X.Y.Z` in `VERSION`, `BUILD` the pipeline number. The image is
 `registry.gutocarvalho.net/images/rastreia:X.Y.Z-BUILD` (public; also tagged `X.Y.Z` and
 `latest`); pin `X.Y.Z-BUILD` in production. What changed in each one: [CHANGELOG](CHANGELOG.md).
+
+## Metrics and logs
+
+With `panel.metrics.listen` set in `rastreia.yaml` (`":9090"`), the panel answers `GET /metrics` on that port, in the Prometheus text
+format: `http_requests_total` and `http_request_duration_seconds` by route pattern,
+`app_health_status` (each check of `/api/v1/health`: 0 ok, 1 degraded, 2 down),
+`app_health_last_ok_timestamp_seconds`, `app_info`. It asks for no token: publish the port on
+127.0.0.1 only and never forward it from the reverse proxy.
+
+The log is one JSON object per line on stderr, plain text on a terminal.
 
 ## License
 

@@ -1,5 +1,7 @@
 package watch
 
+import "gitlab.gutocarvalho.net/open/base/goweb/metrics"
+
 // Panel is the panel's section of rastreia.yaml (decision 0014): the settings of `rastreia
 // serve` and of the user and token commands. The worker decodes it only to refuse a mistyped
 // key, as for the rest of the file, and never uses it. Every key stands for one RASTREIA_*
@@ -14,6 +16,9 @@ type Panel struct {
 	NVDAPIKeyEnv   *string      `yaml:"nvd_api_key_env,omitempty"`
 	GitHubTokenEnv *string      `yaml:"github_token_env,omitempty"`
 	SignIn         *PanelSignIn `yaml:"sign_in,omitempty"`
+	// Metrics is the /metrics listener (goweb metrics, its decision 0018); the worker, which
+	// reads this file too, opens none.
+	Metrics metrics.Config `yaml:"metrics,omitempty"`
 }
 
 // PanelSignIn is goweb's sign-in, one key per variable auth.FromEnv reads (centraliza's

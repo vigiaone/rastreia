@@ -87,6 +87,10 @@ panel:
   family: gcn                              # gcn (red) | bolha (yellow), VISUAL.md
   timezone: UTC                            # dates on the pages and where "today" starts
   trusted_proxies: [172.16.0.0/12]         # the reverse proxy, so rate limits see the client
+  # /metrics for Prometheus, on a port of its own (off when left out). It asks for no token:
+  # publish it on 127.0.0.1 only, never through the reverse proxy. The worker opens none.
+  metrics:
+    listen: ":9090"
   # the products page's Test, optional: its own variable, or the one the source names (the same
   # key); unset = no key (NVD slow, GitHub 60 requests an hour)
   nvd_api_key_env: NVD_API_KEY

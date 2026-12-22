@@ -73,6 +73,7 @@ var fileKeys = []fileKey{
 	{key: "panel.sign_in.mastodon.instance", env: "RASTREIA_INSTANCE"},
 	{key: "panel.sign_in.local.users_file", env: "RASTREIA_USERS_FILE"},
 	{key: "panel.sign_in.local.totp_level", env: "RASTREIA_TOTP_LEVEL"},
+	{key: "panel.metrics.listen", env: "RASTREIA_METRICS_LISTEN"},
 }
 
 // retiredWorker are the worker's former setting variables and their keys in rastreia.yaml,
@@ -273,6 +274,9 @@ func parseConfigFile(path string, data []byte) (fileSettings, error) {
 	str("RASTREIA_LANG", p.Lang)
 	str("RASTREIA_FAMILY", p.Family)
 	str("RASTREIA_TZ", p.TimeZone)
+	if p.Metrics.Listen != "" {
+		f.vals["RASTREIA_METRICS_LISTEN"] = p.Metrics.Listen
+	}
 	lst("RASTREIA_TRUSTED_PROXIES", ",", p.TrustedProxies, true)
 	for i, e := range p.TrustedProxies { // goweb's error quotes the entry; say which one instead
 		if _, err := auth.ParseProxies(e); err != nil {
