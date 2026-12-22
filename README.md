@@ -706,7 +706,7 @@ GitLab CI ([`.gitlab-ci.yml`](.gitlab-ci.yml)) runs on every push and merge requ
 - Informative (reported, not blocking): `semgrep`, `yamllint` and `poutine` (security of the CI
   pipeline itself).
 
-The tests use no network (fake upstreams). Besides open/base/goweb, the direct Go dependency is `go.yaml.in/yaml/v3`;
+The tests use no network (fake upstreams). Besides open/base/goweb, the direct Go dependency is `go.yaml.in/yaml/v4`;
 `modernc.org/sqlite` and pgx come through goweb; all are checked by `govulncheck`. On `main`, CI builds and publishes the image.
 
 Please report vulnerabilities to contato@gutocarvalho.net.
