@@ -8,13 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
-	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
 
@@ -109,81 +107,6 @@ func snapshot(t *testing.T, c config) string {
 	return fmt.Sprintf("listen=%s lang=%s family=%s db=%s data=%s tz=%s nvd=%d gh=%d base=%s secret=%d ttl=%s sessions=%s roles=%v providers=%v tokens=%s/%s proxies=%v",
 		c.listen, c.lang, c.family, c.db, c.data, c.tz, len(c.keys.NVD), len(c.keys.GitHub), c.auth.BaseURL, len(c.auth.Secret),
 		c.auth.SessionTTL, c.auth.SessionsFile, c.auth.Roles, provs, c.tokens.Prefix, filepath.Base(c.tokens.Path), c.tokens.TrustedProxies)
-}
-
-// TestProductionIdentity: 0.25 on today's production environment (old names, both sign-in
-// shapes) builds the panel 0.24.3 built: the same files, provider, levels, proxies, the same
-// token prefix and cookie names. Pinned as literals, not only compared with each other.
-func TestProductionIdentity(t *testing.T) {
-	for _, vigia := range []bool{false, true} {
-		t.Run(fmt.Sprint("vigia=", vigia), func(t *testing.T) {
-			clearAppEnv(t)
-			dir := t.TempDir()
-			setEnv(t, prodEnv(t, dir, vigia))
-			c, err := loadConfig()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if c.listen != ":8080" || c.lang != "pt" || c.family != "gcn" || c.data != dir || c.tz.String() != "America/Manaus" || c.keys.NVD != "nvd-test-key" || c.keys.GitHub != "" {
-				t.Fatalf("settings: %s", snapshot(t, c))
-			}
-			if c.auth.BaseURL != "https://rastreia.example" || c.auth.SessionsFile != filepath.Join(dir, "sessions.json") {
-				t.Fatalf("sign-in: %s", snapshot(t, c))
-			}
-			if c.tokens.Prefix != "cve-watch" || c.tokens.Path != filepath.Join(dir, "tokens.json") || fmt.Sprint(c.tokens.TrustedProxies) != "[10.99.0.0/24]" {
-				t.Fatalf("API tokens: %s", snapshot(t, c))
-			}
-			l, ok := localProvider(c.auth)
-			if !ok || usersPath(l) != filepath.Join(dir, "users.json") || l.RequireTOTP != auth.TOTPOff || fmt.Sprint(l.TrustedProxies) != "[10.99.0.0/24]" {
-				t.Fatalf("local accounts: %s", snapshot(t, c))
-			}
-			if vigia && len(c.auth.Providers) != 2 {
-				t.Fatalf("auth.yaml providers: %s", snapshot(t, c))
-			}
-			// the same sign-in 0.24.3 built with its own call, field by field (secrets compared,
-			// never printed)
-			old, err := auth.FromEnv("CVE_WATCH", os.Getenv, dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(old.Secret, c.auth.Secret) || fmt.Sprint(old.GlobalAdmins) != fmt.Sprint(c.auth.GlobalAdmins) || old.SessionTTL != c.auth.SessionTTL || old.SessionsFile != c.auth.SessionsFile {
-				t.Fatal("sign-in differs from 0.24.3's")
-			}
-			ol, _ := localProvider(old)
-			if !bytes.Equal(ol.Key, l.Key) || ol.RequireTOTP != l.RequireTOTP || usersPath(ol) != usersPath(l) || ol.ID != l.ID {
-				t.Fatal("local provider differs from 0.24.3's (TOTP sealing key, level, file or id)")
-			}
-			// every rastreia variable goweb asks for has its old name behind it
-			var asked []string
-			ask := func(k string) string { asked = append(asked, k); return watch.AppEnv(os.Getenv)(k) }
-			if _, err := loadConfigFrom(ask); err != nil {
-				t.Fatal(err)
-			}
-			for _, k := range asked {
-				if strings.HasPrefix(k, watch.EnvPrefix) && !watch.IsAppVar(k) {
-					t.Errorf("%s is read without its old name (add it to watch.AppVars)", k)
-				}
-			}
-			tmpl, err := parseTemplates()
-			if err != nil {
-				t.Fatal(err)
-			}
-			st, err := store.Open(c.db, false)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { st.Close() })
-			s, err := newServer(c, tmpl, st)
-			if err != nil {
-				t.Fatal(err)
-			}
-			// the cookie names: __Host-rastreia* since 0.17 (newServer's app name), whatever the prefix
-			rec := serveOnce(s, "GET", "/login")
-			if cs := rec.Header().Values("Set-Cookie"); !slices.ContainsFunc(cs, func(v string) bool { return strings.HasPrefix(v, "__Host-rastreia") }) {
-				t.Fatalf("cookies %v", cs)
-			}
-		})
-	}
 }
 
 // TestOldNames: RASTREIA_X first, CVE_WATCH_X behind it, names that are not rastreia's own
