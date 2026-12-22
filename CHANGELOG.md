@@ -4,6 +4,15 @@ All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer]
 
 
 
+## 1.3.0 — 2026-12-22
+
+### Added
+- `/livez` and `/readyz`, for Kubernetes: the first says the process answers, the second that it
+  can take requests (its database answers and it is not stopping). `/healthz` stays as it was.
+
+### Fixed
+- Stopping or updating the app no longer cuts the requests it was still answering.
+
 ## 1.2.1 — 2026-12-22
 
 ### Fixed

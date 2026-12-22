@@ -266,6 +266,7 @@ docker compose run --rm rastreia-worker --init
 docker compose up -d
 docker compose logs rastreia rastreia-worker   # "rastreia X listening on :8080" and "rastreia X worker started"
 curl -s http://127.0.0.1:8080/healthz # ok
+curl -s http://127.0.0.1:8080/readyz     # "not ready" while the database is down
 ```
 
 PostgreSQL creates rastreia's role and database on its first boot, and rastreia makes its tables at

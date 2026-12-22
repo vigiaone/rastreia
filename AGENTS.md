@@ -109,7 +109,7 @@ the requests the notifiers send: it must not change unless the message is meant 
    file's products at start and on each reload (`SyncFileProducts`), so their names are locked
    at once. Panel writes need `auth.Editor` and `a.CSRF`; API writes, a token scope. Both go
    through `checkProduct`: one set of rules.
-13. **Every page needs sign-in** (open/base/goweb, `a.Require(auth.Viewer, ...)`), except `/healthz`,
+13. **Every page needs sign-in** (open/base/goweb, `a.Require(auth.Viewer, ...)`), except `/healthz`, `/livez`, `/readyz`,
    `/assets/`, `/robots.txt` and the release notes (`TestPagesNeedSignIn`). Every `/api/` route
    needs a token or a session (`RequireToken`, `TestAPINeedsToken`) and answers JSON; a route that
    writes needs a token with its scope, never a session (`RequireScope`, `TestAPIWritesNeedScope`),

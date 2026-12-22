@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"gitlab.gutocarvalho.net/open/base/goweb/apidocs"
 	"html/template"
@@ -17,12 +18,14 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/probe"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/relnotes"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
 )
 
 // reader is what the pages need from the store (read only).
 type reader interface {
+	Ping(context.Context) error
 	GetConfigStatus() (store.ConfigStatus, bool, error) // the worker's view of the config file
 	Findings(store.Filter) ([]store.Row, error)
 	Products(since time.Time) ([]store.ProductCount, error)
@@ -35,6 +38,7 @@ type reader interface {
 }
 
 type server struct {
+	probes   *probe.Probes // /livez, /readyz and the stop
 	cfg      config
 	tmpl     *template.Template
 	db       reader
@@ -63,6 +67,8 @@ type database interface {
 func newServer(cfg config, tmpl *template.Template, db database) (*server, error) {
 	s := &server{cfg: cfg, tmpl: tmpl, db: db, products: db, sched: db, creds: db, chans: db, tester: liveTester{cfg.keys}, now: time.Now,
 		tokens: cfg.tokens}
+	s.probes = probe.New()
+	s.probes.Check("database", db.Ping)
 	ac := cfg.auth
 	ac.App = "rastreia"
 	ac.Title, ac.Family, ac.Version = "rastreia", cfg.family, version
@@ -88,10 +94,8 @@ func newServer(cfg config, tmpl *template.Template, db database) (*server, error
 
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		fmt.Fprintln(w, "ok")
-	})
+	s.probes.Register(mux)                      // /livez and /readyz
+	mux.Handle("GET /healthz", s.probes.Live()) // docker's healthcheck and Uptime Kuma
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprint(w, "User-agent: *\nDisallow: /\n")

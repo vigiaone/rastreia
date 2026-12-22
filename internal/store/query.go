@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"strings"
@@ -194,6 +195,9 @@ func (s *Store) Runs(since time.Time) ([]Run, error) {
 	}
 	return out, rows.Err()
 }
+
+// Ping says whether the database answers.
+func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
 
 // LastCheck is the newest run (zero At = none yet).
 func (s *Store) LastCheck() (Run, error) {

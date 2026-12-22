@@ -61,7 +61,19 @@ products:
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	return &worker{cfg: cfg, st: st, now: time.Now, log: io.Discard}, posts
+	// at 10:00 the daily summary is due too, and would be one more post: that hour runs as 11:00
+	loc, err := time.LoadLocation("America/Campo_Grande")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := func() time.Time {
+		n := time.Now()
+		if n.In(loc).Hour() == 10 {
+			n = n.Add(time.Hour)
+		}
+		return n
+	}
+	return &worker{cfg: cfg, st: st, now: now, log: io.Discard}, posts
 }
 
 // First tick: the default schedule (the old cron's) is written, the due slot is queued

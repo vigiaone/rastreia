@@ -555,19 +555,11 @@ func serve() {
 	go cf.rl.Run(ctx, configEvery, func(f fileSettings) { s.applyConfig(cf, f) }, func(err error) {
 		log.Printf("config: %s refused, the one in force stays: %v", defaultConfigPath(), err)
 	})
-	go func() {
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := srv.Shutdown(shutdown); err != nil {
-			log.Printf("shutdown: %v", err)
-		}
-	}()
 	if err := m.Start(ctx, cfg.metrics.Listen); err != nil {
 		logkit.Fatal(err)
 	}
 	log.Printf("rastreia %s listening on %s", version, cfg.listen)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := s.probes.Serve(ctx, srv); err != nil {
 		logkit.Fatal(err)
 	}
 }
