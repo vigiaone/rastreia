@@ -1,6 +1,6 @@
 # 0013. The panel stays on CVE_WATCH_* for now; goweb's migrations come first
 
-- Status: Accepted
+- Status: Superseded by [0014](0014-panel-in-rastreia-yaml.md) for the panel, the prefix and TOML; the migration order stands
 - Date: 2026-12-21
 - Amends: [0010](0010-yaml-config.md) ("The panel does not read the file")
 

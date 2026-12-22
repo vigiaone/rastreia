@@ -2,9 +2,9 @@
 # Step by step: README > Install.
 #
 #   cp .env.example .env                    # passwords, image, host port (this file reads it)
-#   cp rastreia.env.example rastreia.env    # the panel: sign-in, address
+#   cp rastreia.env.example rastreia.env    # the panel's two secrets (its settings: panel: in rastreia.yaml)
 #   cp worker.env.example worker.env        # the worker: its key and the secrets the config names
-#   mkdir -p config && cp config.example.yaml config/rastreia.yaml   # products, sources, notifiers
+#   mkdir -p config && cp config.example.yaml config/rastreia.yaml   # products, sources, notifiers, panel
 #   docker compose up -d postgres
 #   docker compose run --rm worker -c /etc/rastreia/rastreia.yaml --init   # record today, alert nothing
 #   docker compose up -d
@@ -20,10 +20,12 @@ services:
     restart: unless-stopped
     env_file: rastreia.env
     environment:
-      CVE_WATCH_DB: postgres://rastreia:${RASTREIA_DB_PASSWORD:?set RASTREIA_DB_PASSWORD in .env}@postgres:5432/rastreia?sslmode=disable
-      CVE_WATCH_DATA: /data   # local accounts (users.json) and API tokens (tokens.json)
+      RASTREIA_DB: postgres://rastreia:${RASTREIA_DB_PASSWORD:?set RASTREIA_DB_PASSWORD in .env}@postgres:5432/rastreia?sslmode=disable
+      RASTREIA_DATA: /data   # local accounts (users.json) and API tokens (tokens.json)
+      RASTREIA_CONFIG: /etc/rastreia/rastreia.yaml   # the panel section (decision 0014), read again when it changes
     volumes:
       - ./data/rastreia:/data
+      - ./config:/etc/rastreia:ro   # the directory, as for the worker
     read_only: true
     tmpfs: ["/tmp:size=32m"]
     cap_drop: [ALL]
@@ -48,7 +50,7 @@ services:
       disable: true  # the image's check probes the web server; the panel shows the worker's pulse
     env_file: worker.env
     environment:
-      CVE_WATCH_DB: postgres://rastreia:${RASTREIA_DB_PASSWORD}@postgres:5432/rastreia?sslmode=disable
+      RASTREIA_DB: postgres://rastreia:${RASTREIA_DB_PASSWORD}@postgres:5432/rastreia?sslmode=disable
     volumes:
       - ./config:/etc/rastreia:ro
     read_only: true

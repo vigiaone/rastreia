@@ -4,6 +4,87 @@ All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer]
 
 
 
+## 0.25.0 — 2026-12-21
+
+**Nothing to change to upgrade: today's variables keep working.** The panel can now take its
+settings from `rastreia.yaml`, and the variables are `RASTREIA_*` (decision 0014).
+
+### Added
+- **The panel reads `rastreia.yaml`** (the go-app-template's rule 2, YAML first): with
+  `RASTREIA_CONFIG` set, `rastreia serve` and the `user` and `token` commands read the `panel:`
+  section of the same file the worker reads. Each key stands for one variable (README >
+  Settings); a key the file sets wins, and until 1.0 the variable fills a key the file leaves
+  out (the start log lists those). Strict: unknown keys are refused, by the worker too, and
+  errors name the key, never the value. Without `RASTREIA_CONFIG` nothing changes.
+- The panel reads the file again every 30 s: `lang` changes at once, the other keys log
+  "restart to apply". A refused file is logged and the one in force stays; a restart on a broken
+  file starts on the panel's own last good copy (kept in the database, apart from the worker's).
+- The panel's `*_env` keys (`nvd_api_key_env`, `github_token_env`,
+  `sign_in.client_secret_env`) name their own variable, the one their source names (the same NVD
+  key or GitHub token) or one outside `RASTREIA_*` and `CVE_WATCH_*`; never `VIGIA_CENTRAL_*`,
+  another secret of the worker's sections or a variable a second key names.
+- `RASTREIA_CONFIG` is also the default of `-c` (else `config.toml`, as before).
+- `config.example.yaml` has every panel key; docker-compose.yml gives the panel the config
+  directory and `RASTREIA_CONFIG`, and `rastreia.env.example` keeps only its secrets.
+
+### Changed
+- **The variables are `RASTREIA_*`** (`CVE_WATCH_DB` → `RASTREIA_DB`, and so on, same suffix).
+  Until 1.0 each one is also read under its old name when the new one is not set, and every
+  process logs once, on stderr, the old names it read (never their values). Names a
+  configuration chooses (`*_env` values such as `CVEWATCH_MASTODON_TOKEN`, `client_id_env` in
+  goweb's providers file) are read exactly as written. Cookies (`__Host-rastreia*`), the API
+  token prefix (`cve-watch_`) and the data files (`users.json`, `tokens.json`, `sessions.json`)
+  do not change: nobody is signed out and every token keeps working.
+
+### Deprecated
+- The `CVE_WATCH_*` names: **1.0 no longer reads them.**
+- The panel's settings as variables: 1.0 reads them only from the file (the environment keeps
+  `RASTREIA_LISTEN`, `RASTREIA_DATA`, `RASTREIA_DB`, `RASTREIA_CONFIG` and the secrets).
+- The TOML format (`config.toml`): still read, with a warning at load; **1.0 removes it**, with
+  `rastreia config import`. Convert once with `rastreia config import config.toml > rastreia.yaml`.
+
+### Adopting the file
+
+Upgrade both containers to 0.25.0 first, with the environment as it is: a 0.24 worker refuses a
+file with a `panel:` section. Then, in infra-config's `cve-watch/web-setup.sh`:
+
+1. Step 6, `/etc/cve-watch/web.env`: keep only the places and secrets, under the new names:
+   `RASTREIA_SECRET`, `RASTREIA_AUTH_KEY`, `RASTREIA_DATA=/data` and
+   `RASTREIA_CONFIG=/etc/rastreia/rastreia.yaml`; the NVD key line becomes
+   `sed -n 's/^NVD_API_KEY=/RASTREIA_NVD_API_KEY=/p' /etc/cve-watch/checker.env >> /etc/cve-watch/web.env`.
+   Drop `CVE_WATCH_AUTH`, `CVE_WATCH_TOTP_LEVEL`, `CVE_WATCH_BASE_URL`,
+   `CVE_WATCH_TRUSTED_PROXIES`, `CVE_WATCH_DB` (db.env sets it), `CVE_WATCH_FAMILY`,
+   `CVE_WATCH_LANG`, `CVE_WATCH_TZ` and `CVE_WATCH_AUTH_CONFIG`, and the `sed -i` that deletes
+   the first two when the vigia sign-in is on. `CVE_WATCH_LOGIN_CLIENT_ID` and
+   `CVE_WATCH_LOGIN_CLIENT_SECRET` stay as they are: `auth.yaml` names them (rename them only
+   together with its `client_id_env`/`client_secret_env`).
+2. Step 6, `docker create cve-watch-web`: add `-v /etc/cve-watch/conf:/etc/rastreia:ro` (the
+   directory, as for the worker).
+3. `/etc/cve-watch/conf/rastreia.yaml` (wherever it is written): add the panel section, the
+   values web.env had:
+
+   ```yaml
+   panel:
+     base_url: https://$HOST              # the script's HOST
+     lang: pt                             # what web.env had for each of these
+     family: gcn
+     timezone: <web.env's CVE_WATCH_TZ>
+     trusted_proxies: ["$NET_SUBNET"]     # the script's NET_SUBNET
+     sign_in:
+       providers_file: /auth/auth.yaml   # with the vigia sign-in (LOGIN_CLIENT_ID and its secret set)
+       # without it, instead:
+       # type: local
+       # local: {totp_level: "off"}
+   ```
+
+4. Steps 6 and 7, `db.env`: `RASTREIA_DB=postgres://...` instead of `CVE_WATCH_DB=`.
+5. Step 7, `worker.env`: `RASTREIA_WORKER_KEY` instead of `CVE_WATCH_WORKER_KEY`, in the
+   `printf` and, once, in the existing file
+   (`sed -i 's/^CVE_WATCH_WORKER_KEY=/RASTREIA_WORKER_KEY=/' /etc/cve-watch/worker.env`).
+6. Run steps 6 and 7. The logs then show `config: ... panel sets ...` and no
+   "deprecated variables in use" line. The `config.toml` block and the `config import` branch of
+   step 7 keep working until 1.0; drop them before upgrading to it.
+
 ## 0.24.3 — 2026-12-21
 
 ### Changed

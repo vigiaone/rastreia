@@ -10,8 +10,9 @@ of the **vigia** stack, next to [atualiza](https://gitlab.gutocarvalho.net/open/
 [registra](https://gitlab.gutocarvalho.net/open/vigia/registra), and can report to
 [vigia](https://gitlab.gutocarvalho.net/open/vigia/centraliza), the stack's central dashboard.
 
-> Formerly **cve-watch** (renamed in 0.17.0). The settings keep the `CVE_WATCH_` prefix, the
-> default database file is still `cve-watch.db` and API tokens still read `cve-watch_<id>_<secret>`.
+> Formerly **cve-watch** (renamed in 0.17.0). The variables are `RASTREIA_*` since 0.25.0; the old
+> `CVE_WATCH_*` names are still read until 1.0 (with a warning in the log). The default database
+> file is still `cve-watch.db` and API tokens still read `cve-watch_<id>_<secret>`.
 
 ## Contents
 
@@ -132,14 +133,15 @@ tokens in step 3.
 ```sh
 git clone https://gitlab.gutocarvalho.net/open/vigia/rastreia.git && cd rastreia
 cp .env.example .env                    # passwords, image, host port: read by docker compose
-cp rastreia.env.example rastreia.env    # the panel: sign-in and address (step 2)
+cp rastreia.env.example rastreia.env    # the panel's two secrets (its settings are in rastreia.yaml)
 cp worker.env.example worker.env        # the worker: its key and the secrets (step 3)
-mkdir -p config && cp config.example.yaml config/rastreia.yaml   # products, sources, notifiers
+mkdir -p config && cp config.example.yaml config/rastreia.yaml   # products, sources, notifiers, panel
 ```
 
-Fill `.env`: each password with `openssl rand -hex 24`. In `rastreia.env`, set
-`CVE_WATCH_BASE_URL` to the panel's address and `CVE_WATCH_SECRET` and `CVE_WATCH_AUTH_KEY` to two
-different values from `openssl rand -hex 32`. In `config/rastreia.yaml`, list your products (see
+Fill `.env`: each password with `openssl rand -hex 24`. In `rastreia.env`, set `RASTREIA_SECRET`
+and `RASTREIA_AUTH_KEY` to two different values from `openssl rand -hex 32`. In
+`config/rastreia.yaml`, set `panel.base_url` to the panel's address and
+`panel.trusted_proxies` to your reverse proxy, and list your products (see
 [Configuring products](#configuring-products)); the example watches a typical Linux and
 Kubernetes stack. Its Mastodon notifier is on and points at `mastodon.example`: fill it in
 (step 3) or set its `enabled: false`.
@@ -154,13 +156,14 @@ Every page needs a signed-in person. Each one gets one of three levels:
 | editor | also add, change and pause products on the web, and "check now" |
 | admin | also change the schedule, the notification channels, the saved credentials and (local) the accounts |
 
-Pick one provider with `CVE_WATCH_AUTH` in `rastreia.env`.
+Pick one provider with `panel.sign_in.type` in `config/rastreia.yaml` (each key there also has
+its `RASTREIA_*` variable, see [Settings](#settings)).
 
-**a. Local accounts** (`CVE_WATCH_AUTH=local`, the example's default). rastreia keeps the accounts
+**a. Local accounts** (`type: local`, the example's default). rastreia keeps the accounts
 in `/data/users.json`. Administrators must set up TOTP at their first sign-in
-(`CVE_WATCH_TOTP_LEVEL` changes who needs it). You make the first administrator after step 4.
+(`panel.sign_in.local.totp_level` changes who needs it). You make the first administrator after step 4.
 
-**b. Mastodon** (`CVE_WATCH_AUTH=mastodon`). People sign in with their account on an instance, and
+**b. Mastodon** (`type: mastodon`). People sign in with their account on an instance, and
 their role on it gives the level.
 1. Roles: in *Administration → Roles* on the instance, see the names of the roles that should get
    in (e.g. Owner, Admin, Moderator), spelled exactly as the instance spells them. Accounts whose
@@ -175,21 +178,28 @@ curl -F client_name=rastreia -F scopes=profile \
   https://example.social/api/v1/apps
 ```
 
-3. In `rastreia.env`:
+3. In `config/rastreia.yaml`, and the secret in `rastreia.env` as `RASTREIA_CLIENT_SECRET=...`:
 
-```sh
-CVE_WATCH_AUTH=mastodon
-CVE_WATCH_INSTANCE=https://example.social
-CVE_WATCH_CLIENT_ID=...
-CVE_WATCH_CLIENT_SECRET=...
-CVE_WATCH_ROLES=Owner=admin,Admin=admin,Moderator=editor   # a bare name is a viewer
+```yaml
+panel:
+  sign_in:
+    type: mastodon
+    mastodon:
+      instance: https://example.social
+    client_id: ...
+    client_secret_env: RASTREIA_CLIENT_SECRET
+    roles: [Owner=admin, Admin=admin, Moderator=editor]   # a bare name is a viewer
 ```
 
-**c. OpenID Connect** (`CVE_WATCH_AUTH=oidc`). In your provider, make a confidential web client with
+**c. OpenID Connect** (`type: oidc`). In your provider, make a confidential web client with
 the redirect URI `https://rastreia.example.org/auth/callback` and a claim with the person's groups
-(default `groups`). Then set `CVE_WATCH_OIDC_ISSUER`, `CVE_WATCH_CLIENT_ID`, `CVE_WATCH_CLIENT_SECRET`,
-`CVE_WATCH_ROLES` (group names this time) and, if the provider needs it to send the groups,
-`CVE_WATCH_OIDC_SCOPES="openid profile groups"`. Test the client by signing in after step 4.
+(default `groups`). Then set `panel.sign_in.oidc.issuer`, `client_id`, `client_secret_env` (the
+secret in `rastreia.env`), `roles` (group names this time) and, if the provider needs it to send
+the groups, `oidc.scopes: [openid, profile, groups]`. Test the client by signing in after step 4.
+
+**Several providers** (local accounts and an OIDC sign-in side by side, say): goweb's own
+providers file, named by `panel.sign_in.providers_file` instead of `type` and the per-provider
+keys.
 
 Sign-in comes from [open/base/goweb](https://gitlab.gutocarvalho.net/open/base/goweb), the same as
 the rest of the stack; its README has every option.
@@ -209,7 +219,7 @@ notifiers:
 
 | Variable (the example's name) | Account | Scopes | For | Required |
 |---|---|---|---|---|
-| `CVE_WATCH_WORKER_KEY` | none: `openssl rand -hex 32` | | seals what admins save on the panel (credentials, channels); without it nothing can be saved there | recommended |
+| `RASTREIA_WORKER_KEY` | none: `openssl rand -hex 32` | | seals what admins save on the panel (credentials, channels); without it nothing can be saved there | recommended |
 | `NVD_API_KEY` | your e-mail on [NVD's form](https://nvd.nist.gov/developers/request-an-api-key) | | NVD's rate limit (a check takes ~1 min instead of ~6) | recommended |
 | `GITHUB_TOKEN` | any GitHub account | **none**: a classic token with no scopes, or a fine-grained one with public repositories read-only | GitHub's rate limit for the advisories; a token with any scope fails the panel's test | optional |
 | `CVEWATCH_MASTODON_TOKEN` | a bot account on any Mastodon instance (no role needed): *Preferences → Development → New application*, then "Your access token" | `write:statuses` | `mastodon` alerts, a DM to `mention` by default | for `mastodon` |
@@ -258,7 +268,7 @@ curl -s http://127.0.0.1:8080/healthz # ok
 
 PostgreSQL creates rastreia's role and database on its first boot, and rastreia makes its tables at
 start. Point your reverse proxy at `127.0.0.1:8080` (`RASTREIA_PORT` in `.env` changes it) for
-`CVE_WATCH_BASE_URL`, and set `CVE_WATCH_TRUSTED_PROXIES` to the proxy's address. Then:
+`panel.base_url`, with `panel.trusted_proxies` set to the proxy's address. Then:
 
 1. With local accounts, make the first administrator. It prints a password once; change it at the
    first sign-in, where TOTP is set up too:
@@ -280,35 +290,49 @@ lock). The compose file's default is `latest`; pin the immutable `X.Y.Z-BUILD` i
 
 ### Settings
 
-- [`rastreia.env.example`](rastreia.env.example): the panel's settings, each one commented.
+- [`config.example.yaml`](config.example.yaml): products, sources, notifiers, heartbeat, daily
+  summary, and the panel's settings in its `panel:` section; see
+  [The configuration file](#the-configuration-file).
+- [`rastreia.env.example`](rastreia.env.example): the panel's environment, its two secrets.
 - [`worker.env.example`](worker.env.example): the worker's key and the secrets the config names.
 - [`.env.example`](.env.example): the database passwords, the image and the host port, read by
-  `docker-compose.yml`, which builds `CVE_WATCH_DB` from them.
-- [`config.example.yaml`](config.example.yaml): products, sources, notifiers, heartbeat, daily
-  summary; see [The configuration file](#the-configuration-file).
+  `docker-compose.yml`, which builds `RASTREIA_DB` from them.
 
-The panel's variables:
+The panel (decision 0014) reads the `panel:` section of the file `RASTREIA_CONFIG` names, the
+same `rastreia.yaml` as the worker, and reads it again every 30 s: `lang` changes at once, the
+other keys at the next restart (the log says which). Each key stands for one variable; a key the
+file sets wins, and until 1.0 the variable still fills a key the file leaves out (the start log
+lists those). Without `RASTREIA_CONFIG` the panel reads the variables alone, as before 0.25.
+Every variable is also read under its old name, `CVE_WATCH_*`, until 1.0. A `*_env` key holds the
+name of the variable with the secret: its own variable, the one its source names (the same NVD key,
+the same GitHub token) or any variable outside `RASTREIA_*` and `CVE_WATCH_*`; never another
+secret's.
 
-| Variable | Default | What |
-|---|---|---|
-| `CVE_WATCH_DB` | `cve-watch.db` | a `postgres://` DSN (compose sets it) or a SQLite file (development); wins over `database` in the config |
-| `CVE_WATCH_DATA` | the SQLite file's directory | where `users.json`, `tokens.json` and `sessions.json` live; required with PostgreSQL (compose: `/data`) |
-| `CVE_WATCH_SESSIONS_FILE` | `$CVE_WATCH_DATA/sessions.json` | the sessions ended by sign-out, so a copied cookie stays refused after a restart |
-| `CVE_WATCH_AUTH` | `mastodon` | `local`, `mastodon` or `oidc` (step 2) |
-| `CVE_WATCH_BASE_URL` | | the panel's public address (required) |
-| `CVE_WATCH_SECRET`, `CVE_WATCH_AUTH_KEY` | | 32+ characters each, different; changing `SECRET` signs everyone out |
-| `CVE_WATCH_ROLES` | | mastodon and oidc: `Name=admin,Name=editor,Name` |
-| `CVE_WATCH_INSTANCE`, `CVE_WATCH_OIDC_ISSUER`, `CVE_WATCH_CLIENT_ID`, `CVE_WATCH_CLIENT_SECRET` | | the provider (step 2) |
-| `CVE_WATCH_TOTP_LEVEL` | `admin` | local: who must use TOTP, `viewer`, `editor`, `admin` or `off` |
-| `CVE_WATCH_TRUSTED_PROXIES` | | the reverse proxy's address, so rate limits see the real client |
-| `CVE_WATCH_LISTEN` | `:8080` | address inside the container; the healthcheck follows it |
-| `CVE_WATCH_TZ` | `UTC` | dates on the pages and where "today" starts |
-| `CVE_WATCH_LANG` | `en` | when the browser asks for neither `pt` nor `en` |
-| `CVE_WATCH_NVD_API_KEY`, `CVE_WATCH_GITHUB_TOKEN` | | optional, for the products page's Test button |
-| `CVE_WATCH_FAMILY` | `gcn` | the look: `gcn` (red) or `bolha` (yellow), see [VISUAL.md](VISUAL.md) |
+| Key in `panel:` | Variable | Default | What |
+|---|---|---|---|
+| | `RASTREIA_CONFIG` | | the `rastreia.yaml` with the `panel:` section; also the default of `-c` |
+| | `RASTREIA_DB` | `cve-watch.db` | a `postgres://` DSN (compose sets it) or a SQLite file (development); wins over `database` in the config |
+| | `RASTREIA_DATA` | the SQLite file's directory | where `users.json`, `tokens.json` and `sessions.json` live; required with PostgreSQL (compose: `/data`) |
+| | `RASTREIA_LISTEN` | `:8080` | address inside the container; the healthcheck follows it |
+| | `RASTREIA_SECRET`, `RASTREIA_AUTH_KEY` | | 32+ characters each, different; changing `SECRET` signs everyone out |
+| `base_url` | `RASTREIA_BASE_URL` | | the panel's public address (required) |
+| `lang` | `RASTREIA_LANG` | `en` | when the browser asks for neither `pt` nor `en` (live) |
+| `family` | `RASTREIA_FAMILY` | `gcn` | the look: `gcn` (red) or `bolha` (yellow), see [VISUAL.md](VISUAL.md) |
+| `timezone` | `RASTREIA_TZ` | `UTC` | dates on the pages and where "today" starts |
+| `trusted_proxies` | `RASTREIA_TRUSTED_PROXIES` | | the reverse proxy's address, so rate limits see the real client |
+| `nvd_api_key_env`, `github_token_env` | `RASTREIA_NVD_API_KEY`, `RASTREIA_GITHUB_TOKEN` | | optional, for the products page's Test button |
+| `sign_in.type` | `RASTREIA_AUTH` | `mastodon` | `local`, `mastodon` or `oidc` (step 2) |
+| `sign_in.providers_file` | `RASTREIA_AUTH_CONFIG` | | goweb's file of several providers, instead of `type` |
+| `sign_in.session_ttl`, `sign_in.sessions_file` | `RASTREIA_SESSION_TTL`, `RASTREIA_SESSIONS_FILE` | `4h`, `$RASTREIA_DATA/sessions.json` | how long a session lasts; the sessions ended by sign-out, so a copied cookie stays refused after a restart |
+| `sign_in.global_admins` | `RASTREIA_GLOBAL_ADMINS` | | accounts that are admins whatever their role |
+| `sign_in.roles` | `RASTREIA_ROLES` | | mastodon and oidc: `Name=admin`, `Name=editor`, `Name` |
+| `sign_in.client_id`, `sign_in.client_secret_env` | `RASTREIA_CLIENT_ID`, `RASTREIA_CLIENT_SECRET` | | the provider's client (step 2) |
+| `sign_in.oidc.*`, `sign_in.mastodon.instance` | `RASTREIA_OIDC_*`, `RASTREIA_INSTANCE` | | the provider (step 2) |
+| `sign_in.local.users_file`, `sign_in.local.totp_level` | `RASTREIA_USERS_FILE`, `RASTREIA_TOTP_LEVEL` | `$RASTREIA_DATA/users.json`, `admin` | local: the accounts, and who must use TOTP (`viewer`, `editor`, `admin` or `off`) |
 
-The worker reads `CVE_WATCH_DB`, `CVE_WATCH_WORKER_KEY` and the variables its config names
-(step 3).
+The worker reads `RASTREIA_DB`, `RASTREIA_WORKER_KEY`, `RASTREIA_INSTANCE_NAME` (its name on the
+central platform, default the host name) and the variables its config names (step 3); it checks
+the `panel:` section's keys and ignores it.
 
 ### Other ways to run
 
@@ -326,8 +350,9 @@ With the worker up, use the one-shot only with `--dry-run` (two fetchers could s
 twice).
 
 **Kubernetes.** Two Deployments from the same image: `serve` (one port, 8080, behind your
-ingress, a volume for `CVE_WATCH_DATA`) and `worker -c /etc/rastreia/rastreia.yaml` (no port, the
-config in a ConfigMap mounted as a directory), the secrets in two Secrets through `envFrom` (the
+ingress, a volume for `RASTREIA_DATA`, `RASTREIA_CONFIG=/etc/rastreia/rastreia.yaml`) and
+`worker -c /etc/rastreia/rastreia.yaml` (no port), both mounting the config's ConfigMap as a
+directory, the secrets in two Secrets through `envFrom` (the
 worker's never given to the panel), and a PostgreSQL you provide.
 
 **From source** (Go 1.26+): `go build -o rastreia .`, then `rastreia serve` and
@@ -420,7 +445,7 @@ JSON 404 (405 for a wrong method).
 | 500 | `internal` | Something failed on the server (the log says what); try again |
 | 503 | `unavailable` | The tokens file can't be read; try again |
 
-Behind a proxy, set `CVE_WATCH_TRUSTED_PROXIES` so the bad-token limit counts each client, not the
+Behind a proxy, set `RASTREIA_TRUSTED_PROXIES` so the bad-token limit counts each client, not the
 proxy.
 
 ### Examples
@@ -446,7 +471,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $API/checks
 
 `rastreia.yaml` (decision 0010) holds the products, sources, notifiers and the rest; secrets never
 go in it. The format follows the file name: `.yaml`/`.yml` is YAML, anything else is the older
-TOML (`config.toml`, still read). Unknown keys, bad regexes and a `*_env` value that is not a
+TOML (`config.toml`, still read in 0.x, deprecated). Unknown keys, bad regexes and a `*_env` value that is not a
 variable name are refused when the file loads, naming what is wrong.
 
 ```sh
@@ -454,14 +479,15 @@ rastreia config import config.toml > rastreia.yaml   # convert (values only: TOM
 rastreia config check rastreia.yaml                  # what the worker would say about the file
 ```
 
-The worker reads the file again when it changes, between jobs: a pipeline can write it and the
+The panel reads its `panel:` section from the same file (see [Settings](#settings)). The worker reads the file again when it changes, between jobs: a pipeline can write it and the
 next tick (30 s) takes it, with no restart. A file that does not load is refused and logged once,
-and the config in force stays; across a restart too, when `CVE_WATCH_DB` is set: the worker
+and the config in force stays; across a restart too, when `RASTREIA_DB` is set: the worker
 keeps the last accepted file in the database and starts on it. Only `database` and the default
 schedule's time zone are read at start. Write the file atomically (to a temporary name, then
 `mv`), and in a container mount its directory, not the file itself (a mounted file keeps the old
-content after an `mv`). The panel does not read the file: products from it show there after the
-next check.
+content after an `mv`). Products from the file show on the panel after the worker takes it. The
+TOML format is deprecated since 0.25 (a warning at load) and no longer read from 1.0: convert it
+once with `rastreia config import`.
 
 ## Heartbeat (optional, recommended)
 
@@ -517,7 +543,7 @@ rastreia -c rastreia.yaml --init                  # first run: record current fi
 rastreia -c rastreia.yaml                         # normal run
 rastreia -c rastreia.yaml --daily-summary         # once a day: report on yesterday (add --dry-run to print)
 rastreia worker -c rastreia.yaml                  # the schedule and the queue (replaces cron)
-rastreia serve                                    # the panel (settings from CVE_WATCH_* variables)
+rastreia serve                                    # the panel (panel: in $RASTREIA_CONFIG, over RASTREIA_* variables)
 ```
 
 Without `--since`, a run looks back from the previous run, with two days of overlap because NVD scores arrive
@@ -551,7 +577,7 @@ Kinds are declared as data, so adding Slack, Telegram, ntfy or a signed webhook 
 
 The NVD API key and a GitHub token (both optional; they lift the sources' rate limits) can be saved
 on the panel, Settings → Credentials. What is typed is sealed with the worker's public key: only the
-worker, which holds `CVE_WATCH_WORKER_KEY` (64 hex characters, e.g. `openssl rand -hex 32`), can
+worker, which holds `RASTREIA_WORKER_KEY` (64 hex characters, e.g. `openssl rand -hex 32`), can
 read it; the panel and its pages cannot. Saved credentials win over the worker's `*_env` variables.
 Use a GitHub token with no scopes: one with any scope fails the test. Decision
 [0005](docs/decisions/0005-sealed-secrets.md).
@@ -614,15 +640,15 @@ panel's form is built from the kind's fields, so a new kind needs no page. See r
 ## State
 
 One database keeps every critical finding with its details, what was sent and when, the run log, the
-schedule and queue, credentials and channels. In production it is PostgreSQL: `CVE_WATCH_DB` holds the DSN
-(it wins over `database` in the config file, so the password never goes in the file) and `CVE_WATCH_DATA` the
+schedule and queue, credentials and channels. In production it is PostgreSQL: `RASTREIA_DB` holds the DSN
+(it wins over `database` in the config file, so the password never goes in the file) and `RASTREIA_DATA` the
 directory of accounts and API tokens. Without it, a SQLite file (`database`, default `cve-watch.db`; WAL
 mode lets the checker and the panel use it at once). If `state_file` points to the Python version's
 `state.json`, the first run imports it once. Run with `--init` on a new database to record what exists
 today without alerting.
 
 To move from SQLite to PostgreSQL (decision 0009): stop the worker and the panel, back up the file, then
-`CVE_WATCH_DB=postgres://... rastreia db import /data/cve-watch.db` into a fresh database. It copies every
+`RASTREIA_DB=postgres://... rastreia db import /data/cve-watch.db` into a fresh database. It copies every
 table in one transaction, prints the rows read and written per table, and refuses a database that already
 has data. The SQLite file is only read: going back is starting the old image with the old settings.
 

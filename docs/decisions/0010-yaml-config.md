@@ -1,6 +1,6 @@
 # 0010. The configuration file is YAML, and the worker reloads it
 
-- Status: Accepted; amended by [0013](0013-panel-env-and-migration-order.md)
+- Status: Accepted; amended by [0013](0013-panel-env-and-migration-order.md) and [0014](0014-panel-in-rastreia-yaml.md) (the panel reads the file; TOML deprecated)
 - Date: 2026-12-17
 - Amends: [0002](0002-go-and-sqlite.md) (config.toml)
 
