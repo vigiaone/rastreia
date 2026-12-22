@@ -117,22 +117,24 @@ func TestRetiredEnv(t *testing.T) {
 	prod := prodEnv(t, dir, true)
 	prod["RASTREIA_CONFIG"] = "/etc/rastreia/rastreia.yaml"
 	// checker.env, worker.env: the worker's
-	for _, k := range []string{"CVEWATCH_MASTODON_TOKEN", "CVEWATCH_KUMA_PUSH_URL", "NVD_API_KEY", "GITHUB_TOKEN", "VIGIA_CENTRAL_TOKEN", "RASTREIA_WORKER_KEY", "RASTREIA_LISTEN", "RASTREIA_INSTANCE_NAME", "RASTREIA_GITHUB_TOKEN", "RASTREIA_CLIENT_SECRET"} {
+	for _, k := range []string{"CVEWATCH_MASTODON_TOKEN", "CVEWATCH_KUMA_PUSH_URL", "NVD_API_KEY", "GITHUB_TOKEN", "VIGIA_CENTRAL_TOKEN", "RASTREIA_WORKER_KEY", "RASTREIA_LISTEN", "RASTREIA_GITHUB_TOKEN", "RASTREIA_CLIENT_SECRET"} {
 		prod[k] = "x"
 	}
 	if err := retiredEnv(environ(prod)); err != nil {
 		t.Fatalf("production refused: %v", err)
 	}
 	bad := map[string]string{
-		"CVE_WATCH_DB":          "postgres://u:s3cret@h/db",
-		"CVE_WATCH_LANG":        "pt",
-		"CVE_WATCH_SECRET":      "s3cret-s3cret-s3cret-s3cret-s3cret",
-		"CVE_WATCH_AUTH_CONFIG": "/auth/auth.yaml",
-		"RASTREIA_BASE_URL":     "https://s3cret.example",
-		"RASTREIA_TZ":           "America/Manaus",
-		"RASTREIA_AUTH_CONFIG":  "/auth/auth.yaml",
-		"RASTREIA_FAMILY":       "",   // empty: unset
-		"CVE_WATCH_TZ":          "  ", // blank: unset
+		"CVE_WATCH_DB":            "postgres://u:s3cret@h/db",
+		"CVE_WATCH_LANG":          "pt",
+		"CVE_WATCH_SECRET":        "s3cret-s3cret-s3cret-s3cret-s3cret",
+		"CVE_WATCH_AUTH_CONFIG":   "/auth/auth.yaml",
+		"RASTREIA_BASE_URL":       "https://s3cret.example",
+		"RASTREIA_TZ":             "America/Manaus",
+		"RASTREIA_AUTH_CONFIG":    "/auth/auth.yaml",
+		"RASTREIA_INSTANCE_NAME":  "s3cret-host", // 1.1: vigia_central.instance_name
+		"CVE_WATCH_INSTANCE_NAME": "s3cret-host",
+		"RASTREIA_FAMILY":         "",   // empty: unset
+		"CVE_WATCH_TZ":            "  ", // blank: unset
 	}
 	err := retiredEnv(append(environ(prod), environ(bad)...))
 	if err == nil {
@@ -147,6 +149,8 @@ func TestRetiredEnv(t *testing.T) {
 		"RASTREIA_BASE_URL is no longer read: set panel.base_url in rastreia.yaml",
 		"RASTREIA_TZ is no longer read: set panel.timezone in rastreia.yaml",
 		"RASTREIA_AUTH_CONFIG is no longer read: set panel.sign_in.providers_file in rastreia.yaml",
+		"RASTREIA_INSTANCE_NAME is no longer read: set vigia_central.instance_name in rastreia.yaml",
+		"CVE_WATCH_INSTANCE_NAME is no longer read: set vigia_central.instance_name in rastreia.yaml",
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("missing %q in\n%s", want, msg)
@@ -161,8 +165,12 @@ func TestRetiredEnv(t *testing.T) {
 	if err := retiredEnv([]string{"RASTREIA_DB=a.db", "CVE_WATCH_DB=a.db"}); err == nil {
 		t.Fatal("CVE_WATCH_DB beside RASTREIA_DB accepted")
 	}
+	// an empty RASTREIA_INSTANCE_NAME counts as unset, as before 1.1
+	if err := retiredEnv([]string{"RASTREIA_INSTANCE_NAME=", "RASTREIA_INSTANCE_NAME= "}); err != nil {
+		t.Fatalf("empty RASTREIA_INSTANCE_NAME refused: %v", err)
+	}
 	// every setting the file holds, and only those, is refused as a variable
-	for _, k := range fileKeys {
+	for _, k := range append(fileKeys[:len(fileKeys):len(fileKeys)], retiredWorker...) {
 		err := retiredEnv([]string{k.env + "=x"})
 		if k.secret != (err == nil) {
 			t.Errorf("%s (secret %v): %v", k.env, k.secret, err)
@@ -457,6 +465,46 @@ func TestConfigFile(t *testing.T) {
 	}
 	if _, err := watch.LoadConfig("config.example.yaml"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestAuthExample: auth.example.yaml, named by panel.sign_in.providers_file as the example
+// config's comment says (/config/auth.yaml, decision 0004 of go-app-template), gives the panel
+// both of its providers with the client from the two variables it names.
+func TestAuthExample(t *testing.T) {
+	b, err := os.ReadFile("auth.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ex, _ := os.ReadFile("config.example.yaml")
+	if !bytes.Contains(ex, []byte("# providers_file: /config/auth.yaml")) {
+		t.Fatal("config.example.yaml does not point providers_file at /config/auth.yaml")
+	}
+	clearAppEnv(t)
+	dir := t.TempDir()
+	auth := filepath.Join(dir, "auth.yaml")
+	if err := os.WriteFile(auth, bytes.ReplaceAll(b, []byte("/data/"), []byte(dir+"/")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RASTREIA_SECRET", strings.Repeat("s", 32))
+	t.Setenv("RASTREIA_AUTH_KEY", strings.Repeat("k", 32))
+	t.Setenv("RASTREIA_DATA", dir)
+	t.Setenv("RASTREIA_DB", filepath.Join(dir, "r.db"))
+	t.Setenv("RASTREIA_LOGIN_CLIENT_ID", "client-id")
+	t.Setenv("RASTREIA_LOGIN_CLIENT_SECRET", "client-secret")
+	path := filepath.Join(dir, "rastreia.yaml")
+	writeConfig(t, path, "panel:\n  base_url: https://rastreia.example\n  sign_in:\n    providers_file: "+auth+"\n")
+	t.Setenv("RASTREIA_CONFIG", path)
+	c, st, _, err := startConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	got := snapshot(t, c)
+	for _, want := range []string{"local id=local", "oidc id=sso https://id.example.org client=9 secret=13 end=true"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %s", want, got)
+		}
 	}
 }
 

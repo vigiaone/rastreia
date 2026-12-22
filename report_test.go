@@ -137,6 +137,37 @@ func TestNewReporterOff(t *testing.T) {
 	}
 }
 
+// TestInstanceName: the worker's name on the platform comes from vigia_central.instance_name
+// (1.1), the host's name when the key is empty or left out; RASTREIA_INSTANCE_NAME is never
+// read (retiredEnv refuses it at start). A changed name waits for a restart, as the URL does.
+func TestInstanceName(t *testing.T) {
+	w, _ := testWorker(t)
+	get := func(k string) string {
+		if k == "RASTREIA_INSTANCE_NAME" {
+			return "from-env"
+		}
+		return "tok"
+	}
+	host, _ := os.Hostname()
+	for name, want := range map[string]string{"kuma-rastreia": "kuma-rastreia", "  kuma  ": "kuma", "": host} {
+		w.cfg.VigiaCentral = &watch.Central{URL: "https://app.vigia.example", TokenEnv: "VIGIA_CENTRAL_TOKEN", InstanceName: name}
+		rep, err := newReporter(w.cfg, w.st, get)
+		if err != nil || rep == nil || rep.Instance != want {
+			t.Errorf("instance_name %q: %v %v", name, rep, err)
+		}
+	}
+	cfg, err := watch.ParseConfig("rastreia.yaml", []byte("products:\n  - name: nginx\n    keywords: [nginx]\nvigia_central:\n  url: https://app.vigia.example\n  token_env: VIGIA_CENTRAL_TOKEN\n  instance_name: kuma\n"))
+	if err != nil || cfg.InstanceName() != "kuma" {
+		t.Fatalf("%v %v", cfg, err)
+	}
+	next := *cfg
+	next.VigiaCentral = &watch.Central{URL: cfg.VigiaCentral.URL, TokenEnv: cfg.VigiaCentral.TokenEnv, InstanceName: "other"}
+	keepCentral(cfg, &next)
+	if next.InstanceName() != "kuma" {
+		t.Errorf("a reload changed the instance name to %q", next.InstanceName())
+	}
+}
+
 // reportFiles are the files of the reporting part, in the three packages it plugs into.
 var reportFiles = []string{"report.go", "report_test.go", "internal/store/report.go", "internal/store/report_test.go",
 	"internal/watch/report.go", "internal/watch/report_test.go"}

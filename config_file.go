@@ -28,7 +28,7 @@ import (
 // Only in the environment: where the process runs and its data (RASTREIA_LISTEN, which the
 // healthcheck reads; RASTREIA_DATA; RASTREIA_DB, where the file's last good copy lives;
 // RASTREIA_CONFIG), the fixed secrets RASTREIA_SECRET and RASTREIA_AUTH_KEY, the worker's
-// RASTREIA_WORKER_KEY and RASTREIA_INSTANCE_NAME, and the secrets the file's *_env keys name
+// RASTREIA_WORKER_KEY, and the secrets the file's *_env keys name
 // (by default the products page's RASTREIA_NVD_API_KEY and RASTREIA_GITHUB_TOKEN, the sign-in's
 // RASTREIA_CLIENT_SECRET).
 //
@@ -73,6 +73,25 @@ var fileKeys = []fileKey{
 	{key: "panel.sign_in.mastodon.instance", env: "RASTREIA_INSTANCE"},
 	{key: "panel.sign_in.local.users_file", env: "RASTREIA_USERS_FILE"},
 	{key: "panel.sign_in.local.totp_level", env: "RASTREIA_TOTP_LEVEL"},
+}
+
+// retiredWorker are the worker's former setting variables and their keys in rastreia.yaml,
+// added by the optional parts that read them (report.go: vigia_central.instance_name, 1.1).
+// retiredEnv refuses them as it does the panel's.
+var retiredWorker []fileKey
+
+// settingKey is the file key a former setting variable moved to (the panel's or the worker's);
+// false for a secret, a place, or a name rastreia never read.
+func settingKey(env string) (string, bool) {
+	if k, ok := keyOf(env); ok && !k.secret {
+		return k.key, true
+	}
+	for _, k := range retiredWorker {
+		if k.env == env {
+			return k.key, true
+		}
+	}
+	return "", false
 }
 
 func keyOf(env string) (fileKey, bool) {
@@ -136,8 +155,8 @@ func retiredEnv(environ []string) error {
 	var msgs []string
 	for _, old := range watch.OldNames(environ) {
 		s, _ := watch.OldName(old)
-		if k, ok := keyOf(watch.EnvPrefix + s); ok && !k.secret {
-			msgs = append(msgs, fmt.Sprintf("%s is no longer read: set %s in rastreia.yaml", old, k.key))
+		if key, ok := settingKey(watch.EnvPrefix + s); ok {
+			msgs = append(msgs, fmt.Sprintf("%s is no longer read: set %s in rastreia.yaml", old, key))
 		} else {
 			msgs = append(msgs, fmt.Sprintf("%s is no longer read: rename it to %s%s", old, watch.EnvPrefix, s))
 		}
@@ -148,7 +167,7 @@ func retiredEnv(environ []string) error {
 			set[k] = true
 		}
 	}
-	for _, k := range fileKeys {
+	for _, k := range append(fileKeys[:len(fileKeys):len(fileKeys)], retiredWorker...) {
 		if !k.secret && set[k.env] {
 			msgs = append(msgs, fmt.Sprintf("%s is no longer read: set %s in rastreia.yaml", k.env, k.key))
 		}

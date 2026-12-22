@@ -31,7 +31,7 @@ scripts/pre-pr.sh           # every CI gate, locally (Docker only); --quick whil
 go run . -c rastreia.yaml --dry-run --since 30d    # real sources, sends nothing, writes nothing
 go run . config check config.example.yaml          # validate a config file, panel section included
 # the panel on :8080 with a local account: rastreia.yaml from config.example.yaml (base_url
-# http://127.0.0.1:8080, no TOTP), the two secrets in the environment (rastreia.env.example)
+# http://127.0.0.1:8080, no TOTP), the two secrets in the environment (panel.env.example)
 RASTREIA_CONFIG=rastreia.yaml RASTREIA_SECRET=... RASTREIA_AUTH_KEY=... go run . user add ana viewer
 RASTREIA_CONFIG=rastreia.yaml RASTREIA_SECRET=... RASTREIA_AUTH_KEY=... go run . serve
 docker build --build-arg BUILD=local -t rastreia:local .
@@ -64,7 +64,7 @@ docker build --build-arg BUILD=local -t rastreia:local .
 | `templates/`, `assets/` | pages; `assets/style.css` is a copy from open/base/ui (never edited here), `assets/rastreia.css` is ours |
 | `config.example.yaml` | example products, sources, notifiers and every panel key (`TestConfigFile`, `TestExampleYAML`) |
 | `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb; 0008: read-only API; 0009: PostgreSQL; 0010: YAML config, reloaded; 0011: write API; 0012: report to central; 0013: migration order (the rest superseded); 0014: panel in rastreia.yaml; 0015: 1.0, settings only in the file, no CVE_WATCH_* names, no TOML) |
-| `docker-compose.yml`, `.env.example`, `rastreia.env.example`, `worker.env.example`, `contrib/initdb/` | the install (README > Install): PostgreSQL with its first-boot role and database, the panel, the worker; `.env` is compose's, `rastreia.env` the panel's secrets (its settings are in `config/rastreia.yaml`), `worker.env` the worker's (secrets the panel never gets). Tested from a clean copy: change them together with the README |
+| `docker-compose.yml`, `.env.example`, `panel.env.example`, `worker.env.example`, `auth.example.yaml`, `contrib/initdb/` | the install (README > Install), named as go-app-template's decision 0004 says: PostgreSQL with its first-boot role and database, the panel (`rastreia`), the worker (`rastreia-worker`), `./config` mounted at `/config`; `.env` is compose's, `panel.env` the panel's secrets (its settings are in `config/rastreia.yaml`, its providers file in `config/auth.yaml`), `worker.env` the worker's (secrets the panel never gets). Tested from a clean copy: change them together with the README |
 
 The schedule, job queue, sealed secrets, credentials store and notification transports are
 open/base/goweb packages (`jobs`, `seal`, `creds`, `notify`, `sqlitekit`), shared with atualiza.
@@ -129,10 +129,12 @@ the requests the notifiers send: it must not change unless the message is meant 
     the file**: each panel key goes through `loadConfigFrom` under its old variable's name, and
     `fileSettings.over` answers a setting from the file or not at all, never from the
     environment (`TestSettingsOnlyFromFile`). The environment holds only places and secrets
-    (`RASTREIA_LISTEN`, `_DATA`, `_DB`, `_CONFIG`, `_SECRET`, `_AUTH_KEY`, `_WORKER_KEY`,
-    `_INSTANCE_NAME`) and the variables the `*_env` keys name. A setting's variable or an old
-    `CVE_WATCH_*` name set at start stops the process, naming each with what to use, never a
-    value (`retiredEnv`, `TestRetiredEnv`); names a configuration chose are never refused. Only
+    (`RASTREIA_LISTEN`, `_DATA`, `_DB`, `_CONFIG`, `_SECRET`, `_AUTH_KEY`, `_WORKER_KEY`) and
+    the variables the `*_env` keys name. A setting's variable or an old `CVE_WATCH_*` name set
+    at start stops the process, naming each with what to use, never a value (`retiredEnv`,
+    `TestRetiredEnv`); a worker setting that was a variable is listed in `retiredWorker` by the
+    part that reads it (1.1: `RASTREIA_INSTANCE_NAME` → `vigia_central.instance_name`, from
+    `report.go`); names a configuration chose are never refused. Only
     `lang` is live; the rest logs "restart to apply". Secrets only as `*_env` names, refused when
     they point at another rastreia variable, an old name, the central's token or another key's
     secret (`TestEnvAliasRefused`); errors name the key, never the value. A new panel setting: a

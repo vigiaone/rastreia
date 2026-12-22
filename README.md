@@ -134,12 +134,12 @@ tokens in step 3.
 ```sh
 git clone https://gitlab.gutocarvalho.net/open/vigia/rastreia.git && cd rastreia
 cp .env.example .env                    # passwords, image, host port: read by docker compose
-cp rastreia.env.example rastreia.env    # the panel's two secrets (its settings are in rastreia.yaml)
+cp panel.env.example panel.env          # the panel's two secrets (its settings are in rastreia.yaml)
 cp worker.env.example worker.env        # the worker: its key and the secrets (step 3)
 mkdir -p config && cp config.example.yaml config/rastreia.yaml   # products, sources, notifiers, panel
 ```
 
-Fill `.env`: each password with `openssl rand -hex 24`. In `rastreia.env`, set `RASTREIA_SECRET`
+Fill `.env`: each password with `openssl rand -hex 24`. In `panel.env`, set `RASTREIA_SECRET`
 and `RASTREIA_AUTH_KEY` to two different values from `openssl rand -hex 32`. In
 `config/rastreia.yaml`, set `panel.base_url` to the panel's address and
 `panel.trusted_proxies` to your reverse proxy, and list your products (see
@@ -178,7 +178,7 @@ curl -F client_name=rastreia -F scopes=profile \
   https://example.social/api/v1/apps
 ```
 
-3. In `config/rastreia.yaml`, and the secret in `rastreia.env` as `RASTREIA_CLIENT_SECRET=...`:
+3. In `config/rastreia.yaml`, and the secret in `panel.env` as `RASTREIA_CLIENT_SECRET=...`:
 
 ```yaml
 panel:
@@ -194,12 +194,13 @@ panel:
 **c. OpenID Connect** (`type: oidc`). In your provider, make a confidential web client with
 the redirect URI `https://rastreia.example.org/auth/callback` and a claim with the person's groups
 (default `groups`). Then set `panel.sign_in.oidc.issuer`, `client_id`, `client_secret_env` (the
-secret in `rastreia.env`), `roles` (group names this time) and, if the provider needs it to send
+secret in `panel.env`), `roles` (group names this time) and, if the provider needs it to send
 the groups, `oidc.scopes: [openid, profile, groups]`. Test the client by signing in after step 4.
 
 **Several providers** (local accounts and an OIDC sign-in side by side, say): goweb's own
 providers file, named by `panel.sign_in.providers_file` instead of `type` and the per-provider
-keys.
+keys: `cp auth.example.yaml config/auth.yaml` and set `providers_file: /config/auth.yaml` (compose
+mounts `./config` at `/config`); the client's two variables go in `panel.env`.
 
 Sign-in comes from [open/base/goweb](https://gitlab.gutocarvalho.net/open/base/goweb), the same as
 the rest of the stack; its README has every option.
@@ -249,7 +250,7 @@ curl -s -H 'Content-Type: application/json' -d '{"text": "rastreia test"}' "$RAS
 curl -s "$RASTREIA_HEARTBEAT_URL?status=up&msg=test"
 ```
 
-After step 4, `docker compose run --rm worker -c /etc/rastreia/rastreia.yaml --test-notifiers`
+After step 4, `docker compose run --rm rastreia-worker --test-notifiers`
 sends a fake alert through every enabled notifier.
 
 ### 4. Start
@@ -260,9 +261,9 @@ alerting**. Skip it and the worker's first check sends every critical finding of
 
 ```sh
 docker compose up -d postgres
-docker compose run --rm worker -c /etc/rastreia/rastreia.yaml --init
+docker compose run --rm rastreia-worker --init
 docker compose up -d
-docker compose logs rastreia worker   # "rastreia X listening on :8080" and "rastreia X worker started"
+docker compose logs rastreia rastreia-worker   # "rastreia X listening on :8080" and "rastreia X worker started"
 curl -s http://127.0.0.1:8080/healthz # ok
 ```
 
@@ -293,7 +294,9 @@ lock). The compose file's default is `latest`; pin the immutable `X.Y.Z-BUILD` i
 - [`config.example.yaml`](config.example.yaml): products, sources, notifiers, heartbeat, daily
   summary, and the panel's settings in its `panel:` section; see
   [The configuration file](#the-configuration-file).
-- [`rastreia.env.example`](rastreia.env.example): the panel's environment, its two secrets (and
+- [`auth.example.yaml`](auth.example.yaml): goweb's providers file, for several sign-ins side by
+  side (`panel.sign_in.providers_file: /config/auth.yaml`).
+- [`panel.env.example`](panel.env.example): the panel's environment, its two secrets (and
   the optional ones its `*_env` keys name).
 - [`worker.env.example`](worker.env.example): the worker's key and the secrets the config names.
 - [`.env.example`](.env.example): the database passwords, the image and the host port, read by
@@ -336,9 +339,10 @@ example `client_id_env: CVE_WATCH_LOGIN_CLIENT_ID` in a providers file).
 | `sign_in.oidc.*`, `sign_in.mastodon.instance` | `RASTREIA_OIDC_*`, `RASTREIA_INSTANCE` | | the provider (step 2) |
 | `sign_in.local.users_file`, `sign_in.local.totp_level` | `RASTREIA_USERS_FILE`, `RASTREIA_TOTP_LEVEL` | `$RASTREIA_DATA/users.json`, `admin` | local: the accounts, and who must use TOTP (`viewer`, `editor`, `admin` or `off`) |
 
-The worker reads `RASTREIA_DB`, `RASTREIA_WORKER_KEY`, `RASTREIA_INSTANCE_NAME` (its name on the
-central platform, default the host name) and the variables its config names (step 3); it checks
-the `panel:` section's keys and ignores it.
+The worker reads `RASTREIA_DB`, `RASTREIA_CONFIG`, `RASTREIA_WORKER_KEY` and the variables its
+config names (step 3); it checks the `panel:` section's keys and ignores it. Its name on the
+central platform is `vigia_central.instance_name` (default the host name; until 1.1 the variable
+`RASTREIA_INSTANCE_NAME`, which now stops it at start).
 
 ### Other ways to run
 
@@ -356,9 +360,9 @@ With the worker up, use the one-shot only with `--dry-run` (two fetchers could s
 twice).
 
 **Kubernetes.** Two Deployments from the same image: `serve` (one port, 8080, behind your
-ingress, a volume for `RASTREIA_DATA`, `RASTREIA_CONFIG=/etc/rastreia/rastreia.yaml`) and
-`worker -c /etc/rastreia/rastreia.yaml` (no port), both mounting the config's ConfigMap as a
-directory, the secrets in two Secrets through `envFrom` (the
+ingress, a volume for `RASTREIA_DATA`, `RASTREIA_CONFIG=/config/rastreia.yaml`) and
+`worker` (no port, the same `RASTREIA_CONFIG`), both mounting the config's ConfigMap as a
+directory at `/config`, the secrets in two Secrets through `envFrom` (the
 worker's never given to the panel), and a PostgreSQL you provide.
 
 **From source** (Go 1.26+): `go build -o rastreia .`, then `rastreia serve` and
@@ -512,6 +516,7 @@ rastreia works on its own. To also see its findings on a central platform such a
 vigia_central:
   url: https://app.vigia.one
   token_env: VIGIA_CENTRAL_TOKEN   # the installation's token, made on the platform
+  instance_name: rastreia-prod     # optional: the worker's name there (default the host's name)
 ```
 
 Each critical finding is queued in the database when it is stored, and the worker sends the

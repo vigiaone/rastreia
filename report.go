@@ -29,6 +29,8 @@ func init() {
 	checkerStores = append(checkerStores, queueIfSet)
 	workerStarts = append(workerStarts, startReporting)
 	configReloads = append(configReloads, keepCentral)
+	// 1.1: the worker's name on the platform is a key; the old variable refuses start
+	retiredWorker = append(retiredWorker, fileKey{key: "vigia_central.instance_name", env: "RASTREIA_INSTANCE_NAME"})
 	checkStarts = append(checkStarts, func(st *store.Store, everyHours int) { st.SetRoundSchedule(everyHours) })
 }
 
@@ -48,10 +50,10 @@ func startReporting(cfg *watch.Config, st *store.Store) func() {
 	}
 }
 
-// keepCentral keeps vigia_central as the worker started: the sender and its token are set up
-// at start.
+// keepCentral keeps vigia_central as the worker started: the sender, its token and its
+// instance name are set up at start.
 func keepCentral(now, next *watch.Config) {
-	if next.Central() != now.Central() {
+	if next.Central() != now.Central() || next.InstanceName() != now.InstanceName() {
 		log.Printf("config: vigia_central changed; it takes effect on restart")
 		next.VigiaCentral = now.VigiaCentral
 	}
@@ -76,7 +78,7 @@ func newReporter(cfg *watch.Config, st *store.Store, getenv func(string) string)
 	if err != nil {
 		return nil, err
 	}
-	name := getenv("RASTREIA_INSTANCE_NAME")
+	name := cfg.InstanceName() // vigia_central.instance_name (RASTREIA_INSTANCE_NAME until 1.1)
 	if name == "" {
 		name, _ = os.Hostname()
 	}

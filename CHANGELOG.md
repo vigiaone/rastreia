@@ -4,6 +4,56 @@ All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer]
 
 
 
+## 1.1.0 — 2026-12-22
+
+The worker's name on the central platform moves into `rastreia.yaml`, and the repository's files
+take go-app-template's names (its decision 0004: one name per app). Settings, accounts, sessions,
+API tokens and data are untouched.
+
+### Changed
+- **`vigia_central.instance_name`** is the worker's name on the central platform (default, as
+  before, the host's name; an empty value counts as left out). It is read at start: a changed
+  name waits for a restart, as `url` and `token_env` do.
+- **`RASTREIA_INSTANCE_NAME` stops the process at start** (exit 2) when set and not empty:
+  `RASTREIA_INSTANCE_NAME is no longer read: set vigia_central.instance_name in rastreia.yaml`
+  (never the value), like every former setting variable since 1.0. `CVE_WATCH_INSTANCE_NAME`
+  now points at the key too.
+- `rastreia.env.example` is now `panel.env.example`, and compose reads `panel.env`.
+- New `auth.example.yaml`: goweb's providers file (local accounts and an OIDC provider side by
+  side), for `panel.sign_in.providers_file: /config/auth.yaml`; `TestAuthExample` loads it.
+- `docker-compose.yml`: `./config` is mounted read-only at `/config` (was `/etc/rastreia`) in
+  both containers, each with `RASTREIA_CONFIG=/config/rastreia.yaml`; the worker's service is
+  `rastreia-worker` (was `worker`), like its container, and no longer needs `-c`. Commands:
+  `docker compose run --rm rastreia-worker --init` (or `--test-notifiers`).
+- No default path in the code changed: the config is `$RASTREIA_CONFIG`, else `rastreia.yaml`.
+
+### Upgrading
+
+Before deploying, on every host that runs the worker or the one-shot checker, look for the
+variable (names only, never the values):
+
+```sh
+grep -l '^RASTREIA_INSTANCE_NAME=' /etc/cve-watch/*.env
+```
+
+If a file has it, copy its value into `rastreia.yaml` and delete the line from the env file:
+
+```yaml
+vigia_central:
+  url: https://app.vigia.one
+  token_env: VIGIA_CENTRAL_TOKEN
+  instance_name: <the value it had>
+```
+
+If no file has it, nothing must change: the worker keeps using the host's name (in a container,
+the container's hostname, unless `--hostname` sets one).
+
+A compose install from this repository: `mv rastreia.env panel.env`, and change any provider file
+path in `config/rastreia.yaml` to `/config/...` (the mount moved from `/etc/rastreia`). Moving a
+host to `/etc/rastreia/config/` (decision 0004) is a setup-script change: the binary reads only
+`RASTREIA_CONFIG`, `-c` and the paths in the file.
+
+
 ## 1.0.0 — 2026-12-21
 
 **Breaking.** The settings live only in `rastreia.yaml`, the old `CVE_WATCH_*` names and the TOML

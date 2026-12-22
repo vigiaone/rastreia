@@ -1,0 +1,27 @@
+# goweb's providers file: several ways to sign in to the panel side by side (here local accounts
+# and an OpenID Connect provider). Used only when rastreia.yaml names it with
+# panel.sign_in.providers_file (instead of panel.sign_in.type and the per-provider keys):
+#
+#   cp auth.example.yaml config/auth.yaml    # compose mounts ./config at /config
+#   # rastreia.yaml:  panel: { sign_in: { providers_file: /config/auth.yaml } }
+#
+# No secret here: client_id_env and client_secret_env name the variables, set in panel.env.
+# Every option: open/base/goweb's README (auth). The roles map the provider's roles or groups to
+# rastreia's levels (viewer, editor, admin).
+auth:
+  providers:
+    - id: local
+      type: local
+      label: Local account
+      users_file: /data/users.json
+      totp_level: admin            # viewer | editor | admin | off
+    - id: sso
+      type: oidc
+      label: Company sign-in
+      issuer: https://id.example.org
+      client_id_env: RASTREIA_LOGIN_CLIENT_ID
+      client_secret_env: RASTREIA_LOGIN_CLIENT_SECRET
+      scopes: [openid, profile, email, groups]
+      roles_claim: groups
+      roles: {Owner: admin, Admin: admin, Moderator: editor}
+      end_session: true

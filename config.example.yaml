@@ -21,6 +21,7 @@ heartbeat:
 # vigia_central:
 #   url: https://app.vigia.one
 #   token_env: VIGIA_CENTRAL_TOKEN
+#   instance_name: rastreia-prod   # the worker's name there (left out: the host's name)
 
 # Optional once-a-day message (the worker's daily job): when no critical alert was sent the day
 # before, say so; when a check failed or none ran, say that instead. Texts take {date}, {runs},
@@ -78,7 +79,7 @@ notifiers:
 # here: a setting left as a RASTREIA_* variable stops the panel at start, naming the key to use.
 # The worker ignores this section but refuses a mistyped key in it. Only in the environment:
 # RASTREIA_LISTEN, RASTREIA_DATA, RASTREIA_DB, RASTREIA_CONFIG, the secrets RASTREIA_SECRET and
-# RASTREIA_AUTH_KEY (rastreia.env.example) and the variables the *_env keys below name. lang
+# RASTREIA_AUTH_KEY (panel.env.example) and the variables the *_env keys below name. lang
 # changes at once; the rest at the next restart. Change base_url and trusted_proxies to yours.
 panel:
   base_url: https://rastreia.example.org   # the public address (required)
@@ -93,7 +94,7 @@ panel:
   sign_in:
     type: local                  # local | mastodon | oidc (one provider; or providers_file)
     # or goweb's providers file (several providers), instead of type and the per-provider keys:
-    # providers_file: /etc/rastreia/auth.yaml
+    # providers_file: /config/auth.yaml   # auth.example.yaml
     session_ttl: 4h
     sessions_file: /data/sessions.json
     global_admins: []

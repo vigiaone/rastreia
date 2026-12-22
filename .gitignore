@@ -17,7 +17,7 @@ PLANO.md
 *.db-wal
 *.db-shm
 # docker compose (README > Install): settings, the config and the data stay on the host
-rastreia.env
+panel.env
 worker.env
 /config/
 /data/
