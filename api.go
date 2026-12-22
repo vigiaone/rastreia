@@ -261,8 +261,10 @@ func (s *server) newMetrics() *metrics.Registry {
 			log.Printf("metrics: health: %v", err)
 			return api.Health{Checks: map[string]api.Check{"database": {Status: api.StatusDown}}}
 		}
-		a.Checks["database"] = api.Check{Status: api.StatusOK}
-		return a.Health
+		h := a.Health
+		h.Checks = metricChecks(a.Checks)
+		h.Checks["database"] = api.Check{Status: api.StatusOK}
+		return h
 	})
 	return m
 }
@@ -280,6 +282,27 @@ type apiHealthAnswer struct {
 	LastCheckOK bool        `json:"last_check_ok"`
 	PendingRead *string     `json:"pending_read_from_nvd"`
 	Sources     []apiSource `json:"sources_24h"`
+}
+
+// metricChecks is the health's checks with fixed names only. A source's name comes from the run
+// log, where a failed web product is `web product "its name"`: words typed on the panel, which
+// /metrics, open to whoever reaches its port, must not show. Those go into one check, the worst.
+func metricChecks(in map[string]api.Check) map[string]api.Check {
+	rank := map[string]int{api.StatusOK: 0, api.StatusDegraded: 1, api.StatusDown: 2}
+	out := map[string]api.Check{}
+	for name, c := range in {
+		switch src, isSource := strings.CutPrefix(name, "source:"); {
+		case !isSource, src == "nvd", src == "kev", src == "ghsa":
+		case strings.HasPrefix(src, "web product"):
+			name = "source:web_products"
+		default:
+			name = "source:other"
+		}
+		if old, ok := out[name]; !ok || rank[c.Status] > rank[old.Status] {
+			out[name] = c
+		}
+	}
+	return out
 }
 
 // healthAnswer reads the health, for the API and /metrics.

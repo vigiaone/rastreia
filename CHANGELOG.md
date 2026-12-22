@@ -4,6 +4,13 @@ All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer]
 
 
 
+## 1.2.1 — 2026-12-22
+
+### Fixed
+- `/metrics` names only the fixed sources (`nvd`, `kev`, `ghsa`). A failed web product put its
+  name, typed on the panel, in the `check` label; those failures are now `source:web_products`,
+  and any other source or notifier is `source:other`. `GET /api/v1/health` is unchanged.
+
 ## 1.2.0 — 2026-12-22
 
 ### Added

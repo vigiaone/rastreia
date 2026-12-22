@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"gitlab.gutocarvalho.net/open/base/goweb/api"
 )
 
 // /metrics has the health's checks and the requests by route, never a path; and the app's own
@@ -40,5 +43,20 @@ func TestMetrics(t *testing.T) {
 		if strings.Contains(got, no) {
 			t.Errorf("the path %q reached the metrics", no)
 		}
+	}
+}
+
+// A failed web product is in the run log by its name, typed on the panel: never on /metrics.
+func TestMetricChecksHaveFixedNames(t *testing.T) {
+	ok, bad := api.Check{Status: api.StatusOK}, api.Check{Status: api.StatusDegraded}
+	got := metricChecks(map[string]api.Check{
+		"last_check": ok, "source:nvd": bad, "source:kev": ok,
+		`source:web product "secret-client"`: bad, `source:web product "other-client"`: ok,
+		"source:notify mastodon": bad,
+	})
+	want := map[string]api.Check{"last_check": ok, "source:nvd": bad, "source:kev": ok,
+		"source:web_products": bad, "source:other": bad}
+	if !maps.Equal(got, want) {
+		t.Errorf("got %v\nwant %v", got, want)
 	}
 }

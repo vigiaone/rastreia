@@ -90,7 +90,7 @@ panel:
   # /metrics for Prometheus, on a port of its own (off when left out). It asks for no token:
   # publish it on 127.0.0.1 only, never through the reverse proxy. The worker opens none.
   metrics:
-    listen: ":9090"
+    listen: 127.0.0.1:9090   # in a container ":9090", with the port published on 127.0.0.1
   # the products page's Test, optional: its own variable, or the one the source names (the same
   # key); unset = no key (NVD slow, GitHub 60 requests an hour)
   nvd_api_key_env: NVD_API_KEY
