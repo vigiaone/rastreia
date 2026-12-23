@@ -4,6 +4,13 @@ All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer]
 
 
 
+## 1.4.0 — 2026-12-23
+
+### Added
+- The panel can run more than one replica: with `RASTREIA_AUTH_DB` the accounts, API tokens, ended
+  sessions and failed sign-ins are in a database instead of files in `/data`. What the files hold
+  is taken in at the first start. Without the variable nothing changes.
+
 ## 1.3.0 — 2026-12-22
 
 ### Added

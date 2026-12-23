@@ -21,7 +21,7 @@ func TestChecksEnv(t *testing.T) {
 
 // envOnly are rastreia's variables the panel still reads from the environment (decision 0015):
 // places and fixed secrets. Everything else it asks for is a key of the file.
-var envOnly = []string{"RASTREIA_LISTEN", "RASTREIA_DB", "RASTREIA_DATA", "RASTREIA_SECRET", "RASTREIA_AUTH_KEY"}
+var envOnly = []string{"RASTREIA_LISTEN", "RASTREIA_DB", "RASTREIA_DATA", "RASTREIA_AUTH_DB", "RASTREIA_SECRET", "RASTREIA_AUTH_KEY"}
 
 // TestOnlySettingsAndPlacesAsked: every RASTREIA_* name loadConfigFrom (with goweb's sign-in)
 // asks for, for each provider type, is a key of the file or one of envOnly, so a goweb release

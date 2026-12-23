@@ -70,6 +70,9 @@ func newServer(cfg config, tmpl *template.Template, db database) (*server, error
 	s.probes = probe.New()
 	s.probes.Check("database", db.Ping)
 	ac := cfg.auth
+	if ac.DB != nil { // without it nobody is signed in
+		s.probes.Check("sign-in database", ac.DB.SQL.PingContext)
+	}
 	ac.App = "rastreia"
 	ac.Title, ac.Family, ac.Version = "rastreia", cfg.family, version
 	ac.Lang = s.language

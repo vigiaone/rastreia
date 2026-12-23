@@ -324,6 +324,7 @@ example `client_id_env: CVE_WATCH_LOGIN_CLIENT_ID` in a providers file).
 | | `RASTREIA_CONFIG` | | the `rastreia.yaml` with the `panel:` section; also the default of `-c` |
 | | `RASTREIA_DB` | `cve-watch.db` | a `postgres://` DSN (compose sets it) or a SQLite file (development); wins over `database` in the config |
 | | `RASTREIA_DATA` | the SQLite file's directory | where `users.json`, `tokens.json` and `sessions.json` live; required with PostgreSQL (compose: `/data`) |
+| | `RASTREIA_AUTH_DB` | | the panel only: accounts, API tokens and ended sessions in a database instead of `RASTREIA_DATA`, for [several replicas](#several-replicas) |
 | | `RASTREIA_LISTEN` | `:8080` | address inside the container; the healthcheck follows it |
 | | `RASTREIA_SECRET`, `RASTREIA_AUTH_KEY` | | 32+ characters each, different; changing `SECRET` signs everyone out |
 | `base_url` | `RASTREIA_BASE_URL` | | the panel's public address (required) |
@@ -362,10 +363,30 @@ With the worker up, use the one-shot only with `--dry-run` (two fetchers could s
 twice).
 
 **Kubernetes.** Two Deployments from the same image: `serve` (one port, 8080, behind your
-ingress, a volume for `RASTREIA_DATA`, `RASTREIA_CONFIG=/config/rastreia.yaml`) and
+ingress, `RASTREIA_DATA` on a volume or [`RASTREIA_AUTH_DB`](#several-replicas), `RASTREIA_CONFIG=/config/rastreia.yaml`) and
 `worker` (no port, the same `RASTREIA_CONFIG`), both mounting the config's ConfigMap as a
 directory at `/config`, the secrets in two Secrets through `envFrom` (the
 worker's never given to the panel), and a PostgreSQL you provide.
+
+#### Several replicas
+
+The panel can run more than once when nothing it needs is in `/data`. Give it a PostgreSQL role
+of its own, so the worker cannot touch the accounts, and set `RASTREIA_AUTH_DB` in the panel's
+environment only:
+
+```sql
+CREATE ROLE rastreia_auth LOGIN PASSWORD '...';
+GRANT CONNECT ON DATABASE rastreia TO rastreia_auth;
+\c rastreia
+CREATE SCHEMA auth AUTHORIZATION rastreia_auth;
+ALTER ROLE rastreia_auth SET search_path = auth;
+```
+
+`RASTREIA_AUTH_DB=postgres://rastreia_auth:...@postgres:5432/rastreia?sslmode=disable`. Start one
+panel first, with `/data` still mounted and the old one stopped: it takes in the accounts, tokens
+and ended sessions it finds there, and from then on uses only the database (`RASTREIA_DATA` still
+has to be set; the folder may be missing). The files stay as they were: going back to them brings
+back an account disabled or a token revoked since. The worker stays at one.
 
 **From source** (Go 1.26+): `go build -o rastreia .`, then `rastreia serve` and
 `rastreia worker -c rastreia.yaml` with the same file and variables.
@@ -663,7 +684,7 @@ To move from SQLite to PostgreSQL (decision 0009): stop the worker and the panel
 table in one transaction, prints the rows read and written per table, and refuses a database that already
 has data. The SQLite file is only read: going back is starting the old image with the old settings.
 
-Back up the PostgreSQL database and `./data/rastreia` (accounts, tokens and ended sessions). `docker compose down -v`
+Back up the PostgreSQL database and, without `RASTREIA_AUTH_DB`, `./data/rastreia` (accounts, tokens and ended sessions). `docker compose down -v`
 does not remove `./data`: delete it yourself to start over.
 
 ## Limitations

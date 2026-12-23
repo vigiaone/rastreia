@@ -24,6 +24,7 @@ func clearAppEnv(t *testing.T) {
 		t.Setenv(watch.OldPrefix+s, "")
 	}
 	t.Setenv("RASTREIA_CONFIG", "")
+	t.Setenv(authDBEnv, "")
 }
 
 // prodEnv is the panel's environment as infra-config's web-setup.sh writes it (web.env +

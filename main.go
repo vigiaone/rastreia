@@ -40,6 +40,7 @@ import (
 	_ "time/tzdata" // distroless has no zoneinfo
 
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/auth/authdb"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
@@ -74,6 +75,7 @@ type config struct {
 	family  string         // bolha (yellow) or gcn (red): the look, see VISUAL.md
 	db      string         // the database the checker writes: a postgres:// DSN or a SQLite file
 	data    string         // where local accounts live (RASTREIA_DATA, default: the database's directory)
+	authDB  string         // RASTREIA_AUTH_DB: accounts, tokens and ended sessions in a database instead (several replicas)
 	tz      *time.Location // dates on the pages, and where "today" starts
 	auth    auth.Config    // sign-in, from panel.sign_in (open/base/goweb)
 	keys    watch.Keys     // optional API keys for the products page's "Test" (RASTREIA_NVD_API_KEY, RASTREIA_GITHUB_TOKEN)
@@ -113,6 +115,7 @@ func loadConfigFrom(get func(string) string) (config, error) {
 	if c.data, err = dataDirFrom(c.db, get); err != nil {
 		return c, err
 	}
+	c.authDB = or(authDBEnv, "")
 	c.keys = watch.Keys{NVD: get("RASTREIA_NVD_API_KEY"), GitHub: get("RASTREIA_GITHUB_TOKEN")}
 	tz, err := time.LoadLocation(or("RASTREIA_TZ", "UTC"))
 	if err != nil {
@@ -271,7 +274,31 @@ func userCLI(args []string, getenv func(string) string, stdin io.Reader, stdout 
 	if l.Tokens, err = apiTokens(data, getenv); err != nil {
 		return err
 	}
+	closeAuth, err := signInDB(getenv(authDBEnv), &auth.Config{Provider: l}, l.Tokens)
+	if err != nil {
+		return err
+	}
+	defer closeAuth()
 	return l.CLI().Run(args, stdin, stdout)
+}
+
+// authDBEnv names the panel's sign-in database: a place that holds a password, so a variable.
+const authDBEnv = "RASTREIA_AUTH_DB"
+
+// signInDB puts the accounts, API tokens, ended sessions and failed sign-ins in target
+// (RASTREIA_AUTH_DB) when it is set, so several replicas of the panel answer as one (decision
+// 0016); without it they stay in the data directory. What the files hold comes in the first
+// time. The server and the user and token commands all go through here: a command left on the
+// files would change an account nobody reads. Call close when done.
+func signInDB(target string, ac *auth.Config, t *auth.Tokens) (close func(), err error) {
+	if target = strings.TrimSpace(target); target == "" {
+		return func() {}, nil
+	}
+	d, err := authdb.Setup(target, ac, t)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", authDBEnv, err)
+	}
+	return func() { d.SQL.Close() }, nil
 }
 
 // localAccounts is the local provider the server signs in with, read the way the server
@@ -325,7 +352,8 @@ func localProvider(ac auth.Config) (*auth.Local, bool) {
 	return nil, false
 }
 
-// apiTokens is the API's token file in the data directory; the failure limit believes
+// apiTokens is the API's tokens, a file in the data directory or the database signInDB gives
+// them; the failure limit believes
 // X-Forwarded-For only from panel.trusted_proxies (read with get as RASTREIA_TRUSTED_PROXIES),
 // like the sign-in. The tokens keep their cve-watch prefix: issued ones stay valid.
 func apiTokens(data string, get func(string) string) (*auth.Tokens, error) {
@@ -351,7 +379,11 @@ func tokens(args []string) int {
 		t, err = apiTokens(data, get)
 	}
 	if err == nil {
-		err = auth.RunTokenCLI(t, args, os.Stdout)
+		var closeAuth func()
+		if closeAuth, err = signInDB(get(authDBEnv), &auth.Config{}, t); err == nil {
+			defer closeAuth()
+			err = auth.RunTokenCLI(t, args, os.Stdout)
+		}
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, keyWords(err.Error(), fileSettings{})) // in the file's words
@@ -531,6 +563,11 @@ func serve() {
 		logkit.Fatal(err)
 	}
 	defer st.Close()
+	closeAuth, err := signInDB(cfg.authDB, &cfg.auth, cfg.tokens)
+	if err != nil {
+		logkit.Fatal(err)
+	}
+	defer closeAuth()
 	tmpl, err := parseTemplates()
 	if err != nil {
 		logkit.Fatal(err)

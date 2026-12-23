@@ -46,6 +46,10 @@ func runWorker(args []string, errw io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	if env(authDBEnv, "") != "" { // the worker talks to the outside: it must not be able to write an account
+		fmt.Fprintf(errw, "%s is the panel's: remove it from the worker's environment\n", authDBEnv)
+		return 2
+	}
 	path := *cfgPath
 	parse := func(b []byte) (*watch.Config, error) { return watch.ParseConfig(path, b) }
 	// With RASTREIA_DB set (production) the database is known before the file is read, so the

@@ -131,7 +131,7 @@ the requests the notifiers send: it must not change unless the message is meant 
     the file**: each panel key goes through `loadConfigFrom` under its old variable's name, and
     `fileSettings.over` answers a setting from the file or not at all, never from the
     environment (`TestSettingsOnlyFromFile`). The environment holds only places and secrets
-    (`RASTREIA_LISTEN`, `_DATA`, `_DB`, `_CONFIG`, `_SECRET`, `_AUTH_KEY`, `_WORKER_KEY`) and
+    (`RASTREIA_LISTEN`, `_DATA`, `_DB`, `_AUTH_DB`, `_CONFIG`, `_SECRET`, `_AUTH_KEY`, `_WORKER_KEY`) and
     the variables the `*_env` keys name. A setting's variable or an old `CVE_WATCH_*` name set
     at start stops the process, naming each with what to use, never a value (`retiredEnv`,
     `TestRetiredEnv`); a worker setting that was a variable is listed in `retiredWorker` by the
@@ -155,6 +155,12 @@ the requests the notifiers send: it must not change unless the message is meant 
     files and their `report_test.go`, the lines marked `remove this line with report.go` and the
     commented `vigia_central` keys in `config.example.yaml` and `worker.env.example` (`TestBuildsWithoutReport` does exactly that, then vets, builds and runs the app without
     goweb/report).
+
+20. **The panel can run several replicas** (decision 0016). Accounts, tokens and ended sessions
+    are files in the data directory or, with `RASTREIA_AUTH_DB`, tables only the panel's role
+    reaches: the server and the `user` and `token` commands all go through `signInDB`, the
+    worker refuses the variable. Nothing two replicas would disagree on stays in memory
+    (`TestReplicas`).
 
 ## Releasing
 
