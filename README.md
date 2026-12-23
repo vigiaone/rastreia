@@ -362,11 +362,10 @@ docker run --rm --env-file worker.env -v /srv/rastreia:/data \
 With the worker up, use the one-shot only with `--dry-run` (two fetchers could send the same alert
 twice).
 
-**Kubernetes.** Two Deployments from the same image: `serve` (one port, 8080, behind your
-ingress, `RASTREIA_DATA` on a volume or [`RASTREIA_AUTH_DB`](#several-replicas), `RASTREIA_CONFIG=/config/rastreia.yaml`) and
-`worker` (no port, the same `RASTREIA_CONFIG`), both mounting the config's ConfigMap as a
-directory at `/config`, the secrets in two Secrets through `envFrom` (the
-worker's never given to the panel), and a PostgreSQL you provide.
+**Kubernetes.** [`deploy/k8s.yaml`](deploy/k8s.yaml) has the panel in two replicas and one worker, with
+their probes (`/livez`, `/readyz`), limits and a `PodDisruptionBudget`. Its first lines list the ConfigMap and the
+Secrets it expects; you provide PostgreSQL and the route. The accounts and sessions are in the
+database ([Several replicas](#several-replicas)), so no volume is needed.
 
 #### Several replicas
 

@@ -67,6 +67,7 @@ docker build --build-arg BUILD=local -t rastreia:local .
 | `config.example.yaml` | example products, sources, notifiers and every panel key (`TestConfigFile`, `TestExampleYAML`) |
 | `docs/decisions/` | decisions that are expensive to change (0002: Go, SQLite, dependencies; 0003: products on the web; 0004: worker and queue; 0005: sealed secrets; 0006: notification channels; 0007: worker code in goweb; 0008: read-only API; 0009: PostgreSQL; 0010: YAML config, reloaded; 0011: write API; 0012: report to central; 0013: migration order (the rest superseded); 0014: panel in rastreia.yaml; 0015: 1.0, settings only in the file, no CVE_WATCH_* names, no TOML) |
 | `docker-compose.yml`, `.env.example`, `panel.env.example`, `worker.env.example`, `auth.example.yaml`, `contrib/initdb/` | the install (README > Install), named as go-app-template's decision 0004 says: PostgreSQL with its first-boot role and database, the panel (`rastreia`), the worker (`rastreia-worker`), `./config` mounted at `/config`; `.env` is compose's, `panel.env` the panel's secrets (its settings are in `config/rastreia.yaml`, its providers file in `config/auth.yaml`), `worker.env` the worker's (secrets the panel never gets). Tested from a clean copy: change them together with the README |
+| `deploy/k8s.yaml` | the example for Kubernetes, to copy into the repository that deploys; change it with the README |
 
 The schedule, job queue, sealed secrets, credentials store and notification transports are
 open/base/goweb packages (`jobs`, `seal`, `creds`, `notify`, `sqlitekit`), shared with atualiza.
