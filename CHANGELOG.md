@@ -4,6 +4,12 @@ All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer]
 
 
 
+## 1.4.1 — 2026-12-25
+
+### Added
+- The panel says what the module uses to do its work, with links: NVD, CISA KEV, GitHub Advisories
+  and the Debian Security Tracker.
+
 ## 1.4.0 — 2026-12-23
 
 ### Added

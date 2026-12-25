@@ -4,6 +4,7 @@
   <p class="kicker">{{$T.kicker}}</p>
   <h1>{{$T.hero_a}} <em>{{$T.hero_b}}</em> {{$T.hero_c}}</h1>
   <p class="lede">{{$T.lede}}</p>
+  <p class="small">{{$T.uses}}: <a href="https://nvd.nist.gov/developers/vulnerabilities">NVD</a>, <a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog">CISA KEV</a>, <a href="https://github.com/advisories">GitHub Advisories</a>, <a href="https://security-tracker.debian.org/tracker/">Debian Security Tracker</a></p>
   {{if .Last.At.IsZero}}<span class="stamp warn"><i></i>{{$T.never}}</span>
   {{else}}<span class="stamp{{if not .Last.OK}} warn{{end}}"><i></i>{{$T.last_check}} {{clock .Last.At $tz $lang}} · {{if .Last.OK}}{{$T.last_ok}}{{else}}{{$T.last_failed}}{{end}}</span>{{end}}
 </section>
