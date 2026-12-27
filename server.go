@@ -19,6 +19,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 	"gitlab.gutocarvalho.net/open/base/goweb/probe"
+	"gitlab.gutocarvalho.net/open/base/goweb/release"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/relnotes"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
 )
@@ -38,7 +39,8 @@ type reader interface {
 }
 
 type server struct {
-	probes   *probe.Probes // /livez, /readyz and the stop
+	latest   *release.Checker // the latest version of the app; nil with updates.check off (goweb 0022)
+	probes   *probe.Probes    // /livez, /readyz and the stop
 	cfg      config
 	tmpl     *template.Template
 	db       reader
@@ -188,6 +190,7 @@ type page struct {
 	Family   string // bolha | gcn: picks the accent and the "part of" link (VISUAL.md)
 	T        map[string]string
 	Version  string
+	Release  release.View // the version, the notice of a new one, where it runs
 	Path     string
 	Nav      string // which top link is current
 	Notes    bool
@@ -206,12 +209,13 @@ type page struct {
 
 func (s *server) newPage(w http.ResponseWriter, r *http.Request) page {
 	lang := s.language(w, r)
-	p := page{Lang: lang, Family: s.cfg.family, T: translations[lang], Version: version, Path: r.URL.Path, TZ: s.cfg.tz}
+	p := page{Lang: lang, Family: s.cfg.family, T: translations[lang], Version: version, Release: s.latest.View("rastreia", version, lang, false), Path: r.URL.Path, TZ: s.cfg.tz}
 	if s.sched != nil {
 		p.TZ = s.loc()
 	}
 	if s.auth != nil {
 		if u, ok := s.auth.User(r); ok {
+			p.Release = s.latest.View("rastreia", version, lang, u.Level >= auth.Admin)
 			p.Account, p.Local = u.Name, u.Provider == "local"
 			p.Admin = p.Local && u.Level >= auth.Admin
 			p.CSRF = s.auth.CSRFInput(w, r)

@@ -4,6 +4,15 @@ All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer]
 
 
 
+## 1.6.0 — 2026-12-27
+
+### Added
+- The running version beside the name at the top of every page, and in the footer where rastreia runs
+  (Kubernetes, Docker, Podman or directly on the machine).
+- Administrators see a notice at the top when a new version is out. The panel looks it up once a day
+  in the public repository and registry, and sends nothing about the installation;
+  `panel.updates.check: false` turns it off (goweb 0.41, its decision 0022).
+
 ## 1.5.0 — 2026-12-27
 
 ### Added

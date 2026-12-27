@@ -41,6 +41,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 	"gitlab.gutocarvalho.net/open/base/goweb/auth/authdb"
+	"gitlab.gutocarvalho.net/open/base/goweb/release"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/store"
 	"gitlab.gutocarvalho.net/open/vigia/rastreia/internal/watch"
 )
@@ -80,6 +81,7 @@ type config struct {
 	auth    auth.Config    // sign-in, from panel.sign_in (open/base/goweb)
 	keys    watch.Keys     // optional API keys for the products page's "Test" (RASTREIA_NVD_API_KEY, RASTREIA_GITHUB_TOKEN)
 	tokens  *auth.Tokens   // the API's tokens, <data>/tokens.json (rastreia token ...)
+	updates bool           // panel.updates.check: look up new versions once a day
 	metrics metrics.Config // panel.metrics: the /metrics listener; off when empty
 }
 
@@ -107,6 +109,7 @@ func loadConfigFrom(get func(string) string) (config, error) {
 		family:  or("RASTREIA_FAMILY", "gcn"),
 		db:      or("RASTREIA_DB", "cve-watch.db"),
 		metrics: metrics.Config{Listen: get("RASTREIA_METRICS_LISTEN")},
+		updates: get("RASTREIA_UPDATES_CHECK") != "false",
 	}
 	if err := c.metrics.Check(); err != nil {
 		return c, fmt.Errorf("panel.%w", err)
@@ -592,6 +595,10 @@ func serve() {
 	go cf.rl.Run(ctx, configEvery, func(f fileSettings) { s.applyConfig(cf, f) }, func(err error) {
 		log.Printf("config: %s refused, the one in force stays: %v", defaultConfigPath(), err)
 	})
+	if cfg.updates {
+		s.latest = release.New("open/vigia", "rastreia")
+		go s.latest.Run(ctx)
+	}
 	if err := m.Start(ctx, cfg.metrics.Listen); err != nil {
 		logkit.Fatal(err)
 	}

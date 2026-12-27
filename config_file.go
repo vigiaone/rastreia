@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -74,6 +75,7 @@ var fileKeys = []fileKey{
 	{key: "panel.sign_in.local.users_file", env: "RASTREIA_USERS_FILE"},
 	{key: "panel.sign_in.local.totp_level", env: "RASTREIA_TOTP_LEVEL"},
 	{key: "panel.metrics.listen", env: "RASTREIA_METRICS_LISTEN"},
+	{key: "panel.updates.check", env: "RASTREIA_UPDATES_CHECK"},
 }
 
 // retiredWorker are the worker's former setting variables and their keys in rastreia.yaml,
@@ -276,6 +278,9 @@ func parseConfigFile(path string, data []byte) (fileSettings, error) {
 	str("RASTREIA_TZ", p.TimeZone)
 	if p.Metrics.Listen != "" {
 		f.vals["RASTREIA_METRICS_LISTEN"] = p.Metrics.Listen
+	}
+	if c := p.Updates.Check; c != nil {
+		f.vals["RASTREIA_UPDATES_CHECK"] = strconv.FormatBool(*c)
 	}
 	lst("RASTREIA_TRUSTED_PROXIES", ",", p.TrustedProxies, true)
 	for i, e := range p.TrustedProxies { // goweb's error quotes the entry; say which one instead
