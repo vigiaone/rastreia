@@ -549,7 +549,7 @@ func (s *server) handleAPIDocs(w http.ResponseWriter, r *http.Request) {
 	p := s.newPage(w, r)
 	p.Nav = "api"
 	base := s.cfg.auth.BaseURL
-	o := apidocs.Options{App: "rastreia", Kicker: "rastreia", BaseURL: base, Lang: p.Lang, Lede: p.T["api_lede"],
+	o := apidocs.Options{App: "rastreia", Kicker: "vigia · rastreia", BaseURL: base, Lang: p.Lang, Lede: p.T["api_lede"],
 		Scopes: []apidocs.Def{{Name: "read", What: p.T["api_scope_read"]}, {Name: "products:write", What: p.T["api_scope_products"]}, {Name: "checks:write", What: p.T["api_scope_checks"]}},
 		Rule:   p.T["api_rule"],
 		Examples: []apidocs.Example{

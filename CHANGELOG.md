@@ -4,6 +4,12 @@ All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer]
 
 
 
+## 1.6.2 — 2026-12-27
+
+### Changed
+- The small label above the titles reads "vigia · rastreia", as in every module of the family; it named the
+  site that runs rastreia for its authors. The texts speak of your stack, not of ours.
+
 ## 1.6.1 — 2026-12-27
 
 ### Changed
