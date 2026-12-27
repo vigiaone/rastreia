@@ -4,6 +4,11 @@ All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer]
 
 
 
+## 1.6.1 — 2026-12-27
+
+### Changed
+- The running version sits under the name at the top, aligned to its right end (open/base/ui 0.6.2).
+
 ## 1.6.0 — 2026-12-27
 
 ### Added
