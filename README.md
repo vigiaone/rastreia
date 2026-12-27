@@ -115,7 +115,8 @@ marked as sent and the next run retries.
 
 ## Install
 
-rastreia runs on any host with Docker. [`docker-compose.yml`](docker-compose.yml) brings everything
+rastreia is made and tested for containers: Docker Compose, described here, or
+[Kubernetes](#other-ways-to-run). Running it outside one is not recommended. It runs on any host with Docker. [`docker-compose.yml`](docker-compose.yml) brings everything
 it needs: PostgreSQL, the panel and the worker. Set aside half an hour; most of it is getting the
 tokens in step 3.
 
@@ -387,8 +388,9 @@ and ended sessions it finds there, and from then on uses only the database (`RAS
 has to be set; the folder may be missing). The files stay as they were: going back to them brings
 back an account disabled or a token revoked since. The worker stays at one.
 
-**From source** (Go 1.26+): `go build -o rastreia .`, then `rastreia serve` and
-`rastreia worker -c rastreia.yaml` with the same file and variables.
+**Outside a container: not recommended.** rastreia is made and tested for containers, with Docker
+Compose or Kubernetes. `go build -o rastreia .` gives a binary for development; as an installation
+it is not tested, and the container's isolation (read-only, no privileges) is lost.
 
 ## API
 
