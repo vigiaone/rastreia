@@ -133,8 +133,8 @@ marked as sent and the next run retries.
 
 ## Install
 
-> **Want the whole stack?** [instala](https://gitlab.gutocarvalho.net/open/vigia/instala) puts the central panel, the sign-in and the four main
-> modules on one machine with a few commands; this section installs rastreia on its own.
+> **Want the whole stack?** [instala](https://gitlab.gutocarvalho.net/open/vigia/instala) puts the central panel, the sign-in and the modules you
+> choose on one machine with a few commands; this section installs rastreia on its own.
 
 rastreia is made and tested for containers: Docker Compose, described here, or
 [Kubernetes](#other-ways-to-run). Running it outside one is not recommended. It runs on any host with Docker. [`docker-compose.yml`](docker-compose.yml) brings everything
