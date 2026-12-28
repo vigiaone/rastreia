@@ -753,6 +753,17 @@ GitLab CI ([`.gitlab-ci.yml`](.gitlab-ci.yml)) runs on every push and merge requ
 The tests use no network (fake upstreams). Besides open/base/goweb, the direct Go dependency is `go.yaml.in/yaml/v4`;
 `modernc.org/sqlite` and pgx come through goweb; all are checked by `govulncheck`. On `main`, CI builds and publishes the image.
 
+**What is inside: the SBOM.** Each image carries the list of the packages and Go modules in it (SPDX), one per
+platform, attached in the registry. To read it without pulling the image:
+
+```sh
+docker buildx imagetools inspect registry.gutocarvalho.net/images/rastreia:latest \
+  --format '{{json (index .SBOM "linux/amd64").SPDX}}' > rastreia.spdx.json
+```
+
+`trivy sbom rastreia.spdx.json` lists the vulnerabilities known today in the Go modules. For the packages of the base
+image too, scan the image itself: `trivy image registry.gutocarvalho.net/images/rastreia:latest`.
+
 Please report vulnerabilities to contato@gutocarvalho.net.
 
 ## Development
