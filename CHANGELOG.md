@@ -3,6 +3,17 @@
 All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer](https://semver.org/).
 
 
+## 1.7.0 — 2026-12-30
+
+### Added
+- `min_score` on a product: alert from a lower CVSS score than 9. Those alerts say "high-severity", with
+  a warning sign instead of the siren, and never count as critical.
+- `before_analysis` on a product: alert on CVEs NVD has not analysed yet, on the score they were published
+  with. Until now those only showed on the panel, sometimes for weeks.
+- Both start silent: the first check with a new value records what is already published.
+- The products page and the API (`min_score`, `before_analysis`, read-only) show what each product uses.
+
+Nothing changes for products that set neither.
 
 ## 1.6.2 — 2026-12-27
 

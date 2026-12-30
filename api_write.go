@@ -56,6 +56,8 @@ type apiProduct struct {
 	Exclude   []string `json:"exclude"`
 	Debian    []string `json:"debian_packages"`
 	CNA       []string `json:"cna"`
+	MinScore  float64  `json:"min_score"`       // only from the config file (decision 0017)
+	Before    bool     `json:"before_analysis"` // the same
 	CreatedBy string   `json:"created_by"`
 	CreatedAt *string  `json:"created_at"`
 	UpdatedBy string   `json:"updated_by"`
@@ -69,10 +71,18 @@ func nz(xs []string) []string {
 	return xs
 }
 
+func minScore(p store.Product) float64 {
+	if p.MinScore == 0 {
+		return watch.CriticalScore
+	}
+	return p.MinScore
+}
+
 func apiProductOf(p store.Product) apiProduct {
 	return apiProduct{Name: p.Name, Origin: p.Origin, Paused: p.Paused, Note: p.Note, Findings: p.Count,
 		CPEs: nz(p.CPEs), Keywords: nz(p.Keywords), Repos: nz(p.GitHubRepos), KEV: nz(p.KEV), Include: nz(p.Include),
 		Exclude: nz(p.Exclude), Debian: nz(p.DebianPackages), CNA: nz(p.CNA),
+		MinScore: minScore(p), Before: p.BeforeAnalysis,
 		CreatedBy: p.CreatedBy, CreatedAt: api.Time(p.CreatedAt), UpdatedBy: p.UpdatedBy, UpdatedAt: api.Time(p.UpdatedAt)}
 }
 

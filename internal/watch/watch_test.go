@@ -384,13 +384,15 @@ func TestRetryThenHTTPError(t *testing.T) {
 
 // memState is an in-memory State for the run tests.
 type memState struct {
-	pend time.Time // last read of CVEs not analysed yet
-	last time.Time
-	seen map[string]Seen
-	runs []*RunResult
+	pend  time.Time // last read of CVEs not analysed yet
+	last  time.Time
+	seen  map[string]Seen
+	rules map[string]string
+	runs  []*RunResult
 }
 
 func (m *memState) LastRun() (time.Time, error)                 { return m.last, nil }
+func (m *memState) AlertRules() (map[string]string, error)      { return m.rules, nil }
 func (m *memState) PendingRun() (time.Time, error)              { return m.pend, nil }
 func (m *memState) Seen() (map[string]Seen, error)              { return m.seen, nil }
 func (m *memState) DayReport(a, b time.Time) (DayReport, error) { return DayReport{}, nil }
@@ -398,6 +400,9 @@ func (m *memState) Record(r *RunResult) error {
 	m.runs = append(m.runs, r)
 	for _, f := range r.Marked {
 		m.seen[f.ID] = Seen{KEV: f.KEV, Critical: f.Critical()}
+	}
+	if r.Rules != nil {
+		m.rules = r.Rules
 	}
 	if r.SetLastRun {
 		m.last = r.At

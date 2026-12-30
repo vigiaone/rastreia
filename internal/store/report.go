@@ -50,7 +50,7 @@ func (s *Store) kicked() {
 	}
 }
 
-// queueRecord is Record's part (its hook): the run's critical findings and the run as the
+// queueRecord is Record's part (its hook): the run's findings (critical, or from their product's min_score) and the run as the
 // platform's round, in its transaction; the sender is woken after the commit when something
 // may have been queued.
 func queueRecord(s *Store, tx rtx, r *watch.RunResult) (func(), error) {
@@ -62,7 +62,7 @@ func queueRecord(s *Store, tx rtx, r *watch.RunResult) (func(), error) {
 		return nil, err
 	}
 	queued, err := s.queueRound(tx, roundRun{At: r.At, OK: r.OK, Errors: len(r.Errors), Sources: r.Sources,
-		Matched: r.Matched, Critical: len(r.Critical), New: len(r.Marked)})
+		Matched: r.Matched, Critical: r.Criticals(), New: len(r.Marked)})
 	if err != nil {
 		return nil, err
 	}

@@ -66,8 +66,9 @@ fix: upstream 2.15.2, 2.14.6, 2.13.10, 2.12.14, 2.11.18
 https://github.com/rancher/rancher/security/advisories/GHSA-992f-xh8r-jg2f
 ```
 
-- **Critical only:** CVSS ≥ 9.0, rated CRITICAL by the vendor, or listed in the
+- **Critical by default:** CVSS ≥ 9.0, rated CRITICAL by the vendor, or listed in the
   [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) catalog.
+  A product can ask for more: from a lower score, and before NVD analyses the CVE.
 - **Is there a fix?** Each alert shows the fixed upstream versions and, optionally, the Debian package status per release.
 - **When:** publication date and, for KEV entries, the date exploitation was confirmed (with "N days ago").
 - **No noise:** each vulnerability is sent once and sent again only if it gets worse (enters KEV or becomes critical).
@@ -669,7 +670,18 @@ products:
     exclude: []                            # regexes; matching descriptions are dropped
     debian_packages: []                    # Debian source packages for the "fix: debian ..." part
     cna: []                                # who publishes its CVEs (NVD sourceIdentifier), for the "not analysed yet" list
+    min_score: 9                           # alert from this CVSS score (1 to 9); below 9 the alert says "high"
+    before_analysis: false                 # also alert on CVEs NVD has not analysed yet
 ```
+
+**High-severity alerts for the products that matter most.** NVD can take weeks to tie a CVE to a product, and
+until then the CPE and severity searches cannot see it. For a base component (the C library, the TLS library,
+the SSH server) set `min_score: 7` and `before_analysis: true`: rastreia then alerts on the score the CVE was
+published with. Set `cna` to the project's own identifier when it publishes its CVEs, so only those count;
+without `cna`, any unanalysed CVE that names the product does, and `exclude` drops the ones about other
+software. Do not use `before_analysis` for the Linux kernel: its project publishes hundreds of scored CVEs a
+month. Both keys are set in the file only. A new or changed value starts silent: the first check records what
+is already published, and alerts begin with what comes later.
 
 A **CVE** identifies a vulnerability (`CVE-2026-88804`). A **CPE** identifies a product
 (`cpe:2.3:a:suse:rancher`; `a` = application, `o` = operating system, `h` = hardware). To find the CPE of a

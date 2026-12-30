@@ -18,7 +18,7 @@
   {{range .Products}}
     <tr>
       <td><a class="pname" href="/products/form?name={{.Name | urlquery}}"><b>{{.Name}}</b></a>{{if .Note}}<br><span class="small">{{.Note}}</span>{{end}}</td>
-      <td class="src">{{sources .Product.Product $T.src_kw}}</td>
+      <td class="src">{{sources .Product.Product $T.src_kw $T.src_before}}</td>
       <td><a href="/?days=365&amp;product={{.Name | urlquery}}">{{.Count}}</a></td>
       <td>{{if .Web}}<span class="pill src src-web">web</span>{{if .Paused}} <span class="pill warn">{{$T.paused}}</span>{{else if not .Seeded}} <span class="pill info">{{$T.first_run}}</span>{{end}}<br><span class="small">{{.UpdatedBy}} · {{day .UpdatedAt $tz $lang}}</span>{{else}}<span class="pill src src-file">{{$T.origin_file}}</span>{{end}}</td>
       <td class="rowact">{{if and .Web $.Data.Editor}}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
@@ -155,7 +156,7 @@ func checkProduct(p *watch.Product, note string) []fieldErr {
 }
 
 // sourcesLine says briefly how a product is searched: "1 CPE · 2 keywords · GH x/y · KEV".
-func sourcesLine(p watch.Product, kw string) string {
+func sourcesLine(p watch.Product, kw, before string) string {
 	var parts []string
 	if n := len(p.CPEs); n > 0 {
 		parts = append(parts, strconv.Itoa(n)+" CPE")
@@ -174,6 +175,12 @@ func sourcesLine(p watch.Product, kw string) string {
 	}
 	if len(p.CNA) > 0 {
 		parts = append(parts, "CNA "+strings.Join(p.CNA, ", "))
+	}
+	if p.MinScore > 0 {
+		parts = append(parts, fmt.Sprintf("CVSS ≥ %g", p.MinScore))
+	}
+	if p.BeforeAnalysis {
+		parts = append(parts, before)
 	}
 	if n := len(p.Exclude); n > 0 {
 		parts = append(parts, strconv.Itoa(n)+" exclude")

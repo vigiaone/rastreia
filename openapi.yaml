@@ -586,6 +586,8 @@ components:
         exclude: {type: array, items: {type: string}}
         debian_packages: {type: array, items: {type: string}}
         cna: {type: array, items: {type: string}}
+        min_score: {type: number, description: "Alerts start at this CVSS score; 9 (critical only) unless the config file lowers it. Read-only."}
+        before_analysis: {type: boolean, description: "Also alerts on CVEs NVD has not analysed yet. Set in the config file, read-only."}
         created_by: {type: string, description: "Who made it: a panel account, or token:<name>."}
         created_at: {$ref: "#/components/schemas/Time"}
         updated_by: {type: string}

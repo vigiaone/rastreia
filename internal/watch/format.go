@@ -29,6 +29,9 @@ func Label(f *Finding) string {
 	if f.Score > 0 && f.Score < 9.0 && strings.EqualFold(f.Severity, "CRITICAL") {
 		bits = append(bits, "vendor rates it CRITICAL")
 	}
+	if f.Early {
+		bits = append(bits, "not analysed by NVD yet")
+	}
 	if f.KEV {
 		bits = append(bits, "KEV: exploited in the wild")
 	}
@@ -95,7 +98,13 @@ func HeadlineParts(f *Finding) (kind, why string) {
 		if !f.KEVAdded.IsZero() && days(t.Sub(f.KEVAdded)) <= 7 {
 			return "old vulnerability", "just added to CISA KEV (exploited in the wild)"
 		}
+		if !f.Critical() {
+			return "old high-severity vulnerability", "recently updated"
+		}
 		return "old vulnerability", "recently updated to critical"
+	}
+	if !f.Critical() {
+		return "high-severity vulnerability", ""
 	}
 	return "critical vulnerability", ""
 }
@@ -104,9 +113,17 @@ func HeadlineParts(f *Finding) (kind, why string) {
 func Headline(f *Finding) string {
 	kind, why := HeadlineParts(f)
 	if why != "" {
-		return "🚨 " + kind + ", " + why
+		return sign(f) + kind + ", " + why
 	}
-	return "🚨 " + kind
+	return sign(f) + kind
+}
+
+// sign opens an alert: the siren is for critical ones only.
+func sign(f *Finding) string {
+	if f.Critical() {
+		return "🚨 "
+	}
+	return "⚠️ "
 }
 
 func runeLen(s string) int { return len([]rune(s)) }
@@ -208,7 +225,7 @@ func FormatMarkdown(f *Finding, maxLen int) string {
 	if refs := safeRefs(f.URLs); len(refs) > 0 {
 		sections = append(sections, "## ref\n\n"+bullets(refs[:min(2, len(refs))], nil))
 	}
-	head := "## Event\n\n🚨 " + kind + "\n\n" + sub + "\n\n## DESC\n\n"
+	head := "## Event\n\n" + sign(f) + kind + "\n\n" + sub + "\n\n## DESC\n\n"
 	tail := "\n\n" + strings.Join(sections, "\n\n")
 	desc := MDEscape(Defang(firstLine(f.Summary)))
 	room := maxLen - runeLen(head) - runeLen(tail)

@@ -25,6 +25,13 @@ type Product struct {
 	DebianPackages []string `toml:"debian_packages" yaml:"debian_packages,omitempty"` // source packages in the Debian security tracker
 	CNA            []string `toml:"cna" yaml:"cna,omitempty"`                         // who publishes its CVEs (NVD sourceIdentifier), for the pending list
 
+	// MinScore lowers this product's alert threshold (0 = 9, critical only): findings from it
+	// up to 8.9 are alerted as high-severity, never as critical (decision 0017).
+	MinScore float64 `toml:"min_score" yaml:"min_score,omitempty"`
+	// BeforeAnalysis also alerts on CVEs NVD has not tied to a product yet, on the score they
+	// were published with: those from the product's CNAs or, without cna, those naming it.
+	BeforeAnalysis bool `toml:"before_analysis" yaml:"before_analysis,omitempty"`
+
 	// Silent: a product added on the web that has not run yet. Its first run records the
 	// findings as seen instead of alerting, so adding a product sends no burst of old CVEs.
 	Silent bool `toml:"-" yaml:"-"`
@@ -41,6 +48,9 @@ func (p *Product) compile() error {
 	if strings.TrimSpace(p.Name) == "" {
 		return fmt.Errorf("a product has no name")
 	}
+	if p.MinScore != 0 && !(p.MinScore >= 1 && p.MinScore <= 9) {
+		return fmt.Errorf("product %q: min_score must be between 1 and 9 (9 = critical only, the default)", p.Name)
+	}
 	var err error
 	if p.kev, err = compileAll(p.Name, "kev", p.KEV); err != nil {
 		return err
@@ -53,6 +63,42 @@ func (p *Product) compile() error {
 	}
 	p.mention = mentions(p)
 	return nil
+}
+
+// CriticalScore is where "critical" starts, and the alert threshold of a product that sets none.
+const CriticalScore = 9.0
+
+func (p *Product) minScore() float64 {
+	if p.MinScore == 0 {
+		return CriticalScore
+	}
+	return p.MinScore
+}
+
+// rule names the product's own alert rule ("" = none). A changed rule starts silent: its first
+// run records what is already published (see Check).
+func (p *Product) rule() string {
+	if p.minScore() == CriticalScore && !p.BeforeAnalysis {
+		return ""
+	}
+	r := fmt.Sprintf("%.1f", p.minScore())
+	if p.BeforeAnalysis {
+		r += " before_analysis " + strings.Join(p.CNA, ",")
+	}
+	return r
+}
+
+// early says whether a CVE NVD has not tied to a product yet is this product's own. With a cna
+// only that publisher counts, whatever NVD's status (it may never analyse it): the name alone
+// also matches other software that uses the product.
+func (p *Product) early(c *nvdCVE) bool {
+	if c.VulnStatus == "Rejected" || len(c.Configurations) > 0 {
+		return false
+	}
+	if len(p.CNA) > 0 {
+		return slices.ContainsFunc(p.CNA, func(s string) bool { return strings.EqualFold(s, c.Source) }) && p.Accepts(c.desc())
+	}
+	return pendingStatus[c.VulnStatus] && p.Mentioned(c.desc())
 }
 
 // mentions are the words that tie a CVE NVD has not analysed yet (no CPE to match) to
@@ -165,6 +211,8 @@ type Finding struct {
 	Updated   time.Time       // last change upstream
 	Reason    string          // why it is being sent: "new", "kev" or "critical"
 	Matched   map[string]bool // every product that found it (Product is the first)
+	Min       float64         // the lowest threshold of the products that found it; 0 = CriticalScore
+	Early     bool            // only known from before NVD's analysis (Product.BeforeAnalysis)
 }
 
 // Pending is a CVE for a watched product that NVD has not analysed yet: no CPE, so the
@@ -187,9 +235,20 @@ type Reviewed struct {
 	Score      float64
 }
 
-// Critical is the alert threshold: CVSS 9+, vendor CRITICAL, or exploited in the wild.
+// Critical: CVSS 9+, vendor CRITICAL, or exploited in the wild.
 func (f *Finding) Critical() bool {
-	return f.KEV || f.Score >= 9.0 || strings.EqualFold(f.Severity, "CRITICAL")
+	return f.KEV || f.Score >= CriticalScore || strings.EqualFold(f.Severity, "CRITICAL")
+}
+
+// Alerts is the alert threshold: critical, or from the min_score of a product that found it.
+func (f *Finding) Alerts() bool {
+	if f.Critical() {
+		return true
+	}
+	if f.Score == 0 { // an advisory with a severity and no score: "high" is 7.0 to 8.9
+		return f.Min > 0 && f.Min <= 7 && strings.EqualFold(f.Severity, "HIGH")
+	}
+	return f.Min > 0 && f.Score >= f.Min
 }
 
 // Merge folds another source's view of the same vulnerability into f.
@@ -201,6 +260,10 @@ func (f *Finding) Merge(o *Finding) {
 		f.Severity = "CRITICAL"
 	}
 	f.KEV = f.KEV || o.KEV
+	f.Early = f.Early && o.Early
+	if o.Min > 0 && (f.Min == 0 || o.Min < f.Min) {
+		f.Min = o.Min
+	}
 	if utf8.RuneCountInString(o.Summary) > utf8.RuneCountInString(f.Summary) {
 		f.Summary = o.Summary
 	}

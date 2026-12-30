@@ -154,7 +154,7 @@ func RunPreview(ctx context.Context, p *Product, k Keys) (*Preview, error) {
 	}
 	pv.Matched = len(merged)
 	for _, key := range order {
-		if f := merged[key]; f.Critical() {
+		if f := merged[key]; f.Alerts() {
 			pv.Critical = append(pv.Critical, f)
 			if f.KEV {
 				pv.KEV++

@@ -159,18 +159,14 @@ func (c *Channel) Send(findings []*Finding) error {
 		for i, f := range findings {
 			items[i] = MMEscape(FormatItem(f, 500, 0))
 		}
-		noun := "vulnerabilities"
-		if len(findings) == 1 {
-			noun = "vulnerability"
-		}
-		text := fmt.Sprintf("#### :rotating_light: %d critical %s\n\n%s", len(findings), noun, strings.Join(items, "\n\n"))
+		text := fmt.Sprintf("#### :%s: %s\n\n%s", tag(findings), vulnerabilities(findings), strings.Join(items, "\n\n"))
 		return c.t.Send(ctx, notify.Message{Subject: "alerts", Text: text})
 	case "slack":
 		items := make([]string, len(findings))
 		for i, f := range findings {
 			items[i] = SlackEscape(FormatItem(f, 500, 0))
 		}
-		text := fmt.Sprintf(":rotating_light: *%s*\n\n%s", critical(len(findings)), strings.Join(items, "\n\n"))
+		text := fmt.Sprintf(":%s: *%s*\n\n%s", tag(findings), vulnerabilities(findings), strings.Join(items, "\n\n"))
 		return c.t.Send(ctx, notify.Message{Subject: "alerts", Text: text})
 	case "ntfy":
 		var ids []string
@@ -185,8 +181,12 @@ func (c *Channel) Send(findings []*Finding) error {
 		for i, f := range findings {
 			items[i] = FormatItem(f, 400, 0)
 		}
-		return c.t.Send(ctx, notify.Message{Subject: fmt.Sprintf("%d critical: %s%s", len(findings), strings.Join(ids, ", "), more),
-			Text: strings.Join(items, "\n\n"), Priority: "urgent", Tags: []string{"rotating_light"}})
+		priority := "urgent"
+		if countCritical(findings) == 0 {
+			priority = "high"
+		}
+		return c.t.Send(ctx, notify.Message{Subject: fmt.Sprintf("%s: %s%s", counts(findings), strings.Join(ids, ", "), more),
+			Text: strings.Join(items, "\n\n"), Priority: priority, Tags: []string{tag(findings)}})
 	case "email":
 		var ids []string
 		for _, f := range findings[:min(3, len(findings))] {
@@ -200,16 +200,37 @@ func (c *Channel) Send(findings []*Finding) error {
 		for i, f := range findings {
 			items[i] = FormatItem(f, 1000, 0)
 		}
-		return c.t.Send(ctx, notify.Message{Subject: fmt.Sprintf("%d critical: %s%s", len(findings), strings.Join(ids, ", "), more), Text: strings.Join(items, "\n\n") + "\n"})
+		return c.t.Send(ctx, notify.Message{Subject: fmt.Sprintf("%s: %s%s", counts(findings), strings.Join(ids, ", "), more), Text: strings.Join(items, "\n\n") + "\n"})
 	}
 	return fmt.Errorf("%s: alerts have no format for this kind yet", c.kind)
 }
 
-func critical(n int) string {
-	if n == 1 {
-		return "1 critical vulnerability"
+// counts is "2 critical", "1 high" or "2 critical, 1 high".
+func counts(findings []*Finding) string {
+	crit := countCritical(findings)
+	high := len(findings) - crit
+	switch {
+	case high == 0:
+		return fmt.Sprintf("%d critical", crit)
+	case crit == 0:
+		return fmt.Sprintf("%d high", high)
 	}
-	return fmt.Sprintf("%d critical vulnerabilities", n)
+	return fmt.Sprintf("%d critical, %d high", crit, high)
+}
+
+func vulnerabilities(findings []*Finding) string {
+	if len(findings) == 1 {
+		return counts(findings) + " vulnerability"
+	}
+	return counts(findings) + " vulnerabilities"
+}
+
+// tag is the emoji name: the siren only when something is critical.
+func tag(findings []*Finding) string {
+	if countCritical(findings) > 0 {
+		return "rotating_light"
+	}
+	return "warning"
 }
 
 // SlackEscape keeps third-party text from becoming Slack markup: &, < and > are the only

@@ -2,7 +2,7 @@
 
 One Go binary with two jobs. The **checker** (`rastreia -c rastreia.yaml`, run by the worker) reads NVD,
 CISA KEV, GitHub security advisories and, optionally, the Debian security tracker, keeps only
-critical findings (CVSS 9+ or in KEV) for the products in the config file (`rastreia.yaml`, YAML only since 1.0; decisions 0010, 0015), sends each one once to
+critical findings (CVSS 9+ or in KEV; lower for a product with `min_score`, decision 0017) for the products in the config file (`rastreia.yaml`, YAML only since 1.0; decisions 0010, 0015), sends each one once to
 Mastodon, Mattermost, Slack, ntfy and/or e-mail, and stores everything in PostgreSQL (SQLite for
 tests and development; decision 0009). The **panel**
 (`rastreia serve`) shows what is stored, read-only; its settings are the `panel:` section of the
@@ -83,6 +83,8 @@ the requests the notifiers send: it must not change unless the message is meant 
 2. **Each finding is sent once**, and again only when it gets worse (enters KEV or becomes
    critical). If every notifier fails, findings are stored but not marked as sent, so the next run
    retries; one failing notifier does not block the others.
+   `Finding.Critical` is what "critical" means; `Finding.Alerts` is what is sent (a product's
+   `min_score`). A new or changed alert rule starts silent (`firstOfRule`, `TestAlertRule`).
 3. **`--dry-run` sends nothing and writes nothing** (the database is opened read-only, or in
    memory before the first real run).
 4. **Adding a product is configuration, not code.** Unknown keys and bad regexes fail at load,

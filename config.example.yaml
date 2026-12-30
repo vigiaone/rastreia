@@ -136,6 +136,11 @@ panel:
 #   exclude       regexes; a CVE whose description matches any is dropped
 #   debian_packages  Debian source packages, to report the fixed package version per release
 #   cna           who publishes its CVEs (NVD sourceIdentifier), for the panel's list of CVEs not analysed yet
+#   min_score     alert from this CVSS score, 1 to 9 (default 9, critical only); below 9 the alert says "high"
+#   before_analysis  true: also alert on CVEs NVD has not analysed yet, on the score they were published
+#                 with; only those published by the product's cna, or that name it when it has none
+# A new or changed min_score / before_analysis starts silent: its first check records what is
+# already published and alerts only on what comes later.
 products:
   - name: Linux kernel
     cpes:
@@ -234,3 +239,14 @@ products:
       - cpe:2.3:a:etcd:etcd
     github_repos:
       - etcd-io/etcd
+  - name: glibc
+    cpes:
+      - cpe:2.3:a:gnu:glibc
+    kev:
+      - GNU C Library|glibc
+    debian_packages:
+      - glibc
+    cna:
+      - 3ff69d7a-14f2-4f67-a097-88dee7810d18
+    min_score: 7
+    before_analysis: true

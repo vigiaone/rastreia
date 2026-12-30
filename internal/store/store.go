@@ -300,6 +300,17 @@ func (s *Store) PendingRun() (time.Time, error) {
 	return time.Parse(ts, v)
 }
 
+// AlertRules are the products' own alert rules (min_score, before_analysis) whose first, silent
+// run is over.
+func (s *Store) AlertRules() (map[string]string, error) {
+	out := map[string]string{}
+	v, err := s.meta("alert_rules")
+	if err != nil || v == "" {
+		return out, err
+	}
+	return out, json.Unmarshal([]byte(v), &out)
+}
+
 // pendingKeepDays: a CVE NVD never gets to leaves the list after this.
 const pendingKeepDays = 120
 
@@ -433,6 +444,12 @@ ON CONFLICT(id) DO UPDATE SET
 	if err := recordPending(tx, r, at); err != nil {
 		return err
 	}
+	if r.Rules != nil {
+		if _, err := tx.Exec(`INSERT INTO meta (key, value) VALUES ('alert_rules', ?)
+  ON CONFLICT(key) DO UPDATE SET value = excluded.value`, js(r.Rules)); err != nil {
+			return err
+		}
+	}
 	if r.SetLastRun {
 		if _, err := tx.Exec(`INSERT INTO meta (key, value) VALUES ('last_run', ?)
   ON CONFLICT(key) DO UPDATE SET value = excluded.value`, at); err != nil {
@@ -440,7 +457,7 @@ ON CONFLICT(id) DO UPDATE SET
 		}
 	}
 	if _, err := tx.Exec(`INSERT INTO runs (at, ok, errors, sources, matched, critical, new) VALUES (?,?,?,?,?,?,?)`,
-		at, r.OK, js(r.Errors), js(r.Sources), r.Matched, len(r.Critical), len(r.Marked)); err != nil {
+		at, r.OK, js(r.Errors), js(r.Sources), r.Matched, r.Criticals(), len(r.Marked)); err != nil {
 		return err
 	}
 	// runs are small; keep about a year for the panel's source health

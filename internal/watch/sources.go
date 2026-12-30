@@ -189,13 +189,26 @@ func fetchNVD(products []*Product, since time.Time, cfg Table) ([]*Finding, erro
 	oldest := t.AddDate(0, 0, -cfg.Int("max_age_days", 90))
 	var findings []*Finding
 	for _, p := range products {
-		type search struct{ key, val string }
+		type search struct {
+			key, val string
+			early    bool // CVEs NVD has not tied to a product yet (before_analysis)
+		}
 		var searches []search
 		for _, c := range p.CPEs {
-			searches = append(searches, search{"virtualMatchString", c})
+			searches = append(searches, search{key: "virtualMatchString", val: c})
 		}
 		for _, k := range p.Keywords {
-			searches = append(searches, search{"keywordSearch", k})
+			searches = append(searches, search{key: "keywordSearch", val: k})
+		}
+		if p.BeforeAnalysis {
+			for _, c := range p.CNA {
+				searches = append(searches, search{"sourceIdentifier", c, true})
+			}
+			if len(p.CNA) == 0 {
+				for _, part := range strings.Split(p.Name, "/") {
+					searches = append(searches, search{"keywordSearch", strings.TrimSpace(part), true})
+				}
+			}
 		}
 		for _, s := range searches {
 			for frm := since; frm.Before(t); {
@@ -203,8 +216,11 @@ func fetchNVD(products []*Product, since time.Time, cfg Table) ([]*Finding, erro
 				if to.After(t) {
 					to = t
 				}
-				params := url.Values{s.key: {s.val}, "cvssV3Severity": {"CRITICAL"},
+				params := url.Values{s.key: {s.val},
 					"lastModStartDate": {frm.UTC().Format(nvdTime)}, "lastModEndDate": {to.UTC().Format(nvdTime)}}
+				if !s.early && p.minScore() == CriticalScore {
+					params.Set("cvssV3Severity", "CRITICAL")
+				}
 				cves, err := nvdQuery(ctxOf(cfg), cfg.Str("url", nvdAPI), params, apiKey)
 				if err != nil {
 					return nil, err
@@ -216,6 +232,9 @@ func fetchNVD(products []*Product, since time.Time, cfg Table) ([]*Finding, erro
 					if err != nil || published.Before(oldest) || !p.Accepts(desc) {
 						continue
 					}
+					if s.early && !p.early(c) {
+						continue
+					}
 					cpe := ""
 					if s.key == "virtualMatchString" {
 						cpe = s.val
@@ -225,8 +244,12 @@ func fetchNVD(products []*Product, since time.Time, cfg Table) ([]*Finding, erro
 					}
 					score, sev := c.score()
 					f := &Finding{ID: c.ID, Product: p.Name, Summary: desc, Score: score, Severity: sev,
-						KEV: c.CISAExploit != nil, Published: published,
+						KEV: c.CISAExploit != nil, Published: published, Early: s.early,
 						URLs: []string{"https://nvd.nist.gov/vuln/detail/" + c.ID}, Sources: set("nvd")}
+					f.Min = p.MinScore
+					if params.Get("cvssV3Severity") == "" && !f.Alerts() {
+						continue // read without NVD's severity filter: the threshold is applied here
+					}
 					if c.LastModified != "" {
 						f.Updated, _ = parseTime(c.LastModified)
 					}

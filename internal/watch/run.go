@@ -3,6 +3,7 @@ package watch
 import (
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"slices"
@@ -22,11 +23,12 @@ type Seen struct{ KEV, Critical bool }
 // RunResult is everything one check stores, written in one transaction.
 type RunResult struct {
 	At         time.Time
-	Critical   []*Finding // every critical finding this run (the panel's data), sent or not
-	Marked     []*Finding // findings now recorded as sent (or seen, with --init)
-	Silent     bool       // Marked by --init: recorded without an alert
-	Seeded     []string   // web products whose first run this was (no longer Silent)
-	SetLastRun bool       // false when a source failed: re-scan the same window next time
+	Critical   []*Finding        // every finding this run that alerts, critical or from its product's min_score (the panel's data), sent or not
+	Marked     []*Finding        // findings now recorded as sent (or seen, with --init)
+	Silent     bool              // Marked by --init: recorded without an alert
+	Seeded     []string          // web products whose first run this was (no longer Silent)
+	Rules      map[string]string // the alert rules in force, by product, once their first run is over; nil = unchanged
+	SetLastRun bool              // false when a source failed: re-scan the same window next time
 	OK         bool
 	Errors     []string
 	Sources    []string
@@ -40,13 +42,17 @@ type RunResult struct {
 	PendingAt time.Time
 }
 
+// Criticals counts the critical findings among the ones that alert.
+func (r *RunResult) Criticals() int { return countCritical(r.Critical) }
+
 // State is where runs are recorded (the SQLite store).
 type State interface {
 	LastRun() (time.Time, error)
 	Seen() (map[string]Seen, error)
 	Record(r *RunResult) error
 	DayReport(start, end time.Time) (DayReport, error)
-	PendingRun() (time.Time, error) // when CVEs not analysed yet were last read (zero = never)
+	AlertRules() (map[string]string, error) // the products' own alert rules already past their first run
+	PendingRun() (time.Time, error)         // when CVEs not analysed yet were last read (zero = never)
 }
 
 // Why says why f should be sent: a "new" id, already sent but now in "kev", or now
@@ -121,10 +127,44 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 			silent[p.Name] = true
 		}
 	}
+	// a product whose own alert rule (min_score, before_analysis) is new or changed: this run
+	// records what is already published instead of alerting on all of it
+	oldRules, err := st.AlertRules()
+	if err != nil {
+		fmt.Fprintf(log, "state: %v\n", err)
+		return 1
+	}
+	var settled, newRule []*Product
+	for _, p := range cfg.Products {
+		if r := p.rule(); r != "" && oldRules[p.Name] != r {
+			newRule = append(newRule, p)
+		} else {
+			settled = append(settled, p)
+		}
+	}
+	byName := map[string]*Product{}
+	for _, p := range products {
+		byName[p.Name] = p
+	}
 	srcs := cfg.EnabledSources()
 	webFailed := map[string]bool{}
 	for _, name := range srcs {
-		found, err := sources[name](cfg.Products, since, cfg.Source(name))
+		var found []*Finding
+		var err error
+		if name == "nvd" && len(newRule) > 0 && opt.Since == 0 {
+			// the whole max_age_days window, so nothing old alerts later as if it were new
+			first := t.AddDate(0, 0, -cfg.Source(name).Int("max_age_days", 90))
+			if since.Before(first) {
+				first = since
+			}
+			var more []*Finding
+			if found, err = sources[name](settled, since, cfg.Source(name)); err == nil {
+				more, err = sources[name](newRule, first, cfg.Source(name))
+				found = append(found, more...)
+			}
+		} else {
+			found, err = sources[name](cfg.Products, since, cfg.Source(name))
+		}
 		down := false
 		switch {
 		case err != nil && Unavailable(err):
@@ -168,6 +208,9 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 			if f.Matched == nil {
 				f.Matched = set(f.Product)
 			}
+			if p := byName[f.Product]; p != nil {
+				f.Min = p.MinScore
+			}
 			key := f.ID
 			for _, k := range append([]string{f.ID}, sortedKeys(f.Aliases)...) {
 				if merged[k] != nil {
@@ -186,7 +229,7 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 
 	var critical []*Finding
 	for _, k := range order {
-		if merged[k].Critical() {
+		if merged[k].Alerts() {
 			critical = append(critical, merged[k])
 		}
 	}
@@ -227,8 +270,12 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 		}
 		return readPending(cfg, st, products, t, log)
 	}
-	fmt.Fprintf(out, "since %sZ: %d matched, %d critical, %d new\n", since.UTC().Format("2006-01-02 15:04"),
-		len(merged), len(critical), len(fresh))
+	high := ""
+	if n := len(critical) - countCritical(critical); n > 0 {
+		high = fmt.Sprintf(" %d high,", n)
+	}
+	fmt.Fprintf(out, "since %sZ: %d matched, %d critical,%s %d new\n", since.UTC().Format("2006-01-02 15:04"),
+		len(merged), countCritical(critical), high, len(fresh))
 
 	if opt.DryRun {
 		for _, f := range fresh {
@@ -245,7 +292,7 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 	// a new web product's first run: record, do not alert
 	var toSend, quiet []*Finding
 	for _, f := range fresh {
-		if allSilent(f, silent) {
+		if allSilent(f, silent) || firstOfRule(f, byName, newRule) {
 			f.Reason = "init"
 			quiet = append(quiet, f)
 		} else {
@@ -285,6 +332,17 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 	for name := range silent { // seeded once its own searches all answered
 		if !webFailed[name] {
 			res.Seeded = append(res.Seeded, name)
+		}
+	}
+	if !sourceFailed { // else the first run of a new rule is not over
+		rules := map[string]string{}
+		for _, p := range cfg.Products {
+			if r := p.rule(); r != "" {
+				rules[p.Name] = r
+			}
+		}
+		if !maps.Equal(rules, oldRules) {
+			res.Rules = rules
 		}
 	}
 	if err := st.Record(res); err != nil {
@@ -341,6 +399,36 @@ func allSilent(f *Finding, silent map[string]bool) bool {
 		}
 	}
 	return len(f.Matched) > 0
+}
+
+// firstOfRule: the finding is here only because of an alert rule on its first run (a high
+// score, or a CVE NVD has not analysed). What the usual searches find critical is sent.
+func firstOfRule(f *Finding, byName map[string]*Product, newRule []*Product) bool {
+	if len(newRule) == 0 || (f.Critical() && !f.Early) {
+		return false
+	}
+	first := false
+	for name := range f.Matched {
+		p := byName[name]
+		if p == nil || p.rule() == "" {
+			continue
+		}
+		if !slices.Contains(newRule, p) {
+			return false // a rule already in force found it too
+		}
+		first = true
+	}
+	return first
+}
+
+func countCritical(findings []*Finding) int {
+	n := 0
+	for _, f := range findings {
+		if f.Critical() {
+			n++
+		}
+	}
+	return n
 }
 
 func exit(errs []string) int {
