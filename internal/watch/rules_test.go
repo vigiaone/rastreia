@@ -106,12 +106,21 @@ func TestAlertRule(t *testing.T) {
 		t.Fatalf("sent once: %d", len(*posts))
 	}
 
+	// recorded in silence as critical before the analysis: NVD's analysis still alerts
+	answer["virtualMatchString=cpe:2.3:a:gnu:glibc"] = []map[string]any{
+		ruleCVE("CVE-2026-2", glibcCNA, "Analyzed", "The GNU C Library", "cpe:2.3:a:gnu:glibc", 9.8)}
+	Check(cfg, st, Options{}, &out, &log)
+	Check(cfg, st, Options{}, &out, &log)
+	if len(*posts) != 2 || !strings.Contains((*posts)[1], "CVE-2026-2") {
+		t.Fatalf("a silent critical alerts once analysed, once: %v", *posts)
+	}
+
 	// now analysed, and worse: sent again as critical
 	answer[src] = nil
 	answer["virtualMatchString=cpe:2.3:a:gnu:glibc"] = []map[string]any{
 		ruleCVE("CVE-2026-6", glibcCNA, "Analyzed", "The GNU C Library", "cpe:2.3:a:gnu:glibc", 9.1)}
 	Check(cfg, st, Options{}, &out, &log)
-	if len(*posts) != 2 || !strings.Contains((*posts)[1], "critical") {
+	if len(*posts) != 3 || !strings.Contains((*posts)[2], "critical") {
 		t.Fatalf("got worse: %v", *posts)
 	}
 }
@@ -135,6 +144,36 @@ func TestAlertRuleFirstRunKeepsCritical(t *testing.T) {
 	Check(cfg, bad, Options{}, &out, &log)
 	if bad.rules != nil {
 		t.Fatal("NVD did not answer: the first run is not over")
+	}
+}
+
+// Another source being down must not keep a rule in its silent first run.
+func TestAlertRuleSettlesWithoutOtherSources(t *testing.T) {
+	cfg, _, _ := fakeNVD(t, nil)
+	oldKEV := kevFeed
+	kevFeed = "http://127.0.0.1:1/"
+	defer func() { kevFeed = oldKEV }()
+	cfg.Sources["kev"] = Table{}
+	cfg.Products = []*Product{mustProduct(t, &Product{Name: "glibc", CPEs: []string{"cpe:2.3:a:gnu:glibc"}, MinScore: 7})}
+	st := &memState{seen: map[string]Seen{}, last: time.Now().UTC()}
+	var out, log bytes.Buffer
+	Check(cfg, st, Options{}, &out, &log)
+	if st.runs[0].SetLastRun || st.rules["glibc"] != "7.0" {
+		t.Fatalf("rules %v", st.rules)
+	}
+}
+
+// Exploited in the wild is never recorded in silence.
+func TestAlertRuleNeverSilencesKEV(t *testing.T) {
+	p := mustProduct(t, &Product{Name: "glibc", MinScore: 7, BeforeAnalysis: true})
+	by, first := map[string]*Product{"glibc": p}, []*Product{p}
+	f := &Finding{ID: "x", Score: 7.8, Min: 7, Early: true, Matched: set("glibc")}
+	if !firstOfRule(f, by, first) {
+		t.Fatal("a high one is part of the backlog")
+	}
+	f.KEV = true
+	if firstOfRule(f, by, first) {
+		t.Fatal("KEV must alert")
 	}
 }
 

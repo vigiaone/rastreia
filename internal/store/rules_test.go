@@ -32,8 +32,15 @@ func TestAlertRulesStored(t *testing.T) {
 	if err != nil || seen["CVE-2026-1"].Critical || !seen["CVE-2026-2"].Critical {
 		t.Fatalf("%v %v", seen, err)
 	}
+	early := &watch.Finding{ID: "CVE-2026-3", Product: "glibc", Score: 9.8, Early: true, Reason: "init"}
+	if err := s.Record(&watch.RunResult{At: at.Add(-time.Hour), OK: true, Critical: []*watch.Finding{early}, Marked: []*watch.Finding{early}}); err != nil {
+		t.Fatal(err)
+	}
+	if seen, err = s.Seen(); err != nil || seen["CVE-2026-3"] != (watch.Seen{Silent: true}) || seen["CVE-2026-2"].Silent {
+		t.Fatalf("%+v %v", seen, err)
+	}
 	runs, err := s.RecentRuns(5)
-	if err != nil || len(runs) != 2 || runs[1].Critical != 1 || runs[1].New != 2 {
+	if err != nil || len(runs) != 3 || runs[1].Critical != 1 || runs[1].New != 2 {
 		t.Fatalf("%+v %v", runs, err)
 	}
 }

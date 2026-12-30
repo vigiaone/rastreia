@@ -399,7 +399,8 @@ func (m *memState) DayReport(a, b time.Time) (DayReport, error) { return DayRepo
 func (m *memState) Record(r *RunResult) error {
 	m.runs = append(m.runs, r)
 	for _, f := range r.Marked {
-		m.seen[f.ID] = Seen{KEV: f.KEV, Critical: f.Critical()}
+		silent := r.Silent || f.Reason == "init"
+		m.seen[f.ID] = Seen{KEV: f.KEV, Critical: MarkCritical(f, silent), Silent: silent}
 	}
 	if r.Rules != nil {
 		m.rules = r.Rules

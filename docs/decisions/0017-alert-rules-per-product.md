@@ -20,7 +20,9 @@ off). "Critical" keeps its meaning everywhere (9 or more, vendor CRITICAL, KEV);
 in CVEs of software that uses it; without `cna`, its name decides.
 
 A new or changed rule starts silent, over the whole `max_age_days` window (meta key `alert_rules`).
-What the usual searches find critical is still sent.
+What the usual searches find critical, and what is in KEV, is still sent. A critical one recorded in silence
+before NVD's analysis alerts once NVD analyses it, as it would without the rule. Only NVD holds the first
+run open: another source being down does not prolong the silence.
 
 ## Consequences
 

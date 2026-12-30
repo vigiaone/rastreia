@@ -359,7 +359,7 @@ ON CONFLICT(id) DO UPDATE SET
 
 // Seen is the state of every finding when it was last sent.
 func (s *Store) Seen() (map[string]watch.Seen, error) {
-	rows, err := s.db.Query(`SELECT id, notified_kev, notified_critical FROM findings WHERE notified_at IS NOT NULL`)
+	rows, err := s.db.Query(`SELECT id, notified_kev, notified_critical, reason = 'init' FROM findings WHERE notified_at IS NOT NULL`)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +368,7 @@ func (s *Store) Seen() (map[string]watch.Seen, error) {
 	for rows.Next() {
 		var id string
 		var sn watch.Seen
-		if err := rows.Scan(&id, &sn.KEV, &sn.Critical); err != nil {
+		if err := rows.Scan(&id, &sn.KEV, &sn.Critical, &sn.Silent); err != nil {
 			return nil, err
 		}
 		out[id] = sn
@@ -437,7 +437,7 @@ ON CONFLICT(id) DO UPDATE SET
 		}
 		if _, err := tx.Exec(`UPDATE findings SET notified_at = ?, first_notified_at = coalesce(first_notified_at, ?),
   notified_kev = ?, notified_critical = ?, reason = ? WHERE id = ?`,
-			at, at, f.KEV, f.Critical(), reason, f.ID); err != nil {
+			at, at, f.KEV, watch.MarkCritical(f, reason == "init"), reason, f.ID); err != nil {
 			return fmt.Errorf("mark %s: %v", f.ID, err)
 		}
 	}

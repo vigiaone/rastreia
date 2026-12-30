@@ -18,7 +18,14 @@ const overlap = 2 * 24 * time.Hour // re-scan a bit before the last run: NVD sco
 const pendingFirstDays = 7
 
 // Seen is what was recorded the last time a finding was sent (or marked by --init).
-type Seen struct{ KEV, Critical bool }
+type Seen struct {
+	KEV, Critical bool
+	Silent        bool // recorded without an alert (reason "init")
+}
+
+// MarkCritical says whether marking f settles it as critical. One recorded in silence before
+// NVD analysed it does not: the alert it would have had after the analysis still goes out.
+func MarkCritical(f *Finding, silent bool) bool { return f.Critical() && !(silent && f.Early) }
 
 // RunResult is everything one check stores, written in one transaction.
 type RunResult struct {
@@ -64,7 +71,7 @@ func Why(f *Finding, seen map[string]Seen) string {
 		return "new"
 	case f.KEV && !old.KEV:
 		return "kev"
-	case f.Critical() && !old.Critical:
+	case f.Critical() && !old.Critical && !(old.Silent && f.Early):
 		return "critical"
 	}
 	return ""
@@ -148,6 +155,7 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 	}
 	srcs := cfg.EnabledSources()
 	webFailed := map[string]bool{}
+	nvdRead := true // the backlog of a new rule comes from NVD only: no other source holds its first run
 	for _, name := range srcs {
 		var found []*Finding
 		var err error
@@ -164,6 +172,9 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 			}
 		} else {
 			found, err = sources[name](cfg.Products, since, cfg.Source(name))
+		}
+		if name == "nvd" && err != nil {
+			nvdRead = false
 		}
 		down := false
 		switch {
@@ -334,16 +345,16 @@ func Check(cfg *Config, st State, opt Options, out, log io.Writer) int {
 			res.Seeded = append(res.Seeded, name)
 		}
 	}
-	if !sourceFailed { // else the first run of a new rule is not over
-		rules := map[string]string{}
-		for _, p := range cfg.Products {
-			if r := p.rule(); r != "" {
-				rules[p.Name] = r
-			}
+	rules := map[string]string{}
+	for _, p := range cfg.Products {
+		switch r := p.rule(); {
+		case r == "":
+		case nvdRead || oldRules[p.Name] == r:
+			rules[p.Name] = r
 		}
-		if !maps.Equal(rules, oldRules) {
-			res.Rules = rules
-		}
+	}
+	if !maps.Equal(rules, oldRules) {
+		res.Rules = rules
 	}
 	if err := st.Record(res); err != nil {
 		errs = append(errs, "state: "+err.Error())
@@ -404,7 +415,7 @@ func allSilent(f *Finding, silent map[string]bool) bool {
 // firstOfRule: the finding is here only because of an alert rule on its first run (a high
 // score, or a CVE NVD has not analysed). What the usual searches find critical is sent.
 func firstOfRule(f *Finding, byName map[string]*Product, newRule []*Product) bool {
-	if len(newRule) == 0 || (f.Critical() && !f.Early) {
+	if len(newRule) == 0 || f.KEV || (f.Critical() && !f.Early) {
 		return false
 	}
 	first := false
