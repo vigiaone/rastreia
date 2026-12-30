@@ -359,7 +359,11 @@ ON CONFLICT(id) DO UPDATE SET
 
 // Seen is the state of every finding when it was last sent.
 func (s *Store) Seen() (map[string]watch.Seen, error) {
-	rows, err := s.db.Query(`SELECT id, notified_kev, notified_critical, reason = 'init' FROM findings WHERE notified_at IS NOT NULL`)
+	owed, err := owedIDs(s.meta("alerts_owed"))
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(`SELECT id, notified_kev, notified_critical FROM findings WHERE notified_at IS NOT NULL`)
 	if err != nil {
 		return nil, err
 	}
@@ -368,12 +372,53 @@ func (s *Store) Seen() (map[string]watch.Seen, error) {
 	for rows.Next() {
 		var id string
 		var sn watch.Seen
-		if err := rows.Scan(&id, &sn.KEV, &sn.Critical, &sn.Silent); err != nil {
+		if err := rows.Scan(&id, &sn.KEV, &sn.Critical); err != nil {
 			return nil, err
 		}
+		sn.Owed = owed[id]
 		out[id] = sn
 	}
 	return out, rows.Err()
+}
+
+// owedIDs reads the findings whose alert waits for NVD's analysis (watch.Seen.Owed), kept as
+// one meta row: they are few, and most installations have none.
+func owedIDs(raw string, err error) (map[string]bool, error) {
+	out := map[string]bool{}
+	if err != nil || raw == "" {
+		return out, err
+	}
+	return out, json.Unmarshal([]byte(raw), &out)
+}
+
+// recordOwed updates that row with what a run marked: true owes, false no longer does.
+func recordOwed(tx rtx, marked map[string]bool) error {
+	var raw string
+	if err := tx.Tx.QueryRow(`SELECT value FROM meta WHERE key = 'alerts_owed'`).Scan(&raw); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	owed, err := owedIDs(raw, nil)
+	if err != nil {
+		return err
+	}
+	changed := false
+	for id, owes := range marked {
+		if owes == owed[id] {
+			continue
+		}
+		changed = true
+		if owes {
+			owed[id] = true
+		} else {
+			delete(owed, id)
+		}
+	}
+	if !changed {
+		return nil
+	}
+	_, err = tx.Exec(`INSERT INTO meta (key, value) VALUES ('alerts_owed', ?)
+  ON CONFLICT(key) DO UPDATE SET value = excluded.value`, js(owed))
+	return err
 }
 
 func js(v any) string {
@@ -430,6 +475,7 @@ ON CONFLICT(id) DO UPDATE SET
 			return fmt.Errorf("finding %s: %v", f.ID, err)
 		}
 	}
+	owe := map[string]bool{} // of the marked ones: watch.Owes
 	for _, f := range r.Marked {
 		reason := f.Reason // "init" for a new web product's first run
 		if r.Silent {
@@ -437,9 +483,13 @@ ON CONFLICT(id) DO UPDATE SET
 		}
 		if _, err := tx.Exec(`UPDATE findings SET notified_at = ?, first_notified_at = coalesce(first_notified_at, ?),
   notified_kev = ?, notified_critical = ?, reason = ? WHERE id = ?`,
-			at, at, f.KEV, watch.MarkCritical(f, reason == "init"), reason, f.ID); err != nil {
+			at, at, f.KEV, f.Critical(), reason, f.ID); err != nil {
 			return fmt.Errorf("mark %s: %v", f.ID, err)
 		}
+		owe[f.ID] = watch.Owes(f, reason == "init")
+	}
+	if err := recordOwed(tx, owe); err != nil {
+		return err
 	}
 	if err := recordPending(tx, r, at); err != nil {
 		return err

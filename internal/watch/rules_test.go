@@ -106,12 +106,20 @@ func TestAlertRule(t *testing.T) {
 		t.Fatalf("sent once: %d", len(*posts))
 	}
 
+	// recorded in silence as high, then rated 9.8 by its publisher, still not analysed: alerts
+	answer[src][0] = ruleCVE("CVE-2026-1", glibcCNA, "Awaiting Analysis", "The GNU C Library", "", 9.8)
+	Check(cfg, st, Options{}, &out, &log)
+	Check(cfg, st, Options{}, &out, &log)
+	if len(*posts) != 2 || !strings.Contains((*posts)[1], "CVE-2026-1") || !strings.Contains((*posts)[1], "critical") {
+		t.Fatalf("a silent high that gets worse alerts, once: %v", *posts)
+	}
+
 	// recorded in silence as critical before the analysis: NVD's analysis still alerts
 	answer["virtualMatchString=cpe:2.3:a:gnu:glibc"] = []map[string]any{
 		ruleCVE("CVE-2026-2", glibcCNA, "Analyzed", "The GNU C Library", "cpe:2.3:a:gnu:glibc", 9.8)}
 	Check(cfg, st, Options{}, &out, &log)
 	Check(cfg, st, Options{}, &out, &log)
-	if len(*posts) != 2 || !strings.Contains((*posts)[1], "CVE-2026-2") {
+	if len(*posts) != 3 || !strings.Contains((*posts)[2], "CVE-2026-2") {
 		t.Fatalf("a silent critical alerts once analysed, once: %v", *posts)
 	}
 
@@ -120,7 +128,7 @@ func TestAlertRule(t *testing.T) {
 	answer["virtualMatchString=cpe:2.3:a:gnu:glibc"] = []map[string]any{
 		ruleCVE("CVE-2026-6", glibcCNA, "Analyzed", "The GNU C Library", "cpe:2.3:a:gnu:glibc", 9.1)}
 	Check(cfg, st, Options{}, &out, &log)
-	if len(*posts) != 3 || !strings.Contains((*posts)[2], "critical") {
+	if len(*posts) != 4 || !strings.Contains((*posts)[3], "critical") {
 		t.Fatalf("got worse: %v", *posts)
 	}
 }

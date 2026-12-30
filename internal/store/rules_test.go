@@ -36,11 +36,18 @@ func TestAlertRulesStored(t *testing.T) {
 	if err := s.Record(&watch.RunResult{At: at.Add(-time.Hour), OK: true, Critical: []*watch.Finding{early}, Marked: []*watch.Finding{early}}); err != nil {
 		t.Fatal(err)
 	}
-	if seen, err = s.Seen(); err != nil || seen["CVE-2026-3"] != (watch.Seen{Silent: true}) || seen["CVE-2026-2"].Silent {
+	if seen, err = s.Seen(); err != nil || seen["CVE-2026-3"] != (watch.Seen{Critical: true, Owed: true}) || seen["CVE-2026-2"].Owed {
+		t.Fatalf("%+v %v", seen, err)
+	}
+	early.Early, early.Reason = false, "critical" // analysed and sent: nothing owed any more
+	if err := s.Record(&watch.RunResult{At: at.Add(-2 * time.Hour), OK: true, Critical: []*watch.Finding{early}, Marked: []*watch.Finding{early}}); err != nil {
+		t.Fatal(err)
+	}
+	if seen, err = s.Seen(); err != nil || seen["CVE-2026-3"] != (watch.Seen{Critical: true}) {
 		t.Fatalf("%+v %v", seen, err)
 	}
 	runs, err := s.RecentRuns(5)
-	if err != nil || len(runs) != 3 || runs[1].Critical != 1 || runs[1].New != 2 {
+	if err != nil || len(runs) != 4 || runs[1].Critical != 1 || runs[1].New != 2 {
 		t.Fatalf("%+v %v", runs, err)
 	}
 }

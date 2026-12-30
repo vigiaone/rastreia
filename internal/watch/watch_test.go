@@ -400,7 +400,7 @@ func (m *memState) Record(r *RunResult) error {
 	m.runs = append(m.runs, r)
 	for _, f := range r.Marked {
 		silent := r.Silent || f.Reason == "init"
-		m.seen[f.ID] = Seen{KEV: f.KEV, Critical: MarkCritical(f, silent), Silent: silent}
+		m.seen[f.ID] = Seen{KEV: f.KEV, Critical: f.Critical(), Owed: Owes(f, silent)}
 	}
 	if r.Rules != nil {
 		m.rules = r.Rules

@@ -20,12 +20,13 @@ const pendingFirstDays = 7
 // Seen is what was recorded the last time a finding was sent (or marked by --init).
 type Seen struct {
 	KEV, Critical bool
-	Silent        bool // recorded without an alert (reason "init")
+	// Owed: recorded in silence as critical before NVD analysed it. The alert it would have had
+	// without the rule, after the analysis, still goes out.
+	Owed bool
 }
 
-// MarkCritical says whether marking f settles it as critical. One recorded in silence before
-// NVD analysed it does not: the alert it would have had after the analysis still goes out.
-func MarkCritical(f *Finding, silent bool) bool { return f.Critical() && !(silent && f.Early) }
+// Owes says whether marking f leaves that alert owed.
+func Owes(f *Finding, silent bool) bool { return silent && f.Early && f.Critical() }
 
 // RunResult is everything one check stores, written in one transaction.
 type RunResult struct {
@@ -71,7 +72,7 @@ func Why(f *Finding, seen map[string]Seen) string {
 		return "new"
 	case f.KEV && !old.KEV:
 		return "kev"
-	case f.Critical() && !old.Critical && !(old.Silent && f.Early):
+	case f.Critical() && (!old.Critical || (old.Owed && !f.Early)):
 		return "critical"
 	}
 	return ""
