@@ -3,6 +3,12 @@
 All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer](https://semver.org/).
 
 
+## 1.8.1 — 2026-12-31
+
+### Changed
+- "Report a problem" is quieter: a line of text with two links above the footer, no longer a box, and a plain button at
+  the top. ui 0.9.0.
+
 ## 1.8.0 — 2026-12-30
 
 ### Added
