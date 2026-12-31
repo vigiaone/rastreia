@@ -80,7 +80,15 @@ products:
 	}
 	priv, _ := seal.NewPrivate()
 	key, _ := seal.ParsePrivate(priv)
-	return &worker{cfg: cfg, st: lastDB, key: key, now: time.Now, log: io.Discard}
+	// from 10:00 to 10:10 UTC the daily summary is due on a first start, and would be one more post: that hour runs as 11:00
+	now := func() time.Time {
+		n := time.Now()
+		if n.UTC().Hour() == 10 {
+			n = n.Add(time.Hour)
+		}
+		return n
+	}
+	return &worker{cfg: cfg, st: lastDB, key: key, now: now, log: io.Discard}
 }
 
 func checkNow(t *testing.T, w *worker) {
