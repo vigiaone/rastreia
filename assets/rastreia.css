@@ -98,7 +98,6 @@ a.type:hover{border-color:var(--accent)}
 .type.soon{opacity:.6;border-style:dashed}
 .field.bad input,.field.bad textarea,.field.bad select{border-color:var(--warn)}
 /* header: everything on the right, as pills (VISUAL.md 6 and 9) */
-.toplinks{flex-wrap:wrap;justify-content:flex-end}
 button.toggle{cursor:pointer;font-weight:400}
 .toggle[aria-current]{background:var(--surface-2)}
 /* where a product comes from: a soft fill of a token, text in --text (as in atualiza), apart

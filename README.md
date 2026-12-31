@@ -806,6 +806,10 @@ when there is a new version. Nothing about the installation is sent; `panel.upda
 
 ## Metrics and logs
 
+The pages link to [Relata](https://relata.gutocarvalho.net), to report a problem or ask for a feature: plain links with
+the app's name and version, and nothing is sent until a click. `panel.feedback.show: false` takes them off, `panel.feedback.url` names
+another Relata.
+
 With `panel.metrics.listen` set in `rastreia.yaml` (`127.0.0.1:9090`; in a container `":9090"`), the panel answers `GET /metrics` on that port, in the Prometheus text
 format: `http_requests_total` and `http_request_duration_seconds` by route pattern,
 `app_health_status` (each check of `/api/v1/health`: 0 ok, 1 degraded, 2 down),

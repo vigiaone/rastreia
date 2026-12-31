@@ -3,6 +3,19 @@
 All notable changes to rastreia (cve-watch until 0.16). Versions follow [SemVer](https://semver.org/).
 
 
+## 1.8.0 — 2026-12-30
+
+### Added
+- "Report a problem" in the header, and a block above the footer to report a problem or ask for a feature on
+  [Relata](https://relata.gutocarvalho.net), where an e-mail address is enough. The sign-in page has them too.
+  They are links with the app's name and version, and nothing is sent until a click. `panel.feedback.show: false` takes them
+  off and `panel.feedback.url` names another Relata.
+
+### Changed
+- The menu is in two lines, as in the central panel: API, release notes, account and language at the top; the sections
+  on a line of their own below, which stays in sight while the page scrolls. "Report a problem" is at its end.
+- goweb 0.56.0 and the family's ui 0.8.0.
+
 ## 1.7.0 — 2026-12-30
 
 ### Added

@@ -87,6 +87,12 @@ panel:
   family: gcn                              # gcn (red) | bolha (yellow), VISUAL.md
   timezone: UTC                            # dates on the pages and where "today" starts
   trusted_proxies: [172.16.0.0/12]         # the reverse proxy, so rate limits see the client
+  # The links to report a problem or ask for a feature on Relata: plain links, nothing is sent until a click.
+  # show: false takes them off; url names another Relata.
+  feedback:
+    show: true
+    url: https://relata.gutocarvalho.net
+    help: https://help.example.org   # adds a line on where problems with a person's account go
   # /metrics for Prometheus, on a port of its own (off when left out). It asks for no token:
   # publish it on 127.0.0.1 only, never through the reverse proxy. The worker opens none.
   metrics:

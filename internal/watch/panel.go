@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"gitlab.gutocarvalho.net/open/base/goweb/feedback"
 	"gitlab.gutocarvalho.net/open/base/goweb/metrics"
 	"gitlab.gutocarvalho.net/open/base/goweb/release"
 )
@@ -22,6 +23,8 @@ type Panel struct {
 	// Metrics is the /metrics listener (goweb metrics, its decision 0018); the worker, which
 	// reads this file too, opens none.
 	Metrics metrics.Config `yaml:"metrics,omitempty"`
+	// Feedback: the links to report a problem or ask for a feature (goweb feedback, its decision 0029)
+	Feedback feedback.Config `yaml:"feedback,omitempty"`
 	// Updates: the daily lookup of new versions, by the panel (goweb release, its decision 0022).
 	Updates release.Config `yaml:"updates,omitempty"`
 }

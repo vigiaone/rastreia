@@ -75,6 +75,9 @@ var fileKeys = []fileKey{
 	{key: "panel.sign_in.local.users_file", env: "RASTREIA_USERS_FILE"},
 	{key: "panel.sign_in.local.totp_level", env: "RASTREIA_TOTP_LEVEL"},
 	{key: "panel.metrics.listen", env: "RASTREIA_METRICS_LISTEN"},
+	{key: "panel.feedback.show", env: "RASTREIA_FEEDBACK_SHOW"},
+	{key: "panel.feedback.url", env: "RASTREIA_FEEDBACK_URL"},
+	{key: "panel.feedback.help", env: "RASTREIA_FEEDBACK_HELP"},
 	{key: "panel.updates.check", env: "RASTREIA_UPDATES_CHECK"},
 }
 
@@ -278,6 +281,18 @@ func parseConfigFile(path string, data []byte) (fileSettings, error) {
 	str("RASTREIA_TZ", p.TimeZone)
 	if p.Metrics.Listen != "" {
 		f.vals["RASTREIA_METRICS_LISTEN"] = p.Metrics.Listen
+	}
+	if v := p.Feedback.Show; v != nil {
+		f.vals["RASTREIA_FEEDBACK_SHOW"] = strconv.FormatBool(*v)
+	}
+	if v := p.Feedback.URL; v != "" {
+		f.vals["RASTREIA_FEEDBACK_URL"] = v
+	}
+	if v := p.Feedback.Help; v != "" {
+		f.vals["RASTREIA_FEEDBACK_HELP"] = v
+	}
+	if err := p.Feedback.Check(); err != nil {
+		errs = append(errs, fmt.Errorf("panel.%w", err))
 	}
 	if c := p.Updates.Check; c != nil {
 		f.vals["RASTREIA_UPDATES_CHECK"] = strconv.FormatBool(*c)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"gitlab.gutocarvalho.net/open/base/goweb/apidocs"
+	"gitlab.gutocarvalho.net/open/base/goweb/feedback"
 	"html/template"
 	"io/fs"
 	"log"
@@ -78,6 +79,7 @@ func newServer(cfg config, tmpl *template.Template, db database) (*server, error
 	ac.App = "rastreia"
 	ac.Title, ac.Family, ac.Version = "rastreia", cfg.family, version
 	ac.Lang = s.language
+	ac.Feedback = func(lang string) feedback.View { return s.cfg.feedback.View("rastreia", version, lang) }
 	ac.OnError = func(w http.ResponseWriter, r *http.Request, status int, key string) {
 		s.renderAuthError(w, r, status, key)
 	}
@@ -190,7 +192,8 @@ type page struct {
 	Family   string // bolha | gcn: picks the accent and the "part of" link (VISUAL.md)
 	T        map[string]string
 	Version  string
-	Release  release.View // the version, the notice of a new one, where it runs
+	Feedback feedback.View // where to report a problem
+	Release  release.View  // the version, the notice of a new one, where it runs
 	Path     string
 	Nav      string // which top link is current
 	Notes    bool
@@ -209,7 +212,7 @@ type page struct {
 
 func (s *server) newPage(w http.ResponseWriter, r *http.Request) page {
 	lang := s.language(w, r)
-	p := page{Lang: lang, Family: s.cfg.family, T: translations[lang], Version: version, Release: s.latest.View("rastreia", version, lang, false), Path: r.URL.Path, TZ: s.cfg.tz}
+	p := page{Lang: lang, Family: s.cfg.family, T: translations[lang], Version: version, Release: s.latest.View("rastreia", version, lang, false), Feedback: s.cfg.feedback.View("rastreia", version, lang), Path: r.URL.Path, TZ: s.cfg.tz}
 	if s.sched != nil {
 		p.TZ = s.loc()
 	}

@@ -22,6 +22,7 @@ import (
 	"flag"
 	"fmt"
 	"gitlab.gutocarvalho.net/open/base/goweb/apidocs"
+	"gitlab.gutocarvalho.net/open/base/goweb/feedback"
 	"gitlab.gutocarvalho.net/open/base/goweb/logkit"
 	"gitlab.gutocarvalho.net/open/base/goweb/metrics"
 	"html/template"
@@ -71,18 +72,19 @@ var assetFS embed.FS
 // config holds the web server's settings: the panel: section of rastreia.yaml, with the secrets
 // and places from the environment (config_file.go, decisions 0014 and 0015).
 type config struct {
-	listen  string         // address to listen on, host:port; ":8080" listens on every address
-	lang    string         // language when the browser asks for neither pt nor en
-	family  string         // bolha (yellow) or gcn (red): the look, see VISUAL.md
-	db      string         // the database the checker writes: a postgres:// DSN or a SQLite file
-	data    string         // where local accounts live (RASTREIA_DATA, default: the database's directory)
-	authDB  string         // RASTREIA_AUTH_DB: accounts, tokens and ended sessions in a database instead (several replicas)
-	tz      *time.Location // dates on the pages, and where "today" starts
-	auth    auth.Config    // sign-in, from panel.sign_in (open/base/goweb)
-	keys    watch.Keys     // optional API keys for the products page's "Test" (RASTREIA_NVD_API_KEY, RASTREIA_GITHUB_TOKEN)
-	tokens  *auth.Tokens   // the API's tokens, <data>/tokens.json (rastreia token ...)
-	updates bool           // panel.updates.check: look up new versions once a day
-	metrics metrics.Config // panel.metrics: the /metrics listener; off when empty
+	listen   string          // address to listen on, host:port; ":8080" listens on every address
+	lang     string          // language when the browser asks for neither pt nor en
+	family   string          // bolha (yellow) or gcn (red): the look, see VISUAL.md
+	db       string          // the database the checker writes: a postgres:// DSN or a SQLite file
+	data     string          // where local accounts live (RASTREIA_DATA, default: the database's directory)
+	authDB   string          // RASTREIA_AUTH_DB: accounts, tokens and ended sessions in a database instead (several replicas)
+	tz       *time.Location  // dates on the pages, and where "today" starts
+	auth     auth.Config     // sign-in, from panel.sign_in (open/base/goweb)
+	keys     watch.Keys      // optional API keys for the products page's "Test" (RASTREIA_NVD_API_KEY, RASTREIA_GITHUB_TOKEN)
+	tokens   *auth.Tokens    // the API's tokens, <data>/tokens.json (rastreia token ...)
+	updates  bool            // panel.updates.check: look up new versions once a day
+	metrics  metrics.Config  // panel.metrics: the /metrics listener; off when empty
+	feedback feedback.Config // panel.feedback: the links to report a problem
 }
 
 // env reads one of rastreia's variables from the process environment, with a fallback.
@@ -104,12 +106,13 @@ func loadConfigFrom(get func(string) string) (config, error) {
 		return fallback
 	}
 	c := config{
-		listen:  or("RASTREIA_LISTEN", ":8080"),
-		lang:    or("RASTREIA_LANG", "en"),
-		family:  or("RASTREIA_FAMILY", "gcn"),
-		db:      or("RASTREIA_DB", "cve-watch.db"),
-		metrics: metrics.Config{Listen: get("RASTREIA_METRICS_LISTEN")},
-		updates: get("RASTREIA_UPDATES_CHECK") != "false",
+		listen:   or("RASTREIA_LISTEN", ":8080"),
+		lang:     or("RASTREIA_LANG", "en"),
+		family:   or("RASTREIA_FAMILY", "gcn"),
+		db:       or("RASTREIA_DB", "cve-watch.db"),
+		metrics:  metrics.Config{Listen: get("RASTREIA_METRICS_LISTEN")},
+		feedback: feedbackConfig(get("RASTREIA_FEEDBACK_SHOW"), get("RASTREIA_FEEDBACK_URL"), get("RASTREIA_FEEDBACK_HELP")),
+		updates:  get("RASTREIA_UPDATES_CHECK") != "false",
 	}
 	if err := c.metrics.Check(); err != nil {
 		return c, fmt.Errorf("panel.%w", err)
@@ -606,4 +609,10 @@ func serve() {
 	if err := s.probes.Serve(ctx, srv); err != nil {
 		logkit.Fatal(err)
 	}
+}
+
+// feedbackConfig is the file's feedback section: the links to report a problem (goweb feedback).
+func feedbackConfig(show, url, help string) feedback.Config {
+	on := show != "false"
+	return feedback.Config{Show: &on, URL: url, Help: help}
 }

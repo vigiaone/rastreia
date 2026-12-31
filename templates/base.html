@@ -15,20 +15,25 @@
   <a class="brand" href="/"><span class="bubble"></span>{{.T.title}}</a>
   {{.Release.Header}}
   <nav class="toplinks">
-    {{if .Account}}<a class="toggle" href="/"{{if eq .Nav "panel"}} aria-current="page"{{end}}>{{.T.nav_panel}}</a>
-    <a class="toggle" href="/products"{{if eq .Nav "products"}} aria-current="page"{{end}}>{{.T.nav_products}}</a>
-    <a class="toggle" href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>{{.T.nav_settings}}</a>{{end}}
     <a class="toggle" href="/api-docs"{{if eq .Nav "api"}} aria-current="page"{{end}}>API</a>
     <a class="toggle" href="/release-notes"{{if .Notes}} aria-current="page"{{end}}>{{.T.notes}}</a>
-    <span class="langsel"><a href="?lang=pt"{{if eq .Lang "pt"}} aria-current="true"{{end}}>PT</a>·<a href="?lang=en"{{if eq .Lang "en"}} aria-current="true"{{end}}>EN</a></span>
     {{if .Account}}{{if .Local}}<a class="toggle" href="/account" title="{{.T.account}}">{{.Account}}</a>{{else}}<span class="toggle">{{.Account}}</span>{{end}}
     {{if .Admin}}<a class="toggle" href="/admin/users">{{.T.users}}</a>{{end}}
     <form method="post" action="/logout" class="inline">{{.CSRF}}<button class="toggle">{{.T.logout}}</button></form>{{end}}
+    {{if not .Account}}{{.Feedback.Top}}{{end}}
+    <span class="langsel"><a href="?lang=pt"{{if eq .Lang "pt"}} aria-current="true"{{end}}>PT</a>·<a href="?lang=en"{{if eq .Lang "en"}} aria-current="true"{{end}}>EN</a></span>
   </nav>
 </header>
+{{if .Account}}<nav class="mods" aria-label="{{.T.nav_sections}}">
+  <a href="/"{{if eq .Nav "panel"}} aria-current="page"{{end}}>{{.T.nav_panel}}</a>
+  <a href="/products"{{if eq .Nav "products"}} aria-current="page"{{end}}>{{.T.nav_products}}</a>
+  <a href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>{{.T.nav_settings}}</a>
+  {{.Feedback.Top}}
+</nav>{{end}}
 <main>
 {{end}}
 {{define "foot"}}</main>
+{{.Feedback.Block}}
 <footer>
   <a href="/release-notes">rastreia {{.Version}}</a> · {{.Release.Footer}} ·
   <a href="https://gitlab.gutocarvalho.net/open/vigia/rastreia">{{.T.source}}</a> ·
